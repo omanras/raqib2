@@ -32,6 +32,13 @@ The rig's second part (ADR-0010 C-6), from the bundle the first part unpacked, t
 10. `app agent uninstall`; the name asked again and answered as not there (1060); `app agent uninstall --purge` and
    the state's folder gone. Where anything before failed, an uninstall with --purge is still attempted at the end, so
    that the machine is left clean. Each bound is said; the whole is within about four minutes.
+   ADR-0015 C-5 (P4.6): after the install, the start at sign-in - the value RUN_NAME under the machine's own Run key -
+   read as the system holds it (winreg, its 64-bit view: its data whole and its type), held to the command whole and
+   quoted that names the installed interpreter without a console window and the installed app, `status --keep`; read
+   again after the uninstall, and gone; and read again on every way out of the part, after its last uninstall.
+   P4.6b (D-10): the value's own command run once, as the runner, asking only for its help (`--help` put after it),
+   within HELP_BOUND seconds, and its end read (0). That it starts the command and its icon at a real sign-in is not
+   read here: no person signs in on the runner (not measured).
 
 The rig's third part (ADR-0010 F-4), after the second, in the same step: the console's command for Windows read on
 the machine's own loopback, a stand for the measurement - the server is not built or supported for Windows, and
@@ -171,6 +178,10 @@ OPENSSL = (r"C:\Program Files\Git\usr\bin\openssl.exe", r"C:\Program Files\Git\m
 MSYS = {"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"}   # as the second probe: no conversion of /CN=...
 CONSOLE_BOUND, SCRIPT_BOUND, HEARD_BOUND = 60, 360, 150         # seconds each is waited for at most
 LINES_MOST = 5000                                               # the bound the endpoint's lines are counted within
+RUN_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"     # ADR-0015 C-5: the machine's own Run key (HKLM)
+RUN_NAME = "Raqib2Status"                                       # the value the install writes there (wininstall)
+REG_SZ = 1                                                      # the registry's type of a text
+HELP_BOUND = 60                                                 # D-10: seconds the value's command is given
 ORGANISATION = "Rig organisation"
 SCRIPT_SAID = "raqib2 add-machine: "
 
@@ -524,6 +535,77 @@ def mask(text, places=(), environ=None):
     return text
 
 
+def run_value(name=RUN_NAME, winreg=None):
+    """ADR-0015 C-5: the value under the machine's own Run key as the system holds it - (data, type) read by the
+    system's call through the standard library's winreg (its 64-bit view), None where it is not there, or the words
+    of why it could not be read (a reading that failed is never read as none)."""
+    try:
+        if winreg is None:
+            import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, RUN_KEY, 0,
+                            winreg.KEY_QUERY_VALUE | winreg.KEY_WOW64_64KEY) as handle:
+            return tuple(winreg.QueryValueEx(handle, name))
+    except FileNotFoundError:
+        return None
+    except Exception as exc:   # said, never read as none
+        return "NOT read (%s)" % type(exc).__name__
+
+
+def run_command(program, join=os.path.join):
+    """C-5: the command the install writes, whole and quoted: the installed interpreter without a console window and
+    the installed app, then `status --keep`."""
+    return '"%s" "%s" status --keep' % (join(program, "python", "pythonw.exe"), join(program, "app"))
+
+
+def run_value_as_written(got, program, isfile=os.path.isfile):
+    """C-5: True where the value read is a text (REG_SZ) whose data is the command whole and quoted (case set aside
+    in its paths, as Windows sets it aside), its interpreter there as a file. Pure but for isfile."""
+    if not (isinstance(got, tuple) and len(got) == 2 and isinstance(got[0], str)):
+        return False
+    data, kind = got
+    want = run_command(program)
+    return (kind == REG_SZ and data.lower() == want.lower() and data.startswith('"') and data.count('"') == 4
+            and data.endswith('" status --keep') and isfile(os.path.join(program, "python", "pythonw.exe")))
+
+
+def run_argv(data):
+    """P4.6b (D-10): the value's command as the arguments it names - the interpreter, the app, `status --keep` - from
+    its data whole and quoted; None where it is not of that form. Pure."""
+    match = re.fullmatch(r'"([^"]+)" "([^"]+)" status --keep', data) if isinstance(data, str) else None
+    return [match.group(1), match.group(2), "status", "--keep"] if match else None
+
+
+def value_command_ran(run, got, cwd):
+    """D-10: the value's own command run once, asking only for its help: (good, words). run: the rig's run."""
+    argv = run_argv(got[0]) if isinstance(got, tuple) and got else None
+    if argv is None:
+        return False, "not run: the value is not of its form (%s)" % run_value_words(got)
+    code, out, err = run(argv + ["--help"], cwd, HELP_BOUND)
+    return code == 0, "exit %d (the interpreter without a console window prints nothing)%s" % (
+        code, "" if not (out or err).strip() else ": %s" % " ".join((out + " " + err).split())[:300])
+
+
+def value_read(say, program, when, gone, read=None):
+    """C-5: the value read as the system holds it and said - as written (gone False) or not there (gone True); its
+    reading returned."""
+    got = (read or run_value)()
+    if gone:
+        say("the start at sign-in, %s, %s: not there" % (RUN_NAME, when), run_value_words(got), got is None)
+    else:
+        say("the start at sign-in, %s under HKLM\\%s, as the system holds it: whole and quoted, the installed "
+            "interpreter without a console window and the installed app, status --keep" % (RUN_NAME, RUN_KEY),
+            run_value_words(got), run_value_as_written(got, program))
+    return got
+
+
+def run_value_words(got):
+    if got is None:
+        return "not there"
+    if isinstance(got, str):
+        return got
+    return "%r (type %s)" % (got[0], got[1])
+
+
 def version_said(code, out, version):
     return code == 0 and out.strip() == "raqib2 %s" % version
 
@@ -707,6 +789,10 @@ def second_part(top, say, run):
         done, got = status()
         say("the service read by the installed code: running, automatic, the system's account, our command (its "
             "home in it) and mark", words(*done), service_as_made(done[0], done[1], program, state))
+        value = value_read(say, program, "after the install", False)   # ADR-0015 C-5: as the system holds it
+        good, said = value_command_ran(run, value, top)   # D-10: its own command, once, for its help
+        say("the start at sign-in's own command, run once as the runner with --help, its end read, within %d s" %
+            HELP_BOUND, said, good)
         pid = got.get("pid")
         events = os.path.join(state, *EVENTS)
         first = waited(lambda: size(events), EVENTS_BOUND)
@@ -777,6 +863,7 @@ def second_part(top, say, run):
             under(table(), program)), left)
         done = run([python, "app", "agent", "uninstall"], top, 240)
         say("uninstall, by the bundle's own Python", words(*done), done[0] == 0 and os.path.isdir(state))
+        value_read(say, program, "read again after the uninstall", True)   # C-5: taken away by the uninstall
         done = run([python, "app", "agent", "service", "status"], top)
         say("the name asked again", words(*done), done[0] == 3 and "not there (1060)" in done[1])
         done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
@@ -787,6 +874,7 @@ def second_part(top, say, run):
             done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
             say("at the end, after a failure: uninstall --purge, so that the machine is left clean", words(*done),
                 done[0] == 0)
+        value_read(say, program, "at the part's end", True)   # C-5: on every way out, after its last uninstall
 
 
 
@@ -808,7 +896,7 @@ def certificate_args(openssl, config, key, cert):
 def code_of(out):
     """The one-time code `server init` printed: its last line, of its form; None where there is none."""
     lines = [line.strip() for line in (out or "").splitlines() if line.strip()]
-    return lines[-1] if lines and re.match(r"[A-Za-z0-9_-]{20,64}\Z", lines[-1]) else None
+    return lines[-1] if lines and re.match(r"[0-9a-f]{32}\.[A-Za-z0-9_-]{20,64}\Z", lines[-1]) else None   # TENANT.CODE
 
 
 def sqlite_url(path):
@@ -951,9 +1039,10 @@ def third_part(top, place, say, run, version):
                 s = store.open(url)
                 t = web.seconds(web.now())
                 password, salt = secrets.token_urlsafe(16), secrets.token_hex(web.SALT_BYTES)
-                made = s.first_run_take(store.digest_of(code), "rig-admin", web.kdf(), salt,
+                owner, _dot, secret = code.partition(".")   # ADR-0023 decision 2: TENANT.CODE, as printed
+                made = s.first_run_take(store.digest_of(secret), "rig-admin", web.kdf(), salt,
                                         web.password_digest(password, salt), web.written(t),
-                                        ("rig-admin", "first run: the first administrator made"))
+                                        ("rig-admin", "first run: the first administrator made"), tenant=owner)
                 tenant, secret = made["tenant"], secrets.token_urlsafe(32)
                 s.token_add(tenant, store.digest_of(secret), web.written(t + 3600), 1, web.written(t),
                             ("rig-admin", words.record_machine_token(store.digest_of(secret)[:web.MARK], "windows",
@@ -1058,6 +1147,8 @@ def third_part(top, place, say, run, version):
         done = run([python, "app", "agent", "uninstall", "--purge"], top, 240)
         say("at the end, always: uninstall --purge from the unpacked bundle", "exit %d: %s" % (
             done[0], " ; ".join(done[1].splitlines()[-4:])), done[0] == 0)
+        value_read(say, os.path.join(os.environ.get("ProgramFiles", ""), "Raqib2"), "after the last uninstall",
+                   True)   # ADR-0015 C-5: the script's install wrote it; its last uninstall took it away
         for folder in folders_left(programs) or []:   # an administrator removes what a broken run left (G-3)
             shutil.rmtree(os.path.join(programs, folder), ignore_errors=True)
             say("a folder of the script's name left under the folder for programs, removed by the rig", folder, False)
@@ -1222,9 +1313,9 @@ def endpoint_page(s, tenant, name, password):
         return None, "no administrator's password: the page is not read"
     try:
         c = TestClient(web.app(s), base_url="http://console.example", follow_redirects=False)
-        page = c.get("/sign-in")
+        page = c.get("/sign-in/local")   # ADR-0022: the password page, the same in every installation
         form = re.search(r'name="form" value="([^"]+)"', page.text).group(1)
-        got = c.post("/sign-in", data={"form": form, "name": "rig-admin@%s" % store.suffix_of(ORGANISATION),
+        got = c.post("/sign-in/local", data={"form": form, "name": "rig-admin@%s" % store.suffix_of(ORGANISATION),
                                        "password": password})
         if got.status_code != 303:
             return None, "the sign-in answered %d" % got.status_code

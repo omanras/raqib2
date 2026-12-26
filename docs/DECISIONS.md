@@ -147,6 +147,38 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   rules that judge are seen, switched and added there, and reach the endpoints from there. MUST NOT TOUCH: a
   rule set from the console judges and tells; it gives no power to act (D-1).
 
+## 2026-12-08 - reports: the organisation's own time; the provider's report (the commander's word)
+
+- **D-21 An organisation's days are in its own time.** "Add an option at the installation and in the settings to
+  choose the time": the days of a report are the organisation's own days, not UTC's. The zone is chosen when the
+  store is made and changed from the console's Settings (D-20). What is kept stays in the server's one time
+  (T-21); the zone decides where a day, a week and a month begin, and is said on every report.
+- **D-22 A provider's report across its customers, built now.** "Required: build it as is customary - statistics
+  by day, by week, by month, or over a period of time." The provider's operators get statistics across the
+  customers without waiting for each customer's storage of its own (D-10). The spans are the customary ones, for
+  every report: daily, weekly, monthly, or a period chosen. MUST NOT TOUCH: D-2 and D-10 - a provider's report
+  holds counts of each customer and nothing of a customer's content, and no read joins two customers.
+- **Not now.** "Not important now": reports made on a schedule and sent to those who do not open a console.
+  Nothing of it is built until his word.
+
+## 2026-12-25 - the repository made public; the console's look and use (the commander's word)
+
+- **D-23 The repository is public.** The commander made the repository public so that GitHub's machines run the
+  gate again. CLAUDE.md's sentence that it is private is his to change. Nothing in the tree names a real
+  address, host or user (the gate's check), and it stays so.
+- **D-24 The console is to be designed anew, for the person who uses it.** After trying the console on his
+  machine: "an important note: the control panel is very bad - a user's experience extremely poor. When
+  designing the graphical interface, review the best designs of control panels and choose an excellent design
+  that is easy for the user." And: continue the development.
+
+## 2026-12-26 - the Table's own commits and the gate (the Table, under D-17)
+
+- **T-1 A commit of the Table that changes HANDOFF.md and files under docs/ alone** is made on the gate green
+  the SQLite way. A builder's commit, a merge into main, and any commit that changes a line outside docs/ and
+  HANDOFF.md are made on the gate green both ways, as before. Why: the two ways differ in the database the tests
+  are given, and no test reads a paper differently by its database; each such commit cost three quarters of an
+  hour of the rig for nothing it could find. Taken under D-17, the commander's to overrule.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

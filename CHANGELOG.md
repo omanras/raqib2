@@ -3,6 +3,72 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.23.0 - 2026-12-26
+
+Everything built since 0.22.0, in one merge (ADR-0028 Amendment E): fourteen phases that stood on branches while
+GitHub's machines ran nothing, read there for the first time on 2026-12-25 and 26, at the stack's tip and not at
+each phase's own commit. The refusal of an open on Linux (ADR-0027) is NOT in this number: its code stands on a
+branch, its switch off, held for the commander's word.
+
+Before installing over an older number:
+- The store's form goes from 6 to 13 and is then split into one store for each customer. The installer does both
+  and says each step; by hand, `raqib2 server upgrade-store --cannot-be-undone`, then `raqib2 server split-store
+  --cannot-be-undone`. Neither can be undone: keep a copy of the store first.
+- On the commander's own server a store of the form 8 was not moved: the first step failed and said only the
+  failure's kind (ADR-0028 F-4). The cause is NOT known - the same move ended well on the rig. This number says
+  the database's own words at such a failure, takes up a move that failed when it is run again, and says plainly
+  that the service is stopped and what starts it.
+
+What is new, by its phase:
+- The engine's reach rules on its own feed; the status command started at sign-in, with its icon (ADR-0015
+  Amendments C, D).
+- Investigation: an endpoint's timeline, a search across endpoints, ATT&CK techniques as the rules declare them
+  (ADR-0016). A case, with what was chosen for it, its export with a manifest, and a verifier that reads the
+  export without the console (ADR-0017).
+- General reports with statistics, for an organisation and for the provider (ADR-0018). What leaves in the forms
+  other systems read: OCSF, CEF, and the record (ADR-0019).
+- A program reads the console: reading tokens and the API they read (ADR-0020). The collection on request: a
+  file of an endpoint's own record asked for, taken and held to its digest (ADR-0021).
+- Single sign-on by OpenID Connect, with the local accounts kept as the way in when it fails (ADR-0022).
+- Each customer's store its own: a directory, a router, each customer's key in the installation's key folder,
+  the removal of a customer and its export, and the measures of it (ADR-0023, D-10).
+- The accounts in full: a person's own password, a role changed, an account removed, the first run's code and
+  the installation's own record (ADR-0024).
+- Every time on a page shown in the organisation's own zone, with its offset; nothing kept or sent changes
+  (ADR-0025).
+- Refusing an open on Linux, the measure alone: a script that measures what the system gives, with its rails,
+  and its paper (ADR-0026). Nothing refuses anything.
+- The field's first word (ADR-0028): tests that need root, a zone's data or a fact of POSIX say so and are
+  counted where the machine lacks it; the gate takes a skip only by a reason its own look confirms; Windows'
+  tests run in four parts; a run the gate ends says where it stood; the unit's state is read before a store is
+  moved; a split, an adding and a first making that failed are taken up when run again; one bound holds every
+  call on every system.
+- The console's frame, anew (ADR-0029, D-24): the places in groups by plain names - Endpoints, Alerts, Add
+  machines, Groups and policies, Outputs, Activity record - the person's own menu, a strip of the endpoints'
+  state on every page, "About this page" for what a page does not promise, three marks of shape, colour and
+  word, and a glossary. The pages' own bodies are as they were: the tasks after this one take them.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (0aa7a1e), both
+  ways: 2632 passed on SQLite and 3499 with PostgreSQL; the engine's own 4864 passed, 112 skipped; none of this
+  repository's own tests skipped. The merge's own tree was gated both ways too: its commit says the counts.
+- On GitHub's machines, on that same commit before the merge, every job green. Linux: 2623 passed, with three
+  steps as root (the engine's path helper, a whole watch with a place a policy named, the road to the person);
+  the engine's own 4863 passed, 113 skipped. Windows, in four parts: 499, 475, 422 and 840 passed - 2236 in all
+  - and 57 skipped, each said by its reason (a zone by its name, where that machine holds no data of zones; a
+  file's owner by its number, which that system has not); the build of the agent's bundle and the rig's parts as
+  expected. The longest part took thirty-three and a half of its forty minutes: near its bound.
+- GitHub's machines are given no PostgreSQL: what needs a database server - a making by the address given now
+  among it (ADR-0028 D-1) - is run on the rig alone.
+- Every builder's commit was read by a fresh reader that ran nothing; the last four found no must. What each
+  left as a should and was not built is named in ADR-0028 E-5, F-3 and G, and in docs/review/.
+- Fifteen tests of the console that rest on a fact of POSIX - a mode, an owner, a lock, a link, the removal of a
+  file held open - are collected on Linux alone and named in the gate's own line.
+- NOT measured: any install of this number on a real machine with systemd; the store's move on the commander's
+  server; the console on Windows, which says at its start that it is not made for that system; the databases
+  written for and not tested; a large fleet; the console's new look in any browser but the rig's, on any small
+  screen, or by any person but the commander.
+
 ## 0.22.0 - 2026-12-03
 
 What is new (ADR-0015 with Amendments A and B; decisions D-1, D-6, D-20; O-6 on its careful side, under D-17):

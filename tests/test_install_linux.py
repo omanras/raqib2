@@ -24,10 +24,13 @@ import sys
 
 import pytest
 
-from raqib2 import agent, bundle
+import server_fixtures as sfx
+from raqib2 import agent, bundle, cli
+from raqib2.server import store
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGING = os.path.join(ROOT, "packaging", "linux")
+STARTS_IT = "this starts it, as root: systemctl start raqib2-server.service"   # ADR-0028 decision 6
 TOUCHING = ("systemctl", "useradd", "userdel", "chown", "runuser")
 FAULT = "was called under a root of a test's own"
 AGENT_WHEELS = ("raqib2-0.3.0-py3-none-any.whl", "raqib-0.17.0-py3-none-any.whl")
@@ -56,7 +59,7 @@ fi
 if [ "$3" = raqib2.cli ] && [ "$4" = server ]; then
     url=$(cat)
     printf '%%s\\n' "$url" > '%(given)s'
-    case "$url" in sqlite:*) ;; *) echo "raqib2 server init: made (a stand-in, for a database of its own)"; exit 0 ;; esac
+    case "$url" in sqlite:*) ;; *) [ -e '%(real_db)s' ] || { echo "raqib2 server init: made (a stand-in, for a database of its own)"; exit 0; } ;; esac
     shift 3
     printf '%%s\\n' "$url" | '%(real)s' -I -c 'import os, sys; t = sys.argv.pop(1); sys.path[:0] = [t, os.path.join(t, "engine")]; from raqib2.cli import main; sys.exit(main(sys.argv[1:]))' '%(tree)s' "$@"
     exit $?
@@ -75,6 +78,7 @@ class Fx:
         self.tmp = tmp_path
         self.log, self.cmdlines, self.given = tmp_path / "calls.log", tmp_path / "cmdlines", tmp_path / "given"
         self.pip_fails = tmp_path / "pip-fails"
+        self.real_db = tmp_path / "real-db"   # ADR-0017 A-1: where it is, a database of its own is the real cli's too
         for path in (self.log, self.cmdlines):
             path.write_text("")
         self.said = tmp_path / "python-says"
@@ -87,7 +91,7 @@ class Fx:
         (self.root / "usr" / "bin").mkdir(parents=True)
         words = {"log": self.log, "said": self.said, "libc": self.libc, "uid": self.uid, "venv_python": tmp_path / "venv-python",
                  "real": sys.executable, "tree": ROOT, "cmdlines": self.cmdlines, "given": self.given,
-                 "pip_fails": self.pip_fails}
+                 "pip_fails": self.pip_fails, "real_db": self.real_db}
         self.write(tmp_path / "venv-python", VENV_PYTHON % words)
         self.write(self.root / "usr" / "bin" / "python3", PYTHON3 % words)
         self.write(self.root / "usr" / "bin" / "id", ID % words)
@@ -150,7 +154,7 @@ def server(fx, *more, env=None):
 
 
 def codes(text):
-    return [line for line in text.splitlines() if re.fullmatch(r"[A-Za-z0-9_-]{32}", line)]
+    return [line for line in text.splitlines() if re.fullmatch(r"(?:[0-9a-f]{32}\.)?[A-Za-z0-9_-]{32}", line)]
 
 
 def secret_file(fx, url=SECRET_URL, name="db.txt", file_mode=0o600):
@@ -167,9 +171,9 @@ def test_a_server_install_writes_its_unit_its_environment_file_its_state_and_its
     lines = unit.read_text().splitlines()
     assert mode(unit) == 0o644 and lines[0].startswith("# raqib2-install/1 server")
     for line in ("User=raqib2", "Group=raqib2", "EnvironmentFile=/etc/raqib2/server.env",
-                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts",
+                 "ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state /var/lib/raqib2 --unit-restarts",
                  "Restart=on-failure", "SuccessExitStatus=75", "RestartForceExitStatus=75",   # ADR-0013 decision 7
-                 "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2", "PrivateTmp=yes",
+                 "NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/raqib2 /etc/raqib2/keys", "PrivateTmp=yes",
                  "ProtectHome=yes", "WantedBy=multi-user.target"):
         assert line in lines, line
     env = fx.at("etc", "raqib2", "server.env")
@@ -222,7 +226,7 @@ def test_a_server_with_a_certificate_keeps_it_on_a_run_again_and_says_each_chang
     assert done.returncode == 0, done.stderr
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 192.0.2.10:443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --state "
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state "
             "/var/lib/raqib2 --unit-restarts")
     assert want in unit.read_text().splitlines()
     assert mode(fx.at("etc", "raqib2", "server.key")) == 0o640 and mode(fx.at("etc", "raqib2", "server.crt")) == 0o644
@@ -240,7 +244,7 @@ def test_a_server_behind_the_organisation_s_proxy_says_its_origin_and_refuses_on
     assert done.returncode == 0, done.stderr
     lines = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text().splitlines()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --origin "
-            "https://console.example --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts") in lines
+            "https://console.example --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state /var/lib/raqib2 --unit-restarts") in lines
     assert "the console: https://console.example (the organisation's proxy" in done.stdout
     refused = server(fx, "--origin", "https://console.example/a/path")
     assert refused.returncode == 2 and "scheme and host alone" in refused.stderr
@@ -455,9 +459,12 @@ def test_uninstall_server_names_what_it_leaves_and_purge_removes_each_and_says_i
     assert "left: the state, %s, and the database in it" % fx.at("var", "lib", "raqib2") in done.stdout
     assert "names what is left" in done.stdout
     assert "left with it: the installation's settings made on the console" not in done.stdout
+    assert "left: the installation's key folder, %s" % fx.at("etc", "raqib2", "keys") in done.stdout   # ADR-0023 A-9
+    assert fx.at("etc", "raqib2", "keys").is_dir()
     purged = fx.run("uninstall.sh", "server", "--purge")
     assert purged.returncode == 0, purged.stderr
     assert not fx.at("var", "lib", "raqib2").exists() and not fx.at("etc", "raqib2", "install-server").exists()
+    assert not fx.at("etc", "raqib2", "keys").exists() and "removed: the installation's key folder" in purged.stdout
     assert "removed: the state and the database in it" in purged.stdout
     assert "left: the user raqib2, which no install of ours made here" in purged.stdout
     assert placed.exists()
@@ -542,7 +549,12 @@ def test_each_script_is_posix_sh_stops_at_its_first_fault_and_fetches_nothing(pa
     first = text.split("\nset -eu\n", 1)[1].splitlines()
     assert first[:3] == ["PATH=/usr/sbin:/usr/bin:/sbin:/bin", "export PATH", "umask 022"]   # A-1: its first acts
     assert first[4] == "cd /" and text.rstrip().endswith('main "$@"; exit "$?"')
-    for line in text.replace("\\\n", " ").splitlines():
+    # ADR-0028 decision 6: install-server.sh says the one command that starts the service, in one sentence, word
+    # for word, in three places, and (C-7) in a fourth, where it could not be stopped: words said to a person,
+    # taken out here; every other systemctl is held as before
+    told = 4 if path.endswith("install-server.sh") else 0
+    assert text.count("systemctl start") == text.count(STARTS_IT + '"') == told
+    for line in text.replace(STARTS_IT + '"', '"').replace("\\\n", " ").splitlines():
         code = line.split("#", 1)[0] if not line.lstrip().startswith("#") else ""
         for word in TOUCHING:
             for found in re.finditer(r"(?<![A-Za-z0-9_-])%s(?![A-Za-z0-9_-])" % word, code):
@@ -611,7 +623,7 @@ def test_a_console_other_machines_reach_by_a_certificate_the_system_s_openssl_ma
     assert openssl(real, "x509", "-in", str(crt), "-noout", "-checkend", str(3651 * 86400)).returncode == 1
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service")
     want = ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 0.0.0.0:8443 --cert "
-            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --state "
+            "/etc/raqib2/server.crt --key /etc/raqib2/server.key --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state "
             "/var/lib/raqib2 --unit-restarts")
     assert want in unit.read_text().splitlines()
     mark = fx.at("etc", "raqib2", "install-server").read_text().splitlines()
@@ -858,8 +870,17 @@ def test_the_whole_install_with_a_python_of_the_system_s_own_that_is_root_s_its_
     status = subprocess.run([python, "-I", "-m", "raqib2.cli", "agent", "status", "--home", home],
                             capture_output=True, text=True, timeout=60)
     assert status.returncode == 2 and "not enrolled" in status.stdout
+    # ADR-0015 C-3: the entry's command, as written, is the installed agent's own status command (asked for its help)
+    exec_line = [line for line in (root / "etc" / "xdg" / "autostart" / "raqib2-status.desktop").read_text().splitlines()
+                 if line.startswith("Exec=")]
+    words = exec_line[0][len("Exec="):].split()
+    assert words[0] == "/opt/raqib2/agent/bin/python" and words[1:] == ["-I", "-m", "raqib2.cli", "status", "--keep"]
+    helped = subprocess.run([str(root) + words[0]] + words[1:] + ["--help"], capture_output=True, text=True,
+                            timeout=60)
+    assert helped.returncode == 0 and "--keep" in helped.stdout, helped.stderr
     purged = run("uninstall.sh", "agent", "--purge")
     assert purged.returncode == 0, purged.stderr
+    assert "removed: the start at sign-in" in purged.stdout   # ADR-0015 C-3
     left = sorted(os.path.relpath(os.path.join(base, n), str(root)) for base, dirs, names in os.walk(str(root))
                   for n in dirs + names)
     assert not [path for path in left if "raqib2" in path], left
@@ -1047,7 +1068,7 @@ def test_install_server_places_the_endpoint_s_bundle_where_root_alone_writes_and
     assert os.path.islink(str(state / "bundles")) and not (fx.tmp / "elsewhere").exists()
     unit = fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
     assert ("ExecStart=/opt/raqib2/server/bin/python -I -m raqib2.cli server run --listen 127.0.0.1:8443 --bundles "
-            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key --state /var/lib/raqib2 --unit-restarts") in unit
+            "/opt/raqib2/bundles --factor-key /etc/raqib2/factor.key --keys /etc/raqib2/keys --state /var/lib/raqib2 --unit-restarts") in unit
     again = server(fx)
     assert again.returncode == 0 and placed.read_bytes() and "wrote /opt/raqib2/bundles" in mark.read_text()
     gone = fx.run("uninstall.sh", "server")
@@ -1367,6 +1388,12 @@ def token_file(self, value=None, file_mode=0o600):
 Machine.token_file = token_file
 
 
+def refused_and_nothing_installed(lab, done, words):
+    assert done.returncode == 2 and words in done.stderr, done.stdout + done.stderr
+    assert not lab.seen["args"].exists()
+    assert not os.path.exists(str(lab.root / "var" / "tmp")) or not os.listdir(str(lab.root / "var" / "tmp"))
+
+
 @pytest.mark.parametrize("how, words", [
     ("fingerprint", "the console is not the one this script was made for"),
     ("digest", "the endpoint's bundle is not the one this script was made for"),
@@ -1376,7 +1403,6 @@ Machine.token_file = token_file
     ("member outside", "outside its folder"),
     ("no install-agent.sh", "the bundle holds no install-agent.sh"),
     ("open token file", "can be read by others (mode 644)"),
-    ("token file not root's", "is not root's"),
     ("python writable by others", "can be written by others than root"),
     ("not root", "run it as root"),
     ("no terminal", "no terminal to ask the token on"),
@@ -1403,12 +1429,6 @@ def test_the_script_refuses_and_installs_nothing(lab, how, words):
         lab.configure()
     elif how == "open token file":
         args = ["--token-file", str(lab.token_file(file_mode=0o644))]
-    elif how == "token file not root's":
-        if os.geteuid() == 0:
-            os.chown(str(lab.token_file()), 65534, 65534)
-        else:   # a runner not root cannot give a file away: here the words of the check are read alone
-            assert "is not root's" in lab.script().read_text()
-            return
     elif how == "python writable by others":
         os.chmod(str(lab.root / "usr" / "bin" / "python3"), 0o777)
     elif how == "not root":
@@ -1419,15 +1439,18 @@ def test_the_script_refuses_and_installs_nothing(lab, how, words):
         args = ["--token", lab.token]
     else:
         args, root = args + ["--root", str(lab.root)], False
-    done = lab.run(*args, root=root, **more)
-    assert done.returncode == 2 and words in done.stderr, done.stdout + done.stderr
-    assert not lab.seen["args"].exists()
-    assert not os.path.exists(str(lab.root / "var" / "tmp")) or not os.listdir(str(lab.root / "var" / "tmp"))
+    refused_and_nothing_installed(lab, lab.run(*args, root=root, **more), words)
     if how == "fingerprint":
         assert lab.lines("served ") == ["served "]   # the console refused: the token was never sent
-    if how in ("open token file", "token file not root's", "python writable by others", "not root", "no terminal",
+    if how in ("open token file", "python writable by others", "not root", "no terminal",
                "token on the command line", "a root without the word"):
         assert lab.lines("connection ") == []        # refused before the console was asked anything
+
+
+def test_the_script_holds_the_words_of_a_token_file_not_root_s(lab):
+    """Read here; the refusal itself, of a file given to another user, needs root: tests/test_notice_root.py
+    (ADR-0028 decision 1)."""
+    assert "is not root's" in lab.script().read_text()
 
 
 def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server_s_key_once(fx):
@@ -1447,6 +1470,28 @@ def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server
     for bad in ("Alpha", "-a", "a-", "provider", "a_b", "a" * 33):
         refused = server(fx, "--suffix", bad)
         assert refused.returncode == 2 and "--suffix" in refused.stderr, bad
+
+
+def test_a_server_install_takes_the_organisation_s_own_time_and_refuses_a_zone_of_no_form_before_writing(fx):
+    """ADR-0018 decision 11 (D-21): --zone and --week-start reach server init when the store is made; a zone of no
+    form, or a day not of the week, is refused before anything is written; a zone of the form the server does not know
+    is refused by raqib2 itself, and no store is made."""
+    for bad in (("--zone", "../zone"), ("--zone", "Asia Muscat"), ("--zone", "Asia/"), ("--week-start", "Sunday"),
+                ("--week-start", "someday")):
+        refused = server(fx, *bad)
+        assert refused.returncode == 2 and bad[0] in refused.stderr, bad
+        assert not fx.at("etc", "systemd", "system", "raqib2-server.service").exists()
+    unknown = server(fx, "--zone", "Not/Known")
+    assert unknown.returncode != 0 and "zone:" in unknown.stdout + unknown.stderr
+    assert not fx.at("etc", "systemd", "system", "raqib2-server.service").exists()
+    done = server(fx, "--zone", "Asia/Muscat", "--week-start", "sunday")
+    assert done.returncode == 0, done.stderr
+    assert "the organisation's own time: the zone Asia/Muscat, its week beginning on sunday" in done.stdout
+    url = "sqlite:///" + str(fx.at("var", "lib", "raqib2", "raqib2.db"))
+    with store.open(url) as s:
+        assert s.tenant_time(s.tenant_named("Alpha organisation"))["week"] == 6
+    again = server(fx, "--zone", "UTC")
+    assert again.returncode == 0 and "--zone and --week-start are taken only when the store is made" in again.stdout
 
 
 def test_the_server_s_key_lies_apart_from_the_state_an_older_one_is_moved_and_purge_removes_it(fx):
@@ -1507,3 +1552,484 @@ def test_install_server_refuses_in_words_a_glibc_older_than_2_34(fx, libc, words
     assert not fx.at("etc", "raqib2", "install-server").exists() and not fx.at("opt", "raqib2").exists()
     fx.libc.write_text("glibc 2.34\n")
     assert server(fx).returncode == 0
+
+
+ENTRY = ("etc", "xdg", "autostart", "raqib2-status.desktop")
+EXEC = "Exec=/opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep"
+
+
+def test_c3_the_agent_s_install_writes_the_start_at_sign_in_says_it_and_uninstall_takes_it_away(fx):
+    """ADR-0015 C-3, read as the installers' tests read the unit: one desktop entry in the system's own autostart
+    folder, root's and written by no other, that starts `raqib2 status --keep` as the person; said by the install;
+    taken away by the uninstall and said, or said not there."""
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    entry = fx.at(*ENTRY)
+    lines = entry.read_text().splitlines()
+    assert mode(entry) == 0o644 and mode(entry.parent) == 0o755 and lines[0].startswith("# raqib2-install/1 agent")
+    assert lines[lines.index("[Desktop Entry]"):] == ["[Desktop Entry]", "Type=Application", "Name=Raqib 2 status",
+                                                      "Comment=What the endpoint's service found on this machine for "
+                                                      "you (raqib2 status --keep)", EXEC, "Terminal=false"]
+    assert cli.parser().parse_args(EXEC.split(" -m raqib2.cli ")[1].split()).keep   # the app's own words
+    assert "wrote /etc/xdg/autostart/raqib2-status.desktop" in fx.at("etc", "raqib2", "install-agent").read_text()
+    said = [line for line in done.stdout.splitlines() if "the start at sign-in" in line]
+    assert len(said) == 1 and str(entry) in said[0] and "(0644, root's)" in said[0]
+    for words in ("a person can end it, and nothing brings it back before their next sign-in",
+                  "there is no icon on Linux in this number (no one way serves the desktops)", "--no-autostart"):
+        assert words in said[0], words
+    again = fx.run("install-agent.sh", "--server", "https://console.example", "--later")   # a run again: the entry of ours rewritten, the same
+    assert again.returncode == 0, again.stderr
+    assert entry.read_text().splitlines() == lines
+    gone = fx.run("uninstall.sh", "agent")
+    assert gone.returncode == 0, gone.stderr
+    assert not entry.exists() and entry.parent.is_dir()   # the system's folder stays
+    assert ("removed: the start at sign-in, %s (its path judged for a link a moment before, and removed by its name alone): nothing starts `raqib2 status --keep` at the next sign-in; a status "
+            "command a person runs now goes on until it is ended or its person signs out" % entry) in gone.stdout
+    assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    entry.unlink()   # taken away by another hand: the uninstall says it was not there
+    gone = fx.run("uninstall.sh", "agent", "--purge")
+    assert gone.returncode == 0 and "the start at sign-in, %s: not there (nothing to take away)" % entry in gone.stdout
+
+
+def test_c3_no_autostart_leaves_it_out_and_takes_away_one_an_earlier_install_of_ours_wrote(fx):
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later", "--no-autostart")
+    assert done.returncode == 0, done.stderr
+    assert not fx.at(*ENTRY).exists() and not fx.at("etc", "xdg").exists()
+    assert ("the start at sign-in: left out (--no-autostart): nothing starts `raqib2 status --keep` at sign-in; a "
+            "person may run it: /opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep") in done.stdout
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0 and fx.at(*ENTRY).is_file()
+    left = fx.run("install-agent.sh", "--server", "https://console.example", "--later", "--no-autostart")
+    assert left.returncode == 0 and not fx.at(*ENTRY).exists()
+    assert "the entry an earlier install of ours wrote, %s, is removed (--no-autostart)" % fx.at(*ENTRY) in left.stdout
+    assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
+    gone = fx.run("uninstall.sh", "agent")
+    assert gone.returncode == 0 and "the start at sign-in: none was written by an install of ours" in gone.stdout
+
+
+@pytest.mark.parametrize("how", ["not ours", "not named", "a link", "folder open"])
+def test_d4_an_entry_not_ours_or_a_folder_others_may_write_leaves_the_entry_out_said_and_the_watch_installed(fx, how):
+    """ADR-0015 D-4: what stands in the entry's way never stops the watch's install: the entry is left out, said in a
+    line of its own, and nothing of what is there is touched. With --no-autostart nothing of it stops anything."""
+    entry = fx.at(*ENTRY)
+    if how == "not named":   # an entry with our mark that no install of ours named
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        mark = fx.at("etc", "raqib2", "install-agent")
+        mark.write_text(mark.read_text().replace("wrote /etc/xdg/autostart/raqib2-status.desktop\n", ""))
+        text = entry.read_text()
+    else:
+        entry.parent.mkdir(parents=True)
+        if how == "a link":
+            os.symlink("/etc/hostname", str(entry))
+        elif how == "not ours":
+            entry.write_text("[Desktop Entry]\nType=Application\nExec=someone-else\n")
+        else:
+            os.chmod(str(entry.parent), 0o777)
+        text = entry.read_text() if how == "not ours" else None
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    (line,) = [l for l in done.stdout.splitlines() if "the start at sign-in" in l]
+    assert line.startswith("raqib2 install-agent: the start at sign-in is LEFT OUT: ") and (
+        "the watch is installed all the same" in line)
+    assert {"not ours": "is there and is not ours", "a link": "is there and is not ours", "not named":
+            "is there and is not ours", "folder open": "can be written by others than root"}[how] in line, line
+    assert fx.at("etc", "systemd", "system", "raqib2-agent.service").is_file()   # the watch's install whole
+    assert "raqib2-status.desktop" not in fx.at("etc", "raqib2", "install-agent").read_text()
+    if how == "a link":
+        assert os.path.islink(str(entry))
+    elif text is not None:
+        assert entry.read_text() == text
+    elif how == "folder open":
+        assert not entry.exists()
+    left = fx.run("install-agent.sh", "--server", "https://console.example", "--later", "--no-autostart")
+    assert left.returncode == 0, left.stderr   # with the flag nothing of the entry stops anything
+    assert "left out (--no-autostart)" in left.stdout
+    if how in ("not ours", "a link", "not named"):
+        assert "is there and is not ours: it is left as it is (--no-autostart)" in left.stdout
+
+
+def test_d4_uninstall_leaves_an_entry_that_is_not_ours_says_it_and_goes_on(fx):
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    entry = fx.at(*ENTRY)
+    entry.write_text("[Desktop Entry]\nExec=someone-else\n")
+    done = fx.run("uninstall.sh", "agent", "--purge")
+    assert done.returncode == 0, done.stderr
+    assert ("the start at sign-in, %s, is NOT ours (not a file whose first line is our mark): it is left as it is"
+            % entry) in done.stdout
+    assert entry.read_text() == "[Desktop Entry]\nExec=someone-else\n" and not fx.at("opt", "raqib2").exists()
+
+
+@pytest.mark.parametrize("how", ["folder open", "folder a link", "a folder above a link"])
+def test_g1_an_entry_of_ours_in_a_folder_others_may_write_is_taken_away_or_kept_named_and_said(fx, tmp_path, how):
+    """ADR-0016 A-11 (P4.6b G-1): an entry an earlier install of ours wrote, standing in an autostart folder that is not
+    root's alone to write, is taken away by its name and its mark dropped - or, where the folder is a link, kept and
+    still named, and said so; the uninstall's words agree with what is on the disk."""
+    entry = fx.at(*ENTRY)
+    mark = fx.at("etc", "raqib2", "install-agent")
+    if how == "folder a link":   # the folder made a link to an open one, after an install of ours wrote the entry
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        open_folder = tmp_path / "an-open-folder"
+        open_folder.mkdir()
+        os.chmod(str(open_folder), 0o777)
+        os.rename(str(entry), str(open_folder / entry.name))
+        os.rmdir(str(entry.parent))
+        os.symlink(str(open_folder), str(entry.parent))
+    elif how == "a folder above a link":   # ADR-0017 A-8 (G-6): a link at a folder above the entry's own
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        elsewhere = tmp_path / "elsewhere-xdg"
+        os.rename(str(entry.parent.parent), str(elsewhere))
+        os.symlink(str(elsewhere), str(entry.parent.parent))
+        os.chmod(str(elsewhere / "autostart"), 0o777)
+    else:
+        assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+        os.chmod(str(entry.parent), 0o777)
+    assert entry.is_file() and "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
+    done = fx.run("install-agent.sh", "--server", "https://console.example", "--later")
+    assert done.returncode == 0, done.stderr
+    lines = [l for l in done.stdout.splitlines() if "the start at sign-in" in l]
+    if how == "folder open":
+        assert not entry.exists() and "raqib2-status.desktop" not in mark.read_text()
+        assert ("the entry an earlier install of ours wrote, %s, is taken away: its folder can be written by others "
+                "than root" % entry) in lines[0]
+        assert "nothing starts `raqib2 status --keep` at sign-in" in lines[1]
+        gone = fx.run("uninstall.sh", "agent")
+        assert "the start at sign-in: none was written by an install of ours" in gone.stdout
+    else:
+        assert entry.is_file() and "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
+        assert "is NOT taken away: a part of its path is a link" in lines[0] and "stays named in" in lines[0]
+        assert "still starts `raqib2 status --keep` at sign-in" in lines[1] and "nothing starts" not in lines[1]
+        gone = fx.run("uninstall.sh", "agent")
+        assert gone.returncode == 0, gone.stderr
+        # ADR-0018 A-10 (G-5): the uninstall judges every part of the entry's path for a link, as the install does
+        assert entry.is_file() and ("the start at sign-in, %s, is NOT removed: a part of its path is a link" % entry
+                                    ) in gone.stdout
+        assert "wrote /etc/xdg/autostart/raqib2-status.desktop" in mark.read_text()
+
+
+def test_g1_the_uninstall_says_an_entry_of_our_mark_that_no_install_named(fx):
+    """ADR-0016 A-11 (G-1): an entry with our mark left out of the mark by an earlier install is said as there."""
+    assert fx.run("install-agent.sh", "--server", "https://console.example", "--later").returncode == 0
+    mark = fx.at("etc", "raqib2", "install-agent")
+    mark.write_text(mark.read_text().replace("wrote /etc/xdg/autostart/raqib2-status.desktop\n", ""))
+    gone = fx.run("uninstall.sh", "agent")
+    assert gone.returncode == 0, gone.stderr
+    assert "holds our mark, but" in gone.stdout and "it still starts `raqib2 status --keep` at sign-in" in gone.stdout
+    assert "none was written by an install of ours" not in gone.stdout and fx.at(*ENTRY).is_file()
+
+
+
+# --- ADR-0017 A-1: the installer's road over a store of an older form, both ways ----------------------------------
+
+@pytest.fixture(params=sfx.PARAMS, ids=sfx.IDS)
+def given(request, fx):
+    """The database of an install: the state's own SQLite file, or each database the tests are given - then a file
+    root's alone names it, and the venv's stand-in hands it to raqib2's own cli (fx.real_db)."""
+    if request.param == 0:
+        yield {"url": "sqlite:///" + str(fx.at("var", "lib", "raqib2", "raqib2.db")), "more": []}
+        return
+    url = sfx.GIVEN[request.param - 1]
+    sfx.refuse_held(url)
+    fx.real_db.write_text("")
+    made = []   # ADR-0023 (ruled B): on a database server the installation is made beforehand at the machine - here
+    store.TESTS_MADE = sfx.database_maker(url, made)   # by the tests, its organisation's database made for it
+    try:
+        with store.make(url) as s:
+            s.tenant_add(store.new_tenant_id(), "Alpha organisation", sfx.at(0), code=store.digest_of("made-up"))
+        yield {"url": url, "more": ["--db-file", str(secret_file(fx, url=url))]}
+    finally:
+        store.TESTS_MADE = None
+        sfx.drop(url)
+        sfx.databases_dropped(url, made)
+
+
+def test_an_install_over_a_store_of_an_older_form_reads_it_first_moves_it_and_puts_the_code_back_if_it_fails(
+        fx, given):
+    """ADR-0017 A-1 (A-0, G-1): the form read by the new code before anything is replaced; the move by its own
+    command after the new code is in place and before the unit; where the move fails, the code before put back and
+    nothing more written; a store the new number cannot take refused with nothing replaced."""
+    first = server(fx, *given["more"])
+    assert first.returncode == 0, first.stderr
+    venv, unit = fx.at("opt", "raqib2", "server"), fx.at("etc", "systemd", "system", "raqib2-server.service")
+    sfx.older(given["url"], 7)   # the store as the seventh form left it
+    (venv / "code-before").write_text("the code before\n")
+    again = server(fx, *given["more"])
+    said = again.stdout + again.stderr
+    assert again.returncode == 0, said
+    for words in ("the store's form: read by this number's code before anything is replaced",
+                  "its store is of the form 7, older: to be moved",   # ADR-0023: each customer's store
+                  "The move cannot be undone: raqib2 of the number before will not open the store again",
+                  "the form 7 to 8: the tables of cases, their items, notes and acts (ADR-0017)",
+                  "the form 8 to 9: the indexes of the reports by time, and the tables of each organisation's own "
+                  "time and the provider's (ADR-0018)",   # ADR-0017 B-3: the installer gives the move its flag
+                  "the form 9 to 10: the table of the output's form, its kind of destination, its path and the "
+                  "record's mark",   # ADR-0019 decision 11
+                  "the form 10 to 11: the tables of the reading tokens and their hours' counts",   # ADR-0020
+                  "the form 11 to 12: the tables of collections and their lines",   # ADR-0021
+                  "the form 12 to 13: the tables of single sign-on",   # ADR-0022
+                  "and every store it names are of this number's form: the console may start",
+                  "raqib2 server init: the store is made already"):
+        assert words in said, words
+    assert said.index("read by this number's code") < said.index("installed from the bundle alone") < said.index(
+        "the form 7 to 8") < said.index("the unit: ")
+    assert sfx.form_of(given["url"]) == store.VERSION and not (venv / "code-before").exists()
+    assert not fx.at("opt", "raqib2", ".server.old").exists() and not codes(again.stdout)
+    unit_before = unit.read_text()
+    _set_form(given["url"], 0)   # a form no step moves: the move fails at its first step
+    (venv / "code-before").write_text("the code before\n")
+    failed = server(fx, *given["more"])
+    said = failed.stdout + failed.stderr
+    assert failed.returncode == 1, said
+    assert "FAILED: no step moves a schema of version 0 forward" in said
+    assert "the store's move failed (its words are above): the code before is put back in" in said
+    assert "the unit is left as it was" in said and "the unit: " not in said
+    assert (venv / "code-before").read_text() == "the code before\n" and unit.read_text() == unit_before
+    assert not fx.at("opt", "raqib2", ".server.old").exists()
+    _set_form(given["url"], store.VERSION + 1)
+    newer = server(fx, *given["more"])
+    assert newer.returncode == 2 and "newer than this store knows" in newer.stderr
+    assert "nothing was replaced - the code, the unit and the store are as they were" in newer.stderr
+    assert (venv / "code-before").exists() and unit.read_text() == unit_before
+
+
+INTERRUPTED = """
+if [ "$5" = upgrade-store ] && [ "$8" = --cannot-be-undone ]; then
+    p=$PPID top=""
+    while [ "$p" -gt 1 ]; do
+        case "$(tr '\\000' ' ' < /proc/$p/cmdline)" in "sh "*/install-server.sh" "*) top=$p ;; esac
+        p=$(cut -d ' ' -f 4 /proc/$p/stat)
+    done
+    [ -n "$top" ] && kill -TERM "$top"
+    exit 0
+fi
+"""
+
+
+def test_an_interrupt_before_the_store_s_move_ended_well_puts_the_code_before_back_and_says_so(fx, given):
+    """ADR-0018 A-10 (G-1): from the new code's placing until the move has ended well, any end of the installer - an
+    interrupt among them - puts the code before back and says so; the store is left at the form the move left it."""
+    first = server(fx, *given["more"])
+    assert first.returncode == 0, first.stderr
+    venv = fx.at("opt", "raqib2", "server")
+    sfx.older(given["url"], 7)
+    (venv / "code-before").write_text("the code before\n")
+    stand_in = fx.tmp / "venv-python"   # the new venv's python: at the move, the installer is sent TERM
+    text = stand_in.read_text()
+    stand_in.write_text(text.replace("\n", "\n" + INTERRUPTED, 1))
+    interrupted = server(fx, *given["more"])
+    said = interrupted.stdout + interrupted.stderr
+    assert interrupted.returncode == 130, said
+    assert "the run ended before the store's move ended well: the code before is put back in %s" % venv in said
+    assert (venv / "code-before").read_text() == "the code before\n"   # the code before, in its place
+    assert not fx.at("opt", "raqib2", ".server.old").exists() and sfx.form_of(given["url"]) == 7
+    stand_in.write_text(text)
+
+
+def _set_form(url, version):
+    """The store's form written by hand, as one who holds the database could (sfx.tamper)."""
+    sfx.tamper(url, lambda st: st.update(st.SCHEMA).values(version=version))
+
+
+LEFT = "left as it was"
+
+
+def function_of(name):
+    """A function of install-server.sh, whole, to be run by itself (under a root of a test no systemctl is
+    called)."""
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        return re.search(r"^%s\(\) \{\n.*?^\}\n" % name, handle.read(), re.M | re.S).group(0)
+
+
+@pytest.mark.parametrize("stopped,no_systemd,was,says", [
+    ("1", "", "running", "raqib2-server.service is stopped now: it was running before, and this run stopped it "
+                         "for the store's move; "),
+    ("1", "", "starting", "raqib2-server.service is stopped now: it was starting before, and this run stopped "
+                          "it for the store's move; "),
+    ("", "", "not active", "raqib2-server.service was not active when this run came to the store's move (an "
+                           "install before this one may have stopped it for a move), and this run did not "
+                           "start it; "),
+    ("", "", "stopping", "raqib2-server.service was stopping when this run came to the store's move (an "
+                         "install before this one may have stopped it for a move), and this run did not start "
+                         "it; "),
+    ("", "1", "not active", None)], ids=["stopped by this run", "stopped by this run as it was starting",
+                                         "not active before", "stopping before", "a root of a test"])
+def test_an_install_that_ends_at_the_store_s_move_says_what_it_leaves_of_the_service_and_what_starts_it(
+        tmp_path, stopped, no_systemd, was, says):
+    """ADR-0028 decision 6: a service this run stopped is said to be stopped, to have been running before
+    (B-3: or starting, as it was read), and the one command that starts it - never that the unit is left as it
+    was; one that was not active, or was stopping, is said so, with the same command. Those words are kept for
+    a root of a test, where systemd is not asked at all. The
+    same function speaks at the move's failure and at an end before the move ended well (ended_back), which puts
+    the code before back."""
+    venv, old = tmp_path / "server", tmp_path / ".server.old"
+    venv.mkdir(), old.mkdir()
+    (old / "code-before").write_text("the code before\n")
+    script = (function_of("unit_left") + function_of("ended_back") + function_of("ended_stopped") +
+              "set -eu\nvenv='%s' old='%s' moving=1 stopped=%s no_systemd=%s restarted='' said_stopped=''\n"
+              "unit_was='%s'\nended_back\nended_stopped\n" % (venv, old, stopped, no_systemd, was))
+    got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+    assert got.returncode == 0 and len(got.stderr.splitlines()) == 1, got.stderr   # said once
+    assert "before the store's move ended well: the code before is put back in %s" % venv in got.stderr
+    assert (venv / "code-before").exists() and not old.exists()
+    if says is None:
+        assert got.stderr.endswith("; the unit is %s\n" % LEFT) and STARTS_IT not in got.stderr
+    else:
+        assert got.stderr.endswith("; " + says + STARTS_IT + "\n") and LEFT not in got.stderr
+
+
+# ADR-0028 A-7, B-3: systemd's word of the unit's state and is-active's exit, as systemctl(1) gives them, and
+# what the install does before the store's move: stops the service (the word it is said by), goes on, or
+# refuses
+UNIT_STATES = [("active", 0, "running"), ("reloading", 0, "running"), ("refreshing", 0, "running"),
+               ("activating", 3, "starting"), ("inactive", 3, None), ("failed", 3, None), ("inactive", 4, None),
+               ("maintenance", 3, "refused"), ("unknown", 4, "refused"), ("", 1, "refused")]
+ASKED, STOPS = "systemctl is-active raqib2-server.service", "systemctl stop raqib2-server.service"
+KEPT = "the store is not moved while the service may hold it, and nothing was replaced"
+
+
+def before_the_move(form, answers, stop=0):
+    """The script's own lines before a move, run with a system() that answers as systemd does - each word and
+    exit of answers in its turn, the last again and again - and a sleep that passes at once: (its exit, what
+    it said, what it asked of systemd and each second it waited, in order, with its refusal's line)."""
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        text = handle.read()
+    begins = text.index('    stopped="" restarted="" said_stopped=""')
+    act = text[begins:text.index('    if [ -e "$venv" ]; then\n', begins)]
+    answer = "".join("%s) echo '%s'; return %d ;; " % (n if n < len(answers) else "*", word, code)
+                     for n, (word, code) in enumerate(answers, 1))
+    script = ("set -eu\nn=0\nme='raqib2 install-server'\nsay() { printf 'say %%s\\n' \"$*\"; }\n%s\n"
+              "sleep() { echo \"sleep $1\" >&2; n=$((n + 1)); }\n"
+              "system() { printf '%%s\\n' \"$*\" >&2; [ \"$2\" != stop ] || return %d; "
+              "case $((n + 1)) in %s esac; }\n" % (
+                  re.search(r"^refuse\(\) .*$", text, re.M).group(0), stop, answer))
+    script += re.search(r"^UNIT_WAIT=[0-9]+\n", text, re.M).group(0)
+    script += function_of("unit_stilled") + function_of("unit_left")
+    script += "form=%s no_systemd='' state=kept\n%sunit_left\nprintf '%%s\\n' \"$state\" \"$left\"\n" % (
+        form, act)
+    got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=60)
+    return got.returncode, got.stdout.splitlines(), got.stderr.splitlines()
+
+
+@pytest.mark.parametrize("word,code,does", UNIT_STATES, ids=["%s %d" % (one[0] or "no word", one[1])
+                                                             for one in UNIT_STATES])
+@pytest.mark.parametrize("form", ["3", "5", "0", "4"])
+def test_a_unit_that_is_starting_is_stopped_for_the_store_s_move_as_one_that_runs(form, word, code, does):
+    """ADR-0028 A-7: before a move (the forms 3 and 5) a unit that runs or is starting is stopped, said by the
+    word that was read (B-3), so that nothing begins to serve the store while it moves; one that does neither
+    is not, and before no move nothing is asked. B-3: a state that is not read - no word, or one the install
+    does not know - refuses the move, with nothing stopped. The script's own lines, run with a system() that
+    answers as systemd does: whether systemd does so is the field's (not measured)."""
+    ended, said, asked = before_the_move(form, [(word, code)])
+    if form not in ("3", "5"):
+        assert ended == 0 and asked == [] and said[0] == "kept"
+        assert said[1].startswith("raqib2-server.service was not active when this run came")
+        return
+    if does == "refused":
+        assert ended == 2 and said == [] and asked == [ASKED, (
+            "raqib2 install-server: refused: the state of raqib2-server.service could not be read (systemd's "
+            "word for it was '%s'; its other words, if any, are above): %s" % (word, KEPT))]
+        return
+    assert ended == 0 and asked == [ASKED] + ([STOPS] if does else [])
+    *said, state, left = said
+    assert state == "kept"   # the script's own word of its folder, not written over
+    assert said == (["say raqib2-server.service was %s and is stopped for the store's move: no console holds "
+                     "the store while it moves" % does] if does else [])
+    assert left.startswith("raqib2-server.service is stopped now: it was %s before, and this run stopped "
+                           % does if does else "raqib2-server.service was not active when this run came")
+
+
+@pytest.mark.parametrize("after,does", [("inactive", None), ("failed", None), ("activating", "starting"),
+                                        ("active", "running"), ("", "refused")])
+def test_a_unit_that_is_stopping_is_waited_for_before_the_store_s_move_and_stopped_where_it_starts_again(after,
+                                                                                                         does):
+    """ADR-0028 B-3 (P14.2's q-5): asked again each second until it has stopped; one that failed passes through
+    this state before it starts again, and is stopped then; a state no longer read refuses."""
+    ended, said, asked = before_the_move("3", [("deactivating", 3), ("deactivating", 3), (after, 3)])
+    waited = [ASKED, "sleep 1", ASKED, "sleep 1", ASKED]
+    first = ("say raqib2-server.service is stopping: its end is waited for before the store's move, at most "
+             "120 seconds")
+    assert said[0] == first and said.count(first) == 1 and asked[:5] == waited
+    if does == "refused":
+        assert ended == 2 and len(said) == 1 and len(asked) == 6 and "could not be read" in asked[5]
+        return
+    assert ended == 0 and asked[5:] == ([STOPS] if does else [])
+    assert said[-1].startswith("raqib2-server.service is stopped now: it was %s before, " % does if does else
+                               "raqib2-server.service was stopping when this run came to the store's move")
+
+
+def test_a_wait_that_ends_with_the_unit_still_stopping_and_a_stop_that_fails_refuse_the_move():
+    """ADR-0028 B-3: at the wait's stated bound the install refuses, having stopped nothing; and so where
+    systemd does not stop a service that runs. Its refusal comes before anything is replaced: the script's own
+    order."""
+    ended, said, asked = before_the_move("5", [("deactivating", 3)])
+    assert ended == 2 and len(said) == 1 and asked[:-1] == [ASKED, "sleep 1"] * 120 + [ASKED]
+    assert asked[-1] == ("raqib2 install-server: refused: raqib2-server.service is still stopping after 120 "
+                         "seconds: %s; run this again once systemd says it has stopped" % KEPT)
+    ended, said, asked = before_the_move("3", [("activating", 3)], stop=1)
+    assert ended == 2 and said == [] and asked[:2] == [ASKED, STOPS] and len(asked) == 3
+    assert asked[2] == ("raqib2 install-server: refused: raqib2-server.service was starting and could not be "
+                        "stopped (systemd's words are above); whether it runs now is not known: %s. Where it "
+                        "does not run, %s" % (KEPT, STARTS_IT))   # C-7: and what starts it
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        text = handle.read()
+    read = text.index('[ -z "$no_systemd" ]; then unit_stilled; fi')
+    assert text.index('store_said "$new" --check || form=$?') < read < text.index('mv -- "$venv" "$old"')
+    assert text.count("unit_stilled; fi") == 1 and read < text.index('mv -- "$new" "$venv"')
+
+
+def test_the_install_says_a_unit_left_as_it_was_in_one_place_alone_and_the_move_s_failure_speaks_by_it():
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        code = "\n".join(line for line in handle.read().splitlines() if not line.lstrip().startswith("#"))
+    assert code.count("the unit is " + LEFT) == 1 and "the unit is " + LEFT in function_of("unit_left")
+    failed = code[code.index('if [ "$moved" != 0 ]; then'):]
+    assert failed.index("unit_left\n") < failed.index('fail "the store\'s move failed') < failed.index("$left\"\n")
+
+
+def test_an_end_with_the_service_stopped_for_the_move_and_not_started_again_says_so_in_words():
+    """ADR-0019 A-10 (G-7): an end of the installer after the service was stopped for the store's move and before
+    the move began, or after the move ended well and before the start, says in words that the service is stopped and
+    how to start it. Under a root of a test no service is stopped (no systemctl is called), so the function the EXIT
+    trap runs is run here by itself with each state, and its place in the script is read."""
+    with open(os.path.join(PACKAGING, "install-server.sh"), encoding="ascii") as handle:
+        text = handle.read()
+    body = re.search(r"^ended_stopped\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    for stopped, restarted, said, speaks, was in (
+            ("1", "", "", True, "running"), ("1", "", "", True, "starting"),   # ADR-0028 B-3: as it was read
+            ("1", "1", "", False, "running"), ("", "", "", False, "running"), ("1", "", "1", False, "running")):
+        script = body + ("venv=/opt/raqib2/server stopped=%s restarted=%s said_stopped=%s unit_was=%s\n"
+                         "ended_stopped\n" % (stopped, restarted, said, was))
+        got = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=30)
+        assert got.returncode == 0 and ("raqib2-server.service stopped for the store's move and not started again: "
+                                        "it is stopped now" in got.stderr) is speaks, (stopped, restarted, said)
+        assert ("it was %s before this run" % was in got.stderr and
+                got.stderr.endswith(STARTS_IT + "\n")) is speaks
+    assert "ended_back; ended_stopped;" in text   # the EXIT trap runs it, after the code before is put back
+    stop, moving, ended, restart = (text.index("then unit_stilled; fi"), text.index('then moving=1; fi'),
+                                    text.index('if [ "$moved" = 0 ]; then moving=""; fi'),
+                                    text.index("        restarted=1"))
+    assert stop < moving < ended < restart   # both windows lie between the stop and the start again
+    assert text.index("system systemctl restart raqib2-server.service") < restart
+
+
+def test_an_install_over_a_store_held_before_the_split_splits_it_and_keeps_the_old_one(fx):
+    """ADR-0023 decisions 4 and 9: an install over a store of the form held before (every organisation in one store)
+    splits it as it moves a store - the new code in place, before the unit; the old store kept, renamed."""
+    first = server(fx)
+    assert first.returncode == 0, first.stderr
+    state = fx.at("var", "lib", "raqib2")
+    url = "sqlite:///" + str(state / "raqib2.db")
+    shutil.rmtree(str(state / "stores"))   # what this test's first install made, in the test's own root
+    (state / "raqib2.db").unlink()
+    with sfx.single(url) as s:   # in its place, a store as P9.1b made it
+        s.tenant_add(store.new_tenant_id(), "Alpha organisation", sfx.at(0), code=store.digest_of("made-up"))
+        s.record_add(s.tenant_named("Alpha organisation"), "alpha-admin", "alpha act", sfx.at(1))
+    done = server(fx)
+    said = done.stdout + done.stderr
+    assert done.returncode == 0, said
+    assert "the store is held before the split (ADR-0023)" in said and "every one agrees" in said
+    assert said.index("installed from the bundle alone") < said.index("every one agrees") < said.index("the unit: ")
+    assert sfx.held_kind(url) == "directory" and sfx.held_kind(url + ".before-split") == "single"
+    with store.open(url) as s:
+        tenant = s.tenant_named("Alpha organisation")
+        assert [r["what"] for r in s.record(tenant)] == ["alpha act"] and s.not_served() == {}
+    assert "--keys /etc/raqib2/keys" in fx.at("etc", "systemd", "system", "raqib2-server.service").read_text()
+    assert oct(fx.at("etc", "raqib2", "keys").stat().st_mode & 0o777) == "0o700"

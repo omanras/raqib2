@@ -87,7 +87,7 @@ def test_whole_unless_of_a_kind_known_quiet_held_against_the_engine_s_own_kinds(
 
 
 def test_a_run_of_both_kinds_keeps_the_alarms_alone_and_the_count_and_chain_value_of_the_whole(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         tenant, name = a["tenant"], a["endpoint"]
         before, breaks = len(s.events(tenant, endpoint=name)), s.endpoint(tenant, name)["breaks"]
@@ -121,7 +121,7 @@ def test_a_line_that_says_alarm_true_is_an_alarm_of_its_endpoint_whatever_its_ki
     says alarm: true is kept with its alarm set, counted among the tenant's alarms and shown with them, as a line of
     a kind not known (its text whole); one of such a kind that says no alarm, or an alarm that is not true, is kept
     whole (A-3) and is no alarm."""
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         tenant, name = a["tenant"], a["endpoint"]
         before = s.open_alarms(tenant)["events"]
@@ -178,7 +178,7 @@ def test_a_run_with_nothing_held_whole_copied_then_sent_on_counts_no_line_twice_
 
 
 def test_a_digest_changed_dropped_added_or_doubled_on_the_way_is_a_break(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         tenant, name = a["tenant"], a["endpoint"]
         breaks = s.endpoint(tenant, name)["breaks"]
@@ -223,7 +223,7 @@ def test_a_file_collected_later_agrees_or_does_not_and_a_run_of_no_value_is_not_
 
 
 def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_values_not_kept(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         tenant, name = a["tenant"], a["endpoint"]
         lines = chained("run-old", ["watch", "note", "finding", "note"])
@@ -231,7 +231,8 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
             s.take(tenant, name, line, fx.at(2))   # as version 1 kept them: every line whole
             s.take_run(tenant, name, "old-run", i, b'{"a version 1 run": %d}' % i, fx.at(2))
         held = s.events(tenant)
-    made = store._engine(url)   # the store's own: no test imports the database's library
+        own = fx.store_url(s, tenant)   # ADR-0023: the customer's own store
+    made = store._engine(own)   # the store's own: no test imports the database's library
     with made.begin() as c:   # the store as version 1 left it: neither table of version 2, and its number
         store.RUN_VALUES.drop(c)
         store.CHAINS.drop(c)
@@ -239,10 +240,13 @@ def test_lines_held_before_this_version_stay_and_an_older_run_goes_on_with_its_v
         store.PLACES_SAID.drop(c)   # nor version 5's (ADR-0014 E-4)
         c.execute(store.update(store.SCHEMA).values(version=1, copying=None))
     made.dispose()
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
+    for opening in (store.open_source, store.open):   # ADR-0017 A-1: no opening moves it (ADR-0023: not served)
+        with opening(url) as s:
+            assert s.not_served() == {tenant: "older"}
+    assert [step[:2] for step in fx.moved(own)] == [(v, v + 1) for v in range(1, store.VERSION)]
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6 and s.events(tenant) == held and s.output(tenant) is None
+        assert fx.store_of(s, tenant).version == store.VERSION == 13 and s.events(tenant) == held
+        assert s.output(tenant) is None
         (run,) = [r for r in s.runs(tenant, name) if r["run"] == "old-run"]
         assert (run["count"], run["whole"], run["chain"]) == (3, None, None)
         got = send(s, tenant, name, "old-run", [lines[3]], start=3)
@@ -288,7 +292,7 @@ def test_the_endpoint_s_page_lists_alarms_and_says_run_by_run_what_is_held_and_a
 
 def test_a_first_line_in_a_new_run_continues_at_the_one_head_begins_or_is_one_break(url, tmp_path):
     """A-1: one head for the endpoint's run of the engine, whichever run of the agent counted it."""
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         tenant, name = a["tenant"], a["endpoint"]
         lines = chained("run-one", ["watch", "note", "tree", "note", "note"])
@@ -328,7 +332,7 @@ def test_a_first_line_in_a_new_run_continues_at_the_one_head_begins_or_is_one_br
 
 def test_a_line_held_and_come_again_moves_the_head_only_where_it_follows_and_is_whole_only_with_bytes(url, tmp_path):
     """A-5."""
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         tenant, name = a["tenant"], a["endpoint"]
         lines = chained("run-held", ["watch", "finding", "note", "note"])
@@ -349,7 +353,7 @@ def test_a_line_held_and_come_again_moves_the_head_only_where_it_follows_and_is_
 
 def test_two_tenants_with_one_endpoint_name_and_one_run_neither_sees_nor_moves_the_other_s(url, tmp_path):
     """A-8: runs, values and chains are each tenant's own, an endpoint's name and a run's id shared."""
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         one, two = fx.fill(s, tmp_path, "alpha"), fx.fill(s, tmp_path, "beta", minute=1)
         lines = chained("shared-run", ["watch", "note", "finding", "note"])
         for t in (one["tenant"], two["tenant"]):

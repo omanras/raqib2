@@ -83,7 +83,10 @@ all the same (the engine's file is the queue).
 P4.5b (ADR-0015 Amendment A): the road's counts (answered, refused, busy, slow, gone, fault) travel in every beat as
 counts alone (road), a caller's fault is said as a hole while the service runs, the watch leads a group of its own on
 POSIX so that its helpers are ended with it at a hard end (G-4), and the loop's pause at a policy's stop is said with
-its length in the gap that follows (G-5).
+its length in the gap that follows (G-5). P4.6 (ADR-0015 Amendment C, C-2): on Linux the group is looked at after
+EVERY end of the watch - asked and ended, ended by itself, ended hard - and what was found and ended is said
+(group_after); a road that failed for a reason other than a caller gone is tried again at each tick while its callers'
+instances drain, within ROAD_DRAIN seconds (road_draining), then every notice.ROAD_AGAIN seconds as before.
 
 ADR-0015 (P4.5), the person is told (raqib2/notice.py holds the form, the notice, the road and the app): at every
 tick the engine's new findings are made into notices for their trees' people (notices_look: the policy held says what
@@ -113,6 +116,8 @@ from raqib2 import agent
 from raqib2 import engine as carried
 from raqib2 import notice
 from raqib2 import policy as policies
+
+_POPEN = subprocess.Popen   # P4.6 (C-2): a child this service made itself, in a group of its own (never a stand-in's)
 
 ENGINE_DIR = "engine"          # the engine's home, inside the agent's home (decision 1)
 SERVICE = agent.SERVICE        # what the supervisor last said of its child, for status
@@ -162,6 +167,9 @@ NOTE_KINDS = (
     ("the process events' helper at the stop: %s", False),            # "never a hole of the result"
     ("to the terminal %s lost since %s", False),                       # the lost words: "a note, never a hole"
     ("the record of rounds was turned over", False),                   # ADR-0006 decision 4: said, the rounds judged
+    # ADR-0015 C-1 (P4.6): a note of its own, by the ruling - the reaches' rules judge the watch's own feed alone
+    ("line(s) of the tree's own feed hold what the rules of a protected place's reach match", False),
+    ("more trees' feeds hold line(s) that the rules of a protected place's reach would match", False),   # D-9
 )
 
 
@@ -462,6 +470,26 @@ def read_state(path):
     return state, None
 
 
+COUNT_MOST = 10 ** 9   # P4.6b: a count the beat carries, at most
+
+
+def watch_counts(home):
+    """P4.6b (ADR-0015 D-8, D-13): what the watch's own state counts that the beat carries as counts alone, with no
+    alarm - own_feed: C-1's lines of a tree's own feed not judged by the reaches' rules (nothing under this service,
+    which attaches no hooks); asked_again: an asking of a stop found again after it was said. None where the state
+    says neither."""
+    state, _words = read_state(engine_state(home))
+    hosted = (state or {}).get("host")
+    if not isinstance(hosted, dict):
+        return None
+    out = {}
+    for key, name in (("reach_lines_held", "own_feed"), ("stop_asked_again", "asked_again")):
+        value = hosted.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            out[name] = min(value, COUNT_MOST)
+    return out or None
+
+
 def state_pid(state):
     pid = state.get("pid")
     return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
@@ -606,12 +634,17 @@ def bounded(lines, more=0):
     return keep + [agent.LEFT_OUT % (len(lines) - len(keep) + more)]
 
 
+ROAD_DRAIN = notice.CALLER_SECONDS + 5   # P4.6 (C-2): seconds a failed road is tried at each tick, while it drains
+LINUX = sys.platform.startswith("linux")
+GROUP_UNHELD = ("its group was NOT looked at, and nothing of it was ended: its end was learned only as it was reaped, "
+                "when its number may already be another program's (ADR-0015 D-2)")
 GROUP_WAIT = 5   # P4.5b (G-4): seconds the watch's own helpers are waited for, seen ended, after its hard end
 
 
 def group_members(group, proc="/proc"):
-    """Linux: the process numbers of the processes of a group (field 5 of /proc/PID/stat), read with the reading of a
-    process the engine already makes; [] where /proc cannot be read."""
+    """Linux: the process numbers of the live processes of a group (field 5 of /proc/PID/stat; one ended and not yet
+    reaped - its state Z - is not counted: the leader, held unreaped while its group is looked at, among them), read
+    with the reading of a process the engine already makes; [] where /proc cannot be read."""
     found = []
     try:
         names = [n for n in os.listdir(proc) if n.isdigit()]
@@ -622,7 +655,7 @@ def group_members(group, proc="/proc"):
             with open(os.path.join(proc, name, "stat"), "rb") as handle:
                 text = handle.read(4096).decode("ascii", "replace")
             fields = text[text.rindex(")") + 2:].split()
-            if int(fields[2]) == group:
+            if int(fields[2]) == group and fields[0] not in ("Z", "X", "x"):   # P4.6b: an ended one is ended
                 found.append(int(name))
         except (OSError, ValueError, IndexError):
             continue
@@ -630,8 +663,9 @@ def group_members(group, proc="/proc"):
 
 
 def group_ended(group, sleep=None, mono=None, proc="/proc", kill=None):
-    """P4.5b (ADR-0015 A-9, G-4): after the watch's hard end on POSIX, its own helpers looked for in the group it led
-    (the product's own children, no other program's), ended with it (SIGKILL to that group alone), and said: words."""
+    """P4.5b (ADR-0015 A-9, G-4): after the watch's end on POSIX, its own helpers looked for in the group it led (the
+    product's own children, no other program's), ended with it (SIGKILL to that group alone), and said: words. P4.6b
+    (D-2): called only while the leader's number is held (Supervisor.group_after), so the group is the watch's own."""
     sleep, mono = sleep or time.sleep, mono or time.monotonic
     kill = kill or (lambda: os.killpg(group, signal.SIGKILL))
     left = group_members(group, proc)
@@ -651,7 +685,13 @@ def group_ended(group, sleep=None, mono=None, proc="/proc", kill=None):
             "with it%s" % (len(left), "" if not still else "; %d NOT seen ended in %d s" % (len(still), GROUP_WAIT)))
 
 
+ROAD_OLDS_MOST = 8   # ADR-0016 A-11 (P4.6b G-5): the failed roads followed while they drain, at most
+CODE_NOT_KNOWN = "not known"   # ADR-0016 A-11 (P4.6b G-2): the code of a watch reaped by another road
+
+
 def ended_words(code):
+    if code is CODE_NOT_KNOWN:
+        return "ended, its code not known (it was reaped by another road than the service's own look)"
     if code is None:
         return "could not be started"
     if code < 0:
@@ -711,6 +751,9 @@ class Supervisor:
         # P4.5b (A-4): the counts of every road this service opened (a road opened again begins its own), and the
         # kind of a caller's fault last said
         self.road_carried, self.road_fault_said = {key: 0 for key in notice.ROAD_COUNTS}, None
+        self.road_old, self.road_old_at = None, None   # P4.6 (ADR-0015 C-2): a road that failed, while it drains
+        self.road_olds = []   # P4.6b (D-7): roads closed, their counts taken in full once each has drained (at
+        #                       most ROAD_OLDS_MOST, A-11)
         self.load_policy()
 
     # what it says
@@ -1068,23 +1111,45 @@ class Supervisor:
         kept; the policy read at the answer."""
         return self.maker.answer(caller, request, self.setting_now(), {"watch": self.word()})
 
+    def road_draining(self):
+        """P4.6 (ADR-0015 C-2): True while a road that failed (for a reason other than a caller gone, which is never
+        its failure) still holds its listening thread or a caller's instance - within ROAD_DRAIN seconds of its
+        failure, its callers' own bound - and once more at the first tick after it has drained; then None."""
+        old = self.road_old
+        if old is None:
+            return False
+        if old.draining() and self.mono() - self.road_old_at < ROAD_DRAIN:
+            return True
+        self.road_old, self.road_old_at = None, None   # drained (or past its bound): tried this once more
+        return True
+
     def road_look(self):
-        """Decision 4: the road opened where it is not, or failed - at most every notice.ROAD_AGAIN seconds; what
-        stands in its way said once at each change, and in every beat while it stands (rule 4)."""
+        """Decision 4: the road opened where it is not, or failed - at most every notice.ROAD_AGAIN seconds, and
+        (P4.6, ADR-0015 C-2) at each tick while a road that failed drains its callers' instances, within their bound;
+        what stands in its way said once at each change, and in every beat while it stands (rule 4)."""
         if self.road_where is None or self.stopping:
             return
         if self.road is not None and self.road.failed is None:
             return
+        self.road_drained()
         if self.road is not None:   # it failed: said, closed, and opened again at once
             why, road, self.road = self.road.failed, self.road, None
             road.close()
-            self.road_carry(road)
+            self.road_olds.append(road)   # D-7: its counts taken in full once it has drained
+            while len(self.road_olds) > ROAD_OLDS_MOST:   # A-11 (G-5): bounded; one that did not drain is said
+                kept = self.road_olds.pop(0)
+                self.road_carry(kept)
+                self.say("the road to the person: a road that failed did NOT drain - a caller's thread of it had not "
+                         "ended - and is no longer followed (at most %d are kept while they drain); what it counted "
+                         "until now is carried, and what it counts after is not" % ROAD_OLDS_MOST)
             self.road_why = why
-        elif self.road_at is not None and self.mono() - self.road_at < notice.ROAD_AGAIN:
+            self.road_old, self.road_old_at = road, self.mono()   # C-2: tried at each tick while it drains
+        elif self.road_at is not None and self.mono() - self.road_at < notice.ROAD_AGAIN and not (
+                self.road_draining()):
             return
         self.road_at = self.mono()
         road = notice.Road(self.road_answer, folder=self.road_where, pipe=self.road_where if agent.SYSTEM == "nt"
-                           else None)
+                           else None, told=self.maker.told)   # G-4: a count let go taken away once sent
         why = road.open()
         if why is None:
             self.road, self.road_why = road, None
@@ -1102,6 +1167,16 @@ class Supervisor:
             road, self.road = self.road, None
             road.close()
             self.road_carry(road)
+        for road in self.road_olds:   # the service's stop: what each counted until now, carried
+            self.road_carry(road)
+        self.road_olds = []
+
+    def road_drained(self):
+        """P4.6b (ADR-0015 D-7): each closed road that has drained (no listening thread, no caller's thread) has its
+        counts carried in full; until then they are read live (road_counted). Looked at each tick."""
+        for road in [r for r in self.road_olds if not r.draining()]:
+            self.road_olds.remove(road)
+            self.road_carry(road)
 
     def road_carry(self, road):
         """A-4: a closed road's counts carried into the service's own."""
@@ -1114,8 +1189,8 @@ class Supervisor:
         if self.road_where is None:
             return None
         counts = dict(self.road_carried)
-        if self.road is not None:
-            for key, value in self.road.counted().items():
+        for road in ([self.road] if self.road is not None else []) + list(self.road_olds):   # D-7: live while open,
+            for key, value in road.counted().items():                                      # or while it drains
                 counts[key] = counts.get(key, 0) + value
         return counts
 
@@ -1125,12 +1200,29 @@ class Supervisor:
         counts = self.road_counted()
         if not counts or not counts.get("fault"):
             return None
-        kind = (self.road.fault_kind if self.road is not None else None) or self.road_fault_said or "not known"
+        kinds = [r.fault_kind for r in list(self.road_olds) + ([self.road] if self.road is not None else [])
+                 if getattr(r, "fault_kind", None)]   # D-7: a draining road's own fault too
+        kind = (kinds[-1] if kinds else None) or self.road_fault_said or "not known"
         if kind != self.road_fault_said:
             self.road_fault_said = kind
             self.say("the road to the person: a caller's thread ended by a fault of the service's own (%s)" % kind)
         return ("the road to the person: %d caller(s) ended by a fault of the service's own since its start (the last: "
                 "%s)" % (counts["fault"], kind))
+
+    def road_stands(self):
+        """ADR-0021 decision 10: whether the road to the person stands now - opened, and not failed."""
+        return self.road is not None and self.road.failed is None
+
+    def collection_tell(self, entry):
+        """ADR-0021 decision 9: the person told, before a line of a collection leaves - the state's fixed line for 30
+        days and a notice of the same to each person the service answers, whatever the policy shows; never the case,
+        the reason or who asked. False where the road does not stand: then nothing is given."""
+        if not self.road_stands():
+            return False
+        if self.maker.collected_told(entry):   # said in the service's own lines once for a collection
+            self.say("the person at the machine is told: the organisation collects this machine's watcher's lines "
+                     "from %s to %s (asked at %s)" % (entry["since"], entry["until"], entry["asked"]))
+        return True
 
     def notices_said(self):
         """Decision 7: what the beat carries of the notices - counts alone, since the service's start."""
@@ -1295,8 +1387,10 @@ class Supervisor:
             policies.removed_folder(folder)
             self.refuse(word, [str(exc)])
             return
-        if self.child is not None and self.child.poll() is not None:   # C-7: an end found here is a death
-            self.died(self.child.returncode, max(0, int(self.mono() - self.started)))
+        if self.child is not None and self.ended(self.child) is not None:   # C-7: an end found here is a death
+            words = self.end_group(self.child)   # P4.6b (ADR-0015 D-1): its group looked at on this road too
+            self.died(self.code_of(self.child), max(0, int(self.mono() - self.started)), "(%s)" % words if words
+                      else "")
         stopped = None
         paused = self.mono()   # G-5: the loop's pause at the policy's stop, said with its length
         if self.child is not None:
@@ -1380,6 +1474,9 @@ class Supervisor:
             self.child = None
             self.died(None, 0, "(%s)" % type(exc).__name__)
             return
+        # P4.6 (ADR-0015 C-2): the group it leads, looked at after every end of it (group_after)
+        self.group = self.child.pid if os.name != "nt" and isinstance(self.child, _POPEN) else None
+        self.group_said = None
         if kept is not None:
             threading.Thread(target=keep_errors, args=(self.child.stderr, kept), name="raqib2-engine-errors",
                              daemon=True).start()
@@ -1453,9 +1550,10 @@ class Supervisor:
         """One look at the child: True where a death or a silence was found now (A-3, A-4)."""
         found = False
         if self.child is not None:
-            code = self.child.poll()
+            code = self.ended(self.child)
             if code is not None:
-                self.died(code, max(0, int(self.mono() - self.started)))
+                words = self.end_group(self.child)   # P4.6 (C-2): after an end of its own too
+                self.died(code, max(0, int(self.mono() - self.started)), "(%s)" % words if words else "")
                 found = True
             else:
                 found = self.judge_beat()
@@ -1472,6 +1570,60 @@ class Supervisor:
             self.keep()
         return found
 
+    def ended(self, child):
+        """P4.6b (ADR-0015 D-2): the child's code, or None while it runs. For a child of this service's own making on
+        Linux its end is learned first WITHOUT reaping it (waitid, WNOWAIT - the system's own way): while it is ended
+        and not yet reaped its number, which is its group's, is still held and cannot be another program's, so its
+        group is looked at and what is left of it ended then (group_after), the words kept for the line that says the
+        end (end_group); only then is it reaped. Any other child is read as before (poll)."""
+        if getattr(self, "reaped_elsewhere", None) is child:   # G-2: learned once; its code stays not known
+            return CODE_NOT_KNOWN
+        if getattr(self, "group", None) != child.pid or not LINUX or not hasattr(os, "waitid"):
+            return child.poll()
+        if child.returncode is not None:
+            return self.code_of(child)
+        try:
+            seen = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:   # reaped by another road: its number may be another's - nothing is ended
+            self.group_said = self.group_after(child, held=False)
+            child.poll()   # settles the child; the code it then holds is not the watch's (G-2): not known
+            self.reaped_elsewhere = child
+            return CODE_NOT_KNOWN
+        if seen is None:
+            return None   # it runs
+        self.group_said = self.group_after(child)   # ended, not yet reaped: its number held
+        return child.poll()
+
+    def code_of(self, child):
+        """ADR-0016 A-11 (P4.6b G-2): the child's code as known - CODE_NOT_KNOWN where it was reaped by another road
+        (the system then gives none, and the library's 0 is not the watch's)."""
+        return CODE_NOT_KNOWN if getattr(self, "reaped_elsewhere", None) is child else getattr(child, "returncode",
+                                                                                                   None)
+
+    def end_group(self, child):
+        """D-1: the words of what was found of the group at this end - looked at once, on every road the end is
+        found; None where no group of its own was made."""
+        words, self.group_said = getattr(self, "group_said", None), None
+        return words if words is not None else self.group_after(child)
+
+    def group_after(self, child, held=None):
+        """P4.6 (ADR-0015 C-2): after EVERY end of the watch on Linux - asked and ended, ended by itself, ended hard, or
+        found ended at a policy's taking (D-1) - what is left of the group it led (its own helpers, the product's own
+        children, no other program's) looked for, ended with it, and said (group_ended): words. P4.6b (D-2): only while
+        the leader's number is still held - the leader running, or ended and not yet reaped (child.returncode None);
+        once it is reaped its number may be another program's, so nothing is ended, and that is said. None where no
+        group of its own was made (Windows; a child that is not one this service made). Off Linux the group is not read
+        (it is read in /proc): said, not known."""
+        if getattr(self, "group", None) is None or self.group != child.pid:
+            return None
+        self.group = None   # looked at once, at this end
+        if not LINUX:
+            return "what is left of its group is looked for on Linux alone (this system is %s): not known" % (
+                sys.platform)
+        if held is False or child.returncode is not None:
+            return GROUP_UNHELD
+        return group_ended(child.pid, self.sleep, self.mono)
+
     def end_child(self):
         """ADR-0014 I-2 (P4.4b): at every stop of the watch - a policy taken, the service's Stop (an uninstall's and an
         upgrade's among them) - its own child alone, first ASKED to end: the asking written in its own home, naming its
@@ -1485,19 +1637,23 @@ class Supervisor:
         if self.child is None:
             return "the engine's watch was not running"
         child, self.child = self.child, None
-        if child.poll() is not None:
-            words = "the engine's watch had %s" % ended_words(child.returncode)
+        if self.ended(child) is not None:
+            words = "the engine's watch had %s" % ended_words(self.code_of(child))
+            group = self.end_group(child)   # P4.6 (C-2): after every end, not a hard end alone
+            words += "; %s" % group if group else ""
         else:
             not_asked = asked_end(self.home, child.pid)
             if self.ask_by_signal and not HARD_END:
                 child.terminate()   # POSIX: SIGTERM, the asking it always had, beside the file
             deadline = self.mono() + ASK_WAIT
-            while child.poll() is None and self.mono() < deadline:
+            while self.ended(child) is None and self.mono() < deadline:
                 self.sleep(0.1)
-            if child.poll() is not None:
+            if self.ended(child) is not None:
                 words = ("the engine's watch was asked to end and ended within %d s, its feeds closed as at a person's "
-                         "interrupt: it %s%s" % (ASK_WAIT, ended_words(child.returncode),
+                         "interrupt: it %s%s" % (ASK_WAIT, ended_words(self.code_of(child)),
                                                  "" if not_asked is None else " (%s)" % not_asked))
+                group = self.end_group(child)   # P4.6 (C-2): after every end, not a hard end alone
+                words += "; %s" % group if group else ""
             elif HARD_END:   # ADR-0010 C-5, the last resort: on Windows terminate() is the system's hard end
                 child.terminate()
                 deadline = self.mono() + STOP_WAIT
@@ -1510,14 +1666,16 @@ class Supervisor:
                              "" if not self.unended else "; it was NOT seen ended in %d s" % STOP_WAIT))
             else:
                 child.kill()
-                try:
-                    child.wait(STOP_WAIT)
-                except subprocess.TimeoutExpired:
-                    self.unended = True
+                deadline = self.mono() + STOP_WAIT   # D-2: its end learned without reaping it, then its group
+                while self.ended(child) is None and self.mono() < deadline:
+                    self.sleep(0.1)
+                self.unended = child.returncode is None
                 words = ("the engine's watch was asked to end and did NOT end within %d s%s: it was killed (SIGKILL), "
                          "its run cut, not closed%s; %s" % (ASK_WAIT, "" if not_asked is None else " (%s)" % not_asked,
                                                            "" if not self.unended else "; it was NOT seen ended in %d s"
-                                                           % STOP_WAIT, group_ended(child.pid, self.sleep, self.mono)))
+                                                           % STOP_WAIT, self.end_group(child) or
+                                                           "its group was not looked at: it is not one of this "
+                                                           "service's own making"))
         left = ask_cleared(self.home)   # an asking the watch did not take is never left for the next
         if left is not None and "could NOT" in left:
             words += "; " + left
@@ -1597,9 +1755,12 @@ class Supervisor:
         blind = self.blind_now()
         own = (self.own_blind() + list(self.blind), self.unread_now)
         said_now = self.policy_said()
+        self.maker.collections_set(a.state.get("told") or [])   # ADR-0021 decision 9: what the person is told, kept
+        collects = self.road_stands() and last is None   # decision 10: said only where the road to the person stands
         if own != self.blind_said or said_now != self.policy_said_last or self.force_beat:
             a.state["beat_at"] = 0   # C-5: what the service says, or what cannot be read, changed: said in this pass;
         deadline = self.mono() + PASS_MOST   # ADR-0012: so is what it says of its policy, and a policy taken or refused
+        counts = watch_counts(self.home)   # P4.6b (ADR-0015 D-8, D-13): counts alone, no alarm
 
         def before():
             """A-3: before every request of the pass, the child looked at; a death or a silence ends the pass, to
@@ -1611,7 +1772,11 @@ class Supervisor:
         try:
             said, asked = a.step(self.beat_now(), self.word_held(), blind, batches=BATCHES, before=before,
                                  said=dict(said_now, notices=self.notices_said(),   # ADR-0015 decision 7
-                                           **({"road": self.road_counted()} if self.road_where else {})))   # A-4
+                                           **({"road": self.road_counted()} if self.road_where else {}),   # A-4
+                                           **({"watch_counts": counts} if counts else {}),   # D-8, D-13
+                                           **({"collects": 1} if collects else {})),   # ADR-0021 decision 10
+                                 tell=self.collection_tell if collects else None)
+            self.maker.collections_set(a.state.get("told") or [])
         except agent.Withdrawn:
             self.note(agent.NOT_ENROLLED)
             self.send_at = self.mono() + UNENROLLED_LOOK

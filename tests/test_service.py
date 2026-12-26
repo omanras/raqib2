@@ -24,6 +24,8 @@ from raqib2 import engine as carried
 from raqib2 import policy as policy_
 from raqib2.server import api, store
 
+HUNG = 120   # ADR-0023 S-1: seconds after which a wait for an event that never came fails its test, and nothing else
+
 CHILD = """
 import os, signal, sys, time
 mode, log = sys.argv[1], sys.argv[2]
@@ -95,8 +97,9 @@ def the_clock(monkeypatch):
 
 
 def until(test):
-    """A real child's start or end: looked at for a moment at a time, ten seconds at most."""
-    for _ in range(2000):
+    """A real child's start or end: looked at for a moment at a time, HUNG seconds at most (S-1)."""
+    end = time.monotonic() + HUNG
+    while time.monotonic() < end:
         if test():
             return True
         time.sleep(0.005)
@@ -509,8 +512,8 @@ def made(doc, number=1):
     return policy.word_of(number, text), text
 
 
-def judged_by_now(s, bound=60):
-    """A real judging's child (the engine of engine/) ended, then looked at by the service: a minute at most."""
+def judged_by_now(s, bound=HUNG):
+    """A real judging's child (the engine of engine/) ended, then looked at by the service: HUNG at most."""
     end = time.monotonic() + bound
     while s.judging.child.poll() is None and time.monotonic() < end:
         time.sleep(0.02)
@@ -1121,7 +1124,7 @@ def test_end_to_end_a_console_on_loopback_names_a_policy_its_endpoint_takes_says
     shift = [0.0, 0.0]   # the wall's clock of the agent, and the service's forward clock, moved on by the test
     monkeypatch.setattr(agent, "now", lambda: time.time() + shift[0])
     try:
-        end = time.monotonic() + 60
+        end = time.monotonic() + HUNG
         while not answering(port) and console.poll() is None and time.monotonic() < end:
             time.sleep(0.2)
         assert answering(port), (tmp_path / "console.log").read_text()
@@ -1416,12 +1419,13 @@ def test_a_document_that_cannot_be_held_is_a_refusal_that_stands_and_each_word_h
 # --- E-2: the one bound ----------------------------------------------------------------------------------------------
 
 class Answering(http.server.BaseHTTPRequestHandler):
-    """A console of the tests' own on loopback: it answers after the wait the server is given."""
+    """A console of the tests' own on loopback: it answers once the test lets it (S-1)."""
 
     def do_POST(self):
         length = int(self.headers.get("content-length") or 0)
         self.rfile.read(length)
-        time.sleep(self.server.wait)
+        self.server.arrived.set()
+        assert self.server.let_go.wait(HUNG)
         body = json.dumps({"word": "heard"}).encode("ascii")
         self.send_response(200)
         self.send_header("content-type", "application/json")
@@ -1433,9 +1437,9 @@ class Answering(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def answering_after(wait):
+def answering_when_let():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answering)
-    server.wait, server.daemon_threads = wait, True
+    server.arrived, server.let_go, server.daemon_threads = threading.Event(), threading.Event(), True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -1449,54 +1453,77 @@ def silent_listener():
 
 
 def test_what_a_request_s_bound_ends_is_its_own_alone(tmp_path):
-    quiet, slow = silent_listener(), answering_after(1.5)
+    """S-1: the first request begun, the second begun and arrived while the first waited still, then the first ended at
+    its bound, then the second answered - each told by an event. Where the machine stood still so long that the first
+    ended before the second had arrived, the order was not had and it is asked again with a longer bound."""
+    for bound in (1, 5, 30):
+        if one_bound_beside_another(bound):
+            return
+    raise AssertionError("the second request never arrived while the first waited")
+
+
+def one_bound_beside_another(bound):
+    quiet, slow = silent_listener(), answering_when_let()
     send = agent.transport_for("http://127.0.0.1:1")
-    results = {}
+    results, begun = {}, threading.Event()
 
     def first():
-        start = time.monotonic()
+        begun.set()
         try:
-            send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=1)
-        except TimeoutError:
-            results["first"] = time.monotonic() - start
+            send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=bound)
+        except TimeoutError as exc:
+            results["first"] = str(exc)
 
     def second():
         results["second"] = send("POST", "http://127.0.0.1:%d/api/v1/beat" % slow.server_address[1],
-                                 {"content-type": "application/json"}, b"{}", seconds=10)
+                                 {"content-type": "application/json"}, b"{}", seconds=HUNG)
     try:
         a = threading.Thread(target=first)
         a.start()
-        time.sleep(0.3)
+        assert begun.wait(HUNG)
+        quiet.settimeout(HUNG)
+        held, _address = quiet.accept()   # the first's connection made before the second's request begins
         b = threading.Thread(target=second)
         b.start()
-        a.join(30)
-        b.join(30)
-        assert not a.is_alive() and not b.is_alive()
-        assert results["first"] < 5   # the first ended at its bound ...
-        assert results["second"][0] == 200   # ... and the second, alive then, was not ended by it
+        assert slow.arrived.wait(HUNG)
+        beside = a.is_alive()
+        a.join(HUNG)
+        assert not a.is_alive() and "within its bound of %d s" % bound in results["first"]   # ended at its bound ...
+        assert "second" not in results
+        slow.let_go.set()
+        b.join(HUNG)
+        assert not b.is_alive() and results["second"][0] == 200   # ... and the second, alive then, was not ended by it
+        held.close()
+        return beside
     finally:
+        slow.let_go.set()
         quiet.close()
         slow.shutdown()
         slow.server_close()
 
 
 def test_a_connection_made_after_the_bound_has_passed_is_ended_at_once(monkeypatch):
+    """S-1: on the test's own forward clock, moved past the bound by the slow look-up; the listener never answers."""
     quiet = silent_listener()
-    made = []
+    made, forward = [], [0.0]
     real = socket.create_connection
 
     def late(address, timeout=None, *given, **more):
-        time.sleep(1.5)   # a name looked up slowly: the connection is made after the bound has passed
-        sock = real(address, 5, *given, **more)
+        forward[0] += 1.5   # a name looked up slowly: the connection is made after the bound has passed
+        sock = real(address, HUNG, *given, **more)
         made.append(sock)
         return sock
     monkeypatch.setattr(socket, "create_connection", late)
+    monkeypatch.setattr(agent, "mono", lambda: forward[0])
+    waited, settimeout = [], socket.socket.settimeout
+    monkeypatch.setattr(socket.socket, "settimeout", lambda self, value: waited.append((self, value)) or settimeout(
+        self, value))
     send = agent.transport_for("http://127.0.0.1:1")
-    start = time.monotonic()
     try:
         with pytest.raises(TimeoutError):
             send("POST", "http://127.0.0.1:%d/api/v1/beat" % quiet.getsockname()[1], {}, b"{}", seconds=1)
-        assert time.monotonic() - start < 6 and len(made) == 1   # not the 30 s each wait was given before
+        assert len(made) == 1 and forward == [1.5]   # not the 30 s each wait was given before: no wait was given it
+        assert [value for sock, value in waited if sock is made[0]] == [HUNG]   # the look-up's own, and no other
     finally:
         quiet.close()
 
@@ -1700,22 +1727,38 @@ def test_a_folder_others_may_write_or_a_thing_not_a_socket_is_never_taken_and_th
 
 
 def test_the_callers_at_once_and_the_seconds_each_may_take_are_bounded(tmp_path, monkeypatch):
-    monkeypatch.setattr(notice, "CALLER_SECONDS", 1)
+    """S-1: the places are held for as long as the test holds them where the callers at once are asked, and the bound of
+    each is then asked of callers that never speak: no order of the two rests on a second of the machine's."""
+    monkeypatch.setattr(notice, "CALLER_SECONDS", 10 * HUNG)
     road, folder, calls = road_of(tmp_path)
     assert road.open() is None
     held = []
-    try:
-        for _ in range(notice.CALLERS_MOST):   # each says nothing: each holds a place until its bound
+
+    def silent():   # each says nothing: each holds a place until its bound
+        for _ in range(notice.CALLERS_MOST):
             conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             conn.connect(road.path())
             held.append(conn)
-        time.sleep(0.3)
+        assert until(lambda: road.callers == notice.CALLERS_MOST)
+    try:
+        silent()
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as late:
-            late.settimeout(10)
+            late.settimeout(HUNG)
             late.connect(road.path())
             assert late.recv(10) == b""   # closed at once
         assert until(lambda: road.counts["busy"] >= 1)
+        assert road.counts["slow"] == 0 and road.callers == notice.CALLERS_MOST   # none of them ended by its bound
+        while held:
+            held.pop().close()
+        assert until(lambda: road.callers == 0)
+        busy = road.counts["busy"]
+        monkeypatch.setattr(notice, "CALLER_SECONDS", 1)
+        for _ in range(notice.CALLERS_MOST):
+            conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            conn.connect(road.path())
+            held.append(conn)
         assert until(lambda: road.counts["slow"] == notice.CALLERS_MOST)   # each ended at its bound
+        assert until(lambda: road.callers == 0) and road.counts["busy"] == busy
         assert notice.ask_socket(b"state\n", folder, root=os.geteuid())["answer"] == "state"
     finally:
         for conn in held:
@@ -1801,3 +1844,318 @@ def test_p45b_after_a_hard_end_the_group_of_the_watch_is_looked_at_and_its_helpe
     words = service.group_ended(10, sleep=lambda s: None, mono=time.monotonic, proc=str(proc), kill=kill)
     assert ended == [10] and words.startswith("2 helper(s) of its own left in its group") and "NOT" not in words
     assert service.group_ended(10, proc=str(proc), kill=kill) == "no helper of its own was left in its group"
+
+
+class _Failing:
+    """A road that opens, fails, and drains for a number of looks (ADR-0015 C-2)."""
+    made = []
+
+    clock = None
+
+    def __init__(self, answer, folder=None, pipe=None, told=None):
+        self.failed, self.until, self.opened = None, 0, False
+        self.counts, self.fault_kind = {key: 0 for key in notice.ROAD_COUNTS}, None
+        _Failing.made.append(self)
+
+    def open(self):
+        self.opened = True
+        return None if len(_Failing.made) == 1 else "the first instance is held by a caller's (the stand-in's)"
+
+    def close(self):
+        pass
+
+    def counted(self):
+        return dict(self.counts)
+
+    def draining(self):
+        return _Failing.clock.t < self.until
+
+
+def test_p46_c2_a_road_that_failed_is_tried_again_at_each_tick_while_it_drains_then_every_minute(tmp_path,
+                                                                                               monkeypatch):
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    _Failing.made, _Failing.clock = [], clock
+    monkeypatch.setattr(service.notice, "Road", _Failing)
+    s.road_look()
+    first = _Failing.made[0]
+    assert s.road is first and s.road_why is None
+    first.failed, first.until = "the listening end failed (OSError)", clock.t + 3.5
+    s.road_look()   # failed: closed, opened again at once - its first instance still held
+    assert len(_Failing.made) == 2 and s.road is None and "NOT open" in out.getvalue()
+    for tick in range(4):   # at each tick while it drains (three), and once more after
+        clock.t += service.TICK
+        s.road_look()
+        assert len(_Failing.made) == 3 + tick, tick
+    for _ in range(5):   # drained: every ROAD_AGAIN seconds, as before
+        clock.t += service.TICK
+        s.road_look()
+    assert len(_Failing.made) == 6 and out.getvalue().count("NOT open") == 1   # said once
+    clock.t += notice.ROAD_AGAIN
+    s.road_look()
+    assert len(_Failing.made) == 7
+    first.until = clock.t + 10 ** 6   # one that never drains: tried at each tick within ROAD_DRAIN seconds alone
+    s.road_old, s.road_old_at = first, clock.t
+    tries = len(_Failing.made)
+    for _ in range(service.ROAD_DRAIN + 5):
+        clock.t += service.TICK
+        s.road_look()
+    assert len(_Failing.made) - tries == service.ROAD_DRAIN and service.ROAD_DRAIN == notice.CALLER_SECONDS + 5
+
+
+GRANDCHILD = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+              "time.sleep(float(sys.argv[1])); sys.exit(int(sys.argv[2]))")
+
+
+@pytest.mark.parametrize("end", ["its own", "asked"])
+def test_p46_c2_after_every_end_of_the_watch_its_group_is_looked_at_and_what_is_left_ended_and_said(tmp_path, end):
+    """ADR-0015 C-2: not after a hard end alone - a watch that ended by itself, and one asked that ended within its
+    bound, each leaving a child of its own in its group (as the watch's helpers are): ended with it and said. The
+    real watch's helpers are read as root in tests/test_notice_root.py."""
+    s = service.Supervisor(str(tmp_path / "agent"), command=[sys.executable, "-I", "-c", GRANDCHILD,
+                                                             "1" if end == "its own" else "60", "3"],
+                           out=io.StringIO(), output=subprocess.DEVNULL, version=lambda: carried.VERSION)
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)   # the child and its own
+        if end == "its own":   # D-2: its end learned without reaping it, as the service learns it
+            assert until(lambda: os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+            assert s.look() is True
+            said = s.out.getvalue()
+            assert "the engine's watch ended with code 3 (1 helper(s) of its own left in its group" in said, said
+        else:
+            words = s.end_child()
+            assert words.startswith("the engine's watch was asked to end and ended within") and (
+                "; 1 helper(s) of its own left in its group (the protected places' marks among what they hold) were "
+                "ended with it") in words, words
+        assert service.group_members(group) == [] and s.group is None
+    finally:
+        if s.child is not None:
+            s.child.kill()
+            s.child.wait(30)
+        s.stop()
+
+
+def test_p46_c2_a_child_not_of_the_service_s_own_making_has_no_group_looked_at(tmp_path, monkeypatch):
+    s, clock, out, log = supervisor(tmp_path, "well")
+    monkeypatch.setattr(service.subprocess, "Popen", lambda command, **kwargs: _Started())
+    s.prepare()
+    s.start()
+    assert s.group is None and s.group_after(s.child) is None
+
+
+def test_g2_a_watch_reaped_by_another_road_is_said_with_its_code_not_known(tmp_path):
+    """ADR-0016 A-11 (P4.6b G-2): a leader reaped by a road that is not the child object's own (the system's wait
+    alone) leaves the system nothing to say of its code: the line says it as not known, never as 0, and nothing of
+    its group is ended. The child left in the group is the test's own, ended by the test."""
+    s = service.Supervisor(str(tmp_path / "agent"), command=[sys.executable, "-I", "-c", GRANDCHILD, "1", "3"],
+                           out=io.StringIO(), output=subprocess.DEVNULL, version=lambda: carried.VERSION)
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    left = []
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)
+        left = [pid for pid in service.group_members(group) if pid != group]
+        os.waitpid(group, 0)   # reaped by the system's own wait: the child object never learns its code
+        assert s.child.returncode is None
+        assert s.look() is True
+        said = s.out.getvalue()
+        assert "the engine's watch %s (%s)" % (service.ended_words(service.CODE_NOT_KNOWN), service.GROUP_UNHELD) in (
+            said), said
+        assert "ended with code 0" not in said and "its code not known" in said
+        assert [pid for pid in service.group_members(group) if pid in left] == left   # nothing of it was ended
+    finally:
+        for pid in left:
+            try:
+                os.kill(pid, 9)   # the test's own grandchild
+            except ProcessLookupError:
+                pass
+        s.stop()
+
+
+def test_p46b_d2_a_watch_reaped_before_its_group_was_looked_at_has_nothing_of_its_group_ended_and_it_is_said(tmp_path):
+    """ADR-0015 D-2: once the leader is reaped its number may be another program's: nothing is ended, and that is
+    said. The child left in the group is the test's own, ended by the test."""
+    s = service.Supervisor(str(tmp_path / "agent"), command=[sys.executable, "-I", "-c", GRANDCHILD, "1", "3"],
+                           out=io.StringIO(), output=subprocess.DEVNULL, version=lambda: carried.VERSION)
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    left = []
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)
+        left = [pid for pid in service.group_members(group) if pid != group]
+        s.child.wait(30)   # reaped by another road than the service's look
+        assert s.look() is True
+        said = s.out.getvalue()
+        assert "the engine's watch ended with code 3 (%s)" % service.GROUP_UNHELD in said, said
+        assert [pid for pid in service.group_members(group) if pid in left] == left   # nothing of it was ended
+    finally:
+        for pid in left:
+            try:
+                os.kill(pid, 9)   # the test's own grandchild
+            except ProcessLookupError:
+                pass
+        s.stop()
+
+
+def test_p46b_d1_an_end_found_at_a_policy_s_taking_has_its_group_looked_at(tmp_path):
+    """ADR-0015 D-1: the road where the service finds its watch ended as it takes a policy (C-7), driven whole: the
+    watch's own child left in its group is looked for, ended and said there too."""
+    word, text = made(TAKEN)
+    console = Console(word, text)
+    s, clock, out, log = supervisor(tmp_path, "well", transport=console, home=enrolled_home(tmp_path))
+    s.command = [sys.executable, "-I", "-c", GRANDCHILD, "60", "3"]
+    s.prepare()
+    s.start()
+    group = s.child.pid
+    try:
+        assert until(lambda: len(service.group_members(group)) >= 2)
+        s.send(force=True)
+        s.child.terminate()   # the test's own child alone, ended while the policy is judged; not reaped by the test
+        assert until(lambda: os.waitid(os.P_PID, group, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+        judged_by_now(s)
+        said = out.getvalue()
+        assert s.deaths == 1 and s.held["word"] == word
+        assert ("the engine's watch was ended by SIGTERM (1 helper(s) of its own left in its group (the protected "
+                "places' marks among what they hold) were ended with it)") in said, said[-1500:]
+        assert service.group_members(group) == []
+    finally:
+        s.stop()
+
+
+def test_p46b_d7_a_failed_road_s_counts_are_taken_in_full_once_it_has_drained_and_its_fault_said(tmp_path,
+                                                                                                monkeypatch):
+    """ADR-0015 D-7: what its callers count while it drains reaches the beat; a fault of the service's own in a
+    caller's thread of the draining road is said as a hole."""
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    _Failing.made, _Failing.clock = [], clock
+    monkeypatch.setattr(service.notice, "Road", _Failing)
+    s.road_look()
+    first = _Failing.made[0]
+    first.counts["answered"] = 2
+    first.failed, first.until = "the listening end failed (OSError)", clock.t + 3.5
+    s.road_look()
+    first.counts["answered"], first.counts["fault"], first.fault_kind = 3, 1, "KeyError"   # counted after it failed
+    assert s.road_counted()["answered"] == 3 and s.road_counted()["fault"] == 1   # read live while it drains
+    assert [x for x in s.own_blind() if "1 caller(s) ended by a fault" in x and "(the last: KeyError)" in x]
+    for _ in range(5):
+        clock.t += service.TICK
+        s.road_look()
+    assert s.road_olds == [] and s.road_carried["answered"] == 3 and s.road_carried["fault"] == 1   # carried whole
+    assert s.road_counted()["answered"] == 3 and s.road_counted()["fault"] == 1   # once, never twice
+    s.road_close()
+
+
+def test_p46b_d8_d13_the_watch_s_own_counts_leave_in_the_beat_as_counts_alone(tmp_path):
+    """ADR-0015 D-8, D-13: C-1's count (nothing under the service) and an asking's repeats, read from the watch's own
+    state, in the beat as counts alone; none where the state says neither."""
+    home = enrolled_home(tmp_path)
+    assert service.watch_counts(home) is None
+    path = service.engine_state(home)
+    os.makedirs(os.path.dirname(path), mode=0o700)
+    for top, _dirs, _names in os.walk(os.path.join(home, service.ENGINE_DIR)):
+        os.chmod(top, 0o700)
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "host": {"reach_lines_held": 0, "stop_asked_again": 3}}, handle)
+    assert service.watch_counts(home) == {"own_feed": 0, "asked_again": 3}
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "host": {"reach_lines_held": True, "stop_asked_again": -1}}, handle)
+    assert service.watch_counts(home) is None
+    with open(path, "w", encoding="ascii") as handle:
+        json.dump({"mode": "host", "host": {"reach_lines_held": 2, "stop_asked_again": 0}}, handle)
+    wire = Wire()
+    s, clock, out, log = supervisor(tmp_path, "well", transport=wire, home=home)
+    s.prepare()
+    s.send(force=True)
+    beats = [body for kind, body in wire.sent if kind == "beat"]
+    assert beats and beats[-1]["watch_counts"] == {"own_feed": 2, "asked_again": 0}
+    s.stop()
+
+
+def test_g5_the_failed_roads_followed_are_bounded_and_one_that_did_not_drain_is_said(tmp_path, monkeypatch):
+    """ADR-0016 A-11 (P4.6b G-5): failed roads whose callers' threads never end are followed while they drain at most
+    ROAD_OLDS_MOST; past it the oldest is let go - its counts until then carried - and that is said."""
+    s, clock, out, log = supervisor(tmp_path, "well", home=enrolled_home(tmp_path))
+    s.road_where = str(tmp_path / "run")
+    _Failing.made, _Failing.clock = [], clock
+    monkeypatch.setattr(service.notice, "Road", _Failing)
+    monkeypatch.setattr(service, "ROAD_OLDS_MOST", 2)
+    monkeypatch.setattr(_Failing, "open", lambda self: None)
+    monkeypatch.setattr(_Failing, "draining", lambda self: True)   # a caller's thread of each never ends
+    s.road_look()
+    for n in range(4):
+        _Failing.made[-1].counts["answered"] = 1
+        _Failing.made[-1].failed = "the listening end failed (OSError)"
+        s.road_look()
+    assert len(s.road_olds) == 2 and s.road_carried["answered"] == 2
+    said = out.getvalue()
+    assert said.count("a road that failed did NOT drain") == 2 and "at most 2 are kept while they drain" in said
+    s.road_close()
+
+
+# --- ADR-0028 decision 3 (P14.1): the Linux road's own tests, from tests/test_notice.py, whole as they were: a
+#     socket of a path is not in Windows' Python, where the gate does not collect this file and says so --------
+
+def test_p46b_d7_d11_on_linux_a_caller_s_thread_that_cannot_start_closes_the_connection_and_gives_back_its_slot(
+        tmp_path, monkeypatch):
+    """ADR-0015 D-7, D-11: on Linux the connection is closed, the callers' count is nothing again, and the road's
+    failure is said (the service opens it again)."""
+    from test_notice import no_caller_s_thread
+    refused = no_caller_s_thread()
+    folder = str(tmp_path / "run")
+    linux = notice.Road(lambda caller, request: {"v": 1}, folder=folder)
+    assert linux.open() is None
+    monkeypatch.setattr(threading.Thread, "start", refused)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.connect(linux.path())
+        linux.thread.join(HUNG)
+        conn.settimeout(5)
+        assert conn.recv(16) == b""   # closed by the service
+    monkeypatch.undo()
+    assert linux.failed == "the listening end failed (RuntimeError)" and linux.callers == 0
+    assert not linux.draining()
+    linux.close()
+
+
+def test_p46b_d7_on_linux_slow_is_a_caller_that_took_too_long_and_the_service_s_own_fault_is_a_fault(tmp_path,
+                                                                                                 monkeypatch):
+    folder = str(tmp_path / "run")
+
+    def answer(caller, request):
+        if request == ("notices", 7):
+            raise RuntimeError("a fault of the answer")
+        return {"v": 1, "answer": request[0], "service": "runs"}
+    road = notice.Road(answer, folder=folder)
+    assert road.open() is None
+    try:
+        def ask(data):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                conn.connect(road.path())
+                conn.sendall(data)
+                conn.settimeout(HUNG)
+                try:
+                    return conn.recv(4096)
+                except OSError:
+                    return b""
+        ask(b"notices 7\n")   # the service's own answer at fault
+        monkeypatch.setattr(notice, "peer_uid", lambda conn: (_ for _ in ()).throw(OSError("getsockopt")))
+        ask(b"state\n")       # the kernel's word of who called, at fault
+        monkeypatch.undo()
+        monkeypatch.setattr(notice, "CALLER_SECONDS", 0.3)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:   # says nothing: past its seconds
+            conn.connect(road.path())
+            conn.settimeout(HUNG)
+            assert conn.recv(16) == b""
+        monkeypatch.undo()
+        end = time.monotonic() + HUNG
+        while (road.counted()["fault"] < 2 or road.counted()["slow"] < 1) and time.monotonic() < end:
+            time.sleep(0.02)
+        assert road.counted() == dict(road.counted(), fault=2, slow=1, answered=0)
+        assert road.fault_kind in ("RuntimeError", "OSError")
+    finally:
+        road.close()

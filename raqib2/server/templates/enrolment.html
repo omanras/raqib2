@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.ENROLMENT_INTRO }}</p>
 {% if made and not machine_made %}
 <p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
 {% endif %}
@@ -9,7 +8,7 @@
 <thead><tr><th scope="col">{{ w.TOKEN_MARK }}</th><th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.TOKEN_LEFT }}</th><th scope="col">{{ w.TOKEN_ENDS }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th>{% if may %}<th scope="col">{{ w.WITHDRAW }}</th>{% endif %}</tr></thead>
 <tbody>
 {% for r in rows %}
-<tr><td class="mono">{{ r.mark }}</td><td>{{ w.TOKEN_STATES[r.state] }}{% if r.withdrawn %} <span class="quiet">{{ w.credential_withdrawn_at(r.withdrawn) }}</span>{% endif %}</td><td>{{ r.left }}</td><td class="time">{{ r.ends }}</td><td class="time">{{ r.made }}</td><td>{{ r.maker }}</td>
+<tr><td class="mono">{{ r.mark }}</td><td>{{ w.TOKEN_STATES[r.state] }}{% if r.withdrawn %} <span class="quiet">{{ told(w.credential_withdrawn_at, r.withdrawn|kept) }}</span>{% endif %}</td><td>{{ r.left }}</td><td class="time">{{ r.ends|when }}</td><td class="time">{{ r.made|when }}</td><td>{{ r.maker }}</td>
 {% if may %}<td>{% if not r.withdrawn %}<form method="post" action="/enrolment"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="withdraw"><input type="hidden" name="token" value="{{ r.digest }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>{% endif %}</tr>
 {% endfor %}
 </tbody>
@@ -26,7 +25,7 @@
 <input type="hidden" name="act" value="make">
 <label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
 <label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.MAKE }}</button>
 </form>
@@ -70,7 +69,7 @@
 {% if windows_way %}<p class="quiet">{{ windows_way }}</p>{% endif %}
 </fieldset>
 <label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.MACHINE_MAKE }}</button>
 </form>
@@ -79,4 +78,7 @@
 {% else %}
 <p class="quiet">{{ w.ENROLMENT_READ_ONLY }}</p>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.ENROLMENT_INTRO }}</p>
 {% endblock %}

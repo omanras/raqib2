@@ -81,11 +81,13 @@ def test_one_job_per_system_linux_and_windows_and_none_for_macos():
 
 
 def test_each_job_runs_at_every_run_of_the_workflow_with_no_condition_of_its_own():
-    # a job's own key stands four spaces in; a step's condition eight: the Windows job's two (ADR-0010 B-8) and
-    # the Linux job's two as root: the engine's path helper (ADR-0014 decision 9) and the tests of the gate's
-    # ROOT_ALONE, a whole watch with a place a policy named (ADR-0014 I-1)
+    # a job's own key stands four spaces in; a step's condition eight: the Linux job's three as root: the
+    # engine's path helper (ADR-0014 decision 9) and the tests of the gate's ROOT_ALONE, a whole watch with a
+    # place a policy named (ADR-0014 I-1) and the road to the person (ADR-0015 decision 9); then the Windows
+    # job's two (ADR-0010 B-8), in the first part's job alone (ADR-0028 B-1)
     assert not [line for line in LINES if line.startswith("    if:")]
-    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == ["if: success() || failure()"] * 5
+    assert [line.strip() for line in LINES if line.lstrip().startswith("if:")] == [
+        "if: success() || failure()"] * 3 + ["if: matrix.part == 1 && (success() || failure())"] * 2
     whole = [line.strip() for line in LINES if "tests/test_whole_watch.py" in line]
     assert whole == ['run: sudo env PYTHONDONTWRITEBYTECODE=1 "$(command -v python)" -m pytest -q -p no:cacheprovider '
                      '-rs tests/test_whole_watch.py']
@@ -103,19 +105,70 @@ def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_j
 
 @pytest.mark.parametrize("name", SYSTEMS)
 def test_each_job_ends_after_its_minutes(name):
-    # ADR-0007 decision 7: the Linux job makes the engine's own run too, in twenty minutes. Windows: its tests alone
-    # took about ten of twenty by P3.1, with the rig after them - thirty (ADR-0011 A-8)
-    want = "timeout-minutes: %d" % {"linux": 20, "windows": 30}[name]
+    # ADR-0028 decision 7: forty-five, the tests having grown with thirteen phases (thirteen minutes of the
+    # Linux job's twenty by P13.3, whose job was ended); B-1: sixty for each of Windows' four parts. Before:
+    # twenty on Linux (ADR-0007 decision 7); on Windows thirty (ADR-0011 A-8), and one hundred for the whole of
+    # the tests in one job (ADR-0028 A-3)
+    want = "timeout-minutes: %d" % {"linux": 45, "windows": 60}[name]
     assert [line for line in jobs()[name] if line.startswith("timeout-minutes:")] == [want]
 
 
-GATE = "run: python tools/gate.py"
+def test_each_windows_job_outlives_the_gate_s_own_bound_and_the_workflow_s_words_say_the_limits_that_are():
+    # ADR-0028 A-3, B-1: a job ended before the gate's own bound of a run told a part leaves the gate silent
+    import gate
+    assert gate.RUN_MINUTES == 60 and gate.PART_MINUTES == 40   # the first's build and rig come after it
+    head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
+    assert "The Linux job has forty-five minutes, and the history it needs to find main" in head
+    assert ("Each has sixty minutes: longer than the forty past which the gate itself ends a run told a part "
+            "and says where it stood") in head
+    for older in ("twenty minutes", "job's twenty", "ended at ten", "one hundred", "timeout-minutes: 100"):
+        assert older not in TEXT
+
+
+def test_the_workflow_s_words_no_longer_call_the_repository_private():
+    # ADR-0028 B-6 (D-23): it is public, and what a job prints is read by anyone
+    head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
+    assert "private" not in TEXT and "The repository is public (D-23)" in head
+
+
+GATES = {"linux": "run: python tools/gate.py",   # told no part: every test file
+         "windows": "run: python tools/gate.py --part ${{ matrix.part }}/4"}   # ADR-0028 B-1
+
+
+def test_the_windows_job_s_parts_are_together_every_test_file_and_share_none():
+    """ADR-0028 B-1: what the matrix tells the gate, read from the workflow, is each part of as many as there
+    are jobs; the gate's own shares of this tree's test files, on Windows and on Linux, are together the files a
+    run told no part takes, none twice and none left out - and those are the files of tests/ named as tests, but
+    the ones the gate says it does not collect there. One part's failure ends no other (fail-fast off)."""
+    import gate
+    lines = jobs()["windows"]
+    at = lines.index("strategy:")
+    assert lines[at + 1:at + 4] == ["fail-fast: false", "matrix:", "part: [1, 2, 3, 4]"]
+    assert "strategy:" not in jobs()["linux"] and TEXT.count("matrix:") == 1
+    told = json.loads(lines[at + 3].split(": ")[1])
+    (of,) = {int(line.rpartition("/")[2]) for line in lines if line.startswith("run: python tools/gate.py")}
+    parts = [gate.part_of("%d/%d" % (k, of)) for k in told]
+    assert parts == [(k, of) for k in range(1, of + 1)]
+    named = {"tests/" + name for name in os.listdir(os.path.join(ROOT, "tests"))
+             if name.startswith("test_") and name.endswith(".py")}
+    root_alone, linux_alone = set(gate.ROOT_ALONE), set(gate.LINUX_ALONE)
+    for system, left in (("win32", linux_alone | root_alone), ("linux", root_alone)):
+        whole = gate.test_files(ROOT, system, 1001)
+        shares = [gate.part_files(whole, part) for part in parts]
+        assert sorted(name for share in shares for name in share) == whole == sorted(named - left)
+        assert len(set(whole)) == len(whole) and min(map(len, shares)) >= 1
+        assert max(map(len, shares)) - min(map(len, shares)) <= 1
+    assert gate.test_files(ROOT, "linux", 0) == sorted(named)
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as handle:
+        settings = tomllib.load(handle)["tool"]["pytest"]["ini_options"]
+    assert settings["testpaths"] == ["tests"]   # and pytest's own names of a test file, which the gate takes
+    assert not {"python_files", "norecursedirs", "addopts"} & set(settings)
 
 
 @pytest.mark.parametrize("name", SYSTEMS)
 def test_each_job_runs_the_gate_as_it_is_and_the_workflow_injects_nothing(name):
     # ADR-0007 A-8: the engine's run on Linux alone is the gate's own rule (tests/test_gate_engine_run.py)
-    assert GATE in jobs()[name]
+    assert [line for line in jobs()[name] if "gate.py" in line and not line.startswith("#")] == [GATES[name]]
     assert "differs=" not in TEXT and "import gate" not in TEXT and "python -c" not in "".join(
         line for line in jobs()[name] if "gate" in line)
 
@@ -143,7 +196,7 @@ def test_each_job_checks_out_without_line_ending_conversion_then_installs_then_r
     checkout = lines.index("uses: actions/checkout@v4")
     python = lines.index('python-version: "3.12"')
     installs = [i for i, line in enumerate(lines) if "pip" in line and "install" in line]
-    gate_run = lines.index(GATE)
+    gate_run = lines.index(GATES[name])
     assert len(installs) == 1
     assert no_conversion < checkout < python < installs[0] < gate_run
 
@@ -170,7 +223,8 @@ def test_the_linux_job_alone_sees_the_system_s_own_python_has_its_venv_before_th
     if name != "linux":
         assert steps == []
         return
-    assert steps == [lines.index(VENV), lines.index(VENV_SAYS)] and steps[0] < steps[1] < lines.index(GATE)
+    assert steps == [lines.index(VENV), lines.index(VENV_SAYS)]
+    assert steps[0] < steps[1] < lines.index(GATES[name])
     assert lines.index('python-version: "3.12"') < lines.index(VENV)
     head = " ".join(" ".join(line.lstrip("# ") for line in LINES[:LINES.index("name: gate")]).split())
     assert "has its venv (the package python3-venv, by apt-get as root)" in head
@@ -211,8 +265,9 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
     if name != "windows":
         assert BUILD_WINDOWS not in lines and RIG not in lines and "windows_rig" not in " ".join(lines)
         return
-    gate_run = lines.index(GATE)
-    always = "if: success() || failure()"   # ADR-0010 B-8: whether the gate's step was green or red
+    gate_run = lines.index(GATES[name])
+    # ADR-0010 B-8: whether the gate's step was green or red; ADR-0028 B-1: once, in the first part's job
+    always = "if: matrix.part == 1 && (success() || failure())"
     assert lines[gate_run + 1:] == [
         "- name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)",
         always, BUILD_WINDOWS,
@@ -221,7 +276,7 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
         "for Windows run against a console on loopback (ADR-0010 A-5, C-6, F-4)",
         always, RIG]
     assert "continue-on-error" not in TEXT   # the job is red where any step is
-    assert lines[gate_run - 1] == "- name: The gate"   # the gate's step as it was
+    assert lines[gate_run - 1] == "- name: The gate, its tests a part of four"
     assert not [line for line in lines if line.startswith("shell:")] and block("defaults") == [
         "  run:", "    shell: bash"]
 
@@ -458,10 +513,11 @@ def test_the_rig_s_sixth_part_reads_a_place_from_what_the_endpoint_said_and_the_
     s = store.make("sqlite:///" + (tmp_path / "store.db").as_posix())
     try:
         code, password = "a made-up one-time code of the rig's test", "a made-up password of the rig's test"
-        s.tenant_add(store.new_tenant_id(), windows_rig.ORGANISATION, web.now(), code=store.digest_of(code))
+        made = store.new_tenant_id()
+        s.tenant_add(made, windows_rig.ORGANISATION, web.now(), code=store.digest_of(code))
         salt = "0f" * web.SALT_BYTES
         tenant = s.first_run_take(store.digest_of(code), "rig-admin", web.kdf(), salt, web.password_digest(
-            password, salt), web.now(), ("rig-admin", "first run"))["tenant"]
+            password, salt), web.now(), ("rig-admin", "first run"), tenant=made)["tenant"]
         name = "rig-endpoint.example"
         s.endpoint_heard(tenant, name, "0.19.0+r2.5", "none", [], web.now(), places={"places": [
             {"label": label, "state": "watched", "why": None, "cut": False}], "more": 0, "other": 0})
@@ -528,12 +584,14 @@ def test_p45b_the_rig_s_seventh_part_reads_the_pipe_s_own_list_and_its_first_lin
     assert windows_rig.list_of(json.dumps({"list": "O:SY"}) + "\n") == "O:SY" and windows_rig.list_of("") is None
 
     class Never:
-        def readline(self):
-            import time
-            time.sleep(5)
+        said = __import__("threading").Event()
+
+        def readline(self):   # S-1: nothing is said until the bound has passed and the test lets it
+            self.said.wait(600)
             return "late\n"
-    assert windows_rig.first_line(io.StringIO("standing 7\n"), 5) == "standing 7"
+    assert windows_rig.first_line(io.StringIO("standing 7\n"), 120) == "standing 7"
     assert windows_rig.first_line(Never(), 0.2) == ""
+    Never.said.set()
 
 
 def test_p45c_the_seventh_part_waits_for_the_watch_the_service_now_runs_and_says_why_no_notice_came():
@@ -576,3 +634,137 @@ def test_p45c_the_seventh_part_waits_for_the_watch_the_service_now_runs_and_says
     assert "no tree holds it" in words and "no entry" in words and "began not known" in words and "not said" in words
     assert windows_rig.why_no_notice(None, None, 1, None, counts).startswith("the engine's state was not read")
     assert windows_rig.instant("not a time") is None and windows_rig.json_file("no such file here") is None
+
+
+def test_p46_c5_the_rig_reads_the_run_value_as_the_system_holds_it_whole_and_quoted_and_gone_after_the_uninstall(
+        tmp_path):
+    """ADR-0015 C-5: the rig's pure parts - the value's command as the install writes it, held whole and quoted, its
+    type a text; a reading that failed never read as none. Where the parts read it is held by what they do (P4.6b,
+    D-11: test_p46b_...)."""
+    import ntpath
+    import windows_rig
+    from raqib2 import wininstall
+    program = "C:\\Program Files\\Raqib2"
+    assert (windows_rig.RUN_KEY, windows_rig.RUN_NAME) == (wininstall.RUN_KEY, wininstall.RUN_NAME)
+    assert windows_rig.run_command(program, ntpath.join) == wininstall.status_command(program)[0] == (
+        '"C:\\Program Files\\Raqib2\\python\\pythonw.exe" "C:\\Program Files\\Raqib2\\app" status --keep')
+    here = str(tmp_path / "Raqib2")
+    want = windows_rig.run_command(here)
+    there = lambda path: True   # noqa: E731
+    assert windows_rig.run_value_as_written((want, 1), here, there)
+    assert windows_rig.run_value_as_written((want.replace(here, here.upper()), 1), here, there)   # case set aside
+    for got in ((want, 2), (want + " ", 1), (want.replace('"', ""), 1), None, "NOT read (PermissionError)", (want,),
+                ("%SystemRoot%\\x.exe status --keep", 1)):
+        assert not windows_rig.run_value_as_written(got, here, there), got
+    assert not windows_rig.run_value_as_written((want, 1), here, lambda path: False)   # its interpreter not there
+
+    class Key:
+        def __init__(self, raised=None, got=None):
+            self.raised, self.got = raised, got
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Reg:
+        HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_WOW64_64KEY = 1, 1, 256
+
+        def __init__(self, raised=None, got=None):
+            self.raised, self.got, self.asked = raised, got, []
+
+        def OpenKey(self, root, key, reserved, access):
+            self.asked.append((root, key, access))
+            return Key()
+
+        def QueryValueEx(self, handle, name):
+            if self.raised:
+                raise self.raised
+            return list(self.got)
+    reg = Reg(got=(want, 1))
+    assert windows_rig.run_value(winreg=reg) == (want, 1) and reg.asked == [(1, windows_rig.RUN_KEY, 257)]
+    assert windows_rig.run_value(winreg=Reg(raised=FileNotFoundError(2, "gone"))) is None
+    assert windows_rig.run_value(winreg=Reg(raised=PermissionError(5, "no"))) == "NOT read (PermissionError)"
+    assert windows_rig.run_value_words(None) == "not there"
+
+
+class _Time:
+    """The rig's clock for a test: a wait moves it, and no real moment passes."""
+
+    def __init__(self):
+        self.t = 0.0
+
+    def monotonic(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+
+
+def _second_part_run(monkeypatch, install_code):
+    """The rig's second part run with stand-ins for the system: what it ran and what it read of the value, in order."""
+    import windows_rig
+    events, values = [], {"now": None}
+    program = os.path.join(os.environ.get("ProgramFiles", ""), "Raqib2")
+
+    def run(args, cwd, timeout=120):
+        words = " ".join(str(a) for a in args)
+        if " agent install " in words + " ":
+            events.append("install")
+            if install_code == 0:
+                values["now"] = (windows_rig.run_command(program), 1)
+            return install_code, "", ""
+        if " agent uninstall" in words:
+            events.append("uninstall --purge" if "--purge" in words else "uninstall")
+            values["now"] = None
+            return 0, "", ""
+        if words.endswith(" status --keep --help"):
+            events.append("help: " + " ".join(str(a) for a in args[2:]))
+            return 0, "", ""
+        return 1, "", ""
+
+    def read():
+        events.append("read")
+        return values["now"]
+    monkeypatch.setattr(windows_rig, "time", _Time())
+    monkeypatch.setattr(windows_rig, "run_value", read)
+    said = []
+    windows_rig.second_part("top", lambda step, words, good: said.append((step, words, good)), run)
+    return events, said
+
+
+def test_p46b_d10_d11_the_rig_reads_the_value_after_the_install_runs_its_command_for_its_help_and_reads_it_gone(
+        monkeypatch):
+    """ADR-0015 C-5, D-10, D-11: held by what the second part does - after the install the value is read and its own
+    command run once with --help; after the uninstall, and at the part's end, read again and gone."""
+    events, said = _second_part_run(monkeypatch, 0)
+    assert events.index("install") < events.index("read") < events.index("help: status --keep --help")
+    after = events.index("uninstall")
+    assert events[after + 1] == "read" and events[-2:] == ["uninstall --purge", "read"]
+    steps = {step: (words, good) for step, words, good in said}
+    (helped,) = [k for k in steps if k.startswith("the start at sign-in's own command, run once")]
+    assert steps[helped][1] is True and steps[helped][0].startswith("exit 0")
+    gone = [k for k in steps if k.startswith("the start at sign-in, Raqib2Status, ")]
+    assert len(gone) == 2 and all(steps[k] == ("not there", True) for k in gone)
+
+
+def test_p46b_d11_on_every_way_out_of_the_second_part_the_value_is_read_after_its_last_uninstall(monkeypatch):
+    events, said = _second_part_run(monkeypatch, 2)   # the install failed
+    assert events == ["install", "uninstall --purge", "read"]
+    assert said[-1][0] == "the start at sign-in, Raqib2Status, at the part's end: not there" and said[-1][2] is True
+
+
+def test_p46b_d10_the_value_s_command_is_run_as_its_words_name_or_not_at_all():
+    import windows_rig
+    data = '"C:\\Program Files\\Raqib2\\python\\pythonw.exe" "C:\\Program Files\\Raqib2\\app" status --keep'
+    assert windows_rig.run_argv(data) == ["C:\\Program Files\\Raqib2\\python\\pythonw.exe",
+                                          "C:\\Program Files\\Raqib2\\app", "status", "--keep"]
+    for other in (data + " x", data.replace('"', ""), None, "", '"a" "b" status'):
+        assert windows_rig.run_argv(other) is None, other
+    ran = []
+    good, words = windows_rig.value_command_ran(lambda a, c, t: ran.append((a, t)) or (0, "", ""), (data, 1), "top")
+    assert good and ran == [(windows_rig.run_argv(data) + ["--help"], windows_rig.HELP_BOUND)]
+    good, words = windows_rig.value_command_ran(lambda a, c, t: pytest.fail("not run"), None, "top")
+    assert not good and words == "not run: the value is not of its form (not there)"
+    assert not windows_rig.value_command_ran(lambda a, c, t: (1, "", "a fault"), (data, 1), "top")[0]

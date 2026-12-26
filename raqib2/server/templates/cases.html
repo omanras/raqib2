@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+{% if may %}
+<form method="post" action="/cases" class="making">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<h2>{{ w.CASE_MAKE }}</h2>
+<label>{{ w.CASE_NAME }} <input name="name" maxlength="200" required autocomplete="off"></label>
+<button type="submit">{{ w.CASE_MAKE_DO }}</button>
+</form>
+{% endif %}
+{% if rows %}
+<table class="events cases">
+<thead><tr>
+<th scope="col">{{ w.CASE_NUMBER }}</th><th scope="col">{{ w.CASE_NAME }}</th><th scope="col">{{ w.CASE_STATE }}</th>
+<th scope="col">{{ w.CASE_MADE }}</th><th scope="col">{{ w.CASE_BY }}</th><th scope="col">{{ w.CASE_LINES }}</th>
+<th scope="col">{{ w.CASE_FINDINGS }}</th><th scope="col">{{ w.CASE_RUNS }}</th><th scope="col">{{ w.CASE_SIZE }}</th><th scope="col">{{ w.CASE_NOTES }}</th>
+</tr></thead>
+<tbody>
+{% for c in rows %}
+<tr>
+<td class="num"><a href="/case?n={{ c.number }}">{{ c.number }}</a></td>
+<td class="text"><a href="/case?n={{ c.number }}">{{ c.name }}</a></td>
+<td><span class="state state-{{ c.state }}">{{ w.STATES[c.state] }}</span></td>
+<td class="time">{{ c.made|when }}</td><td>{{ c.maker }}</td>
+<td class="num">{{ c.lines }}</td><td class="num">{{ c.findings }}</td><td class="num">{{ c.runs }}</td><td class="num">{{ c.size }}</td><td class="num">{{ c.notes }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% if older %}<p><a href="{{ older }}">{{ w.OLDER }}</a></p>{% endif %}
+{% else %}
+<p class="notice calm">{{ w.CASES_NONE }}</p>
+{% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.CASES_INTRO }}</p>
+<p class="aside">{{ w.CASES_LIST_UNRECORDED }} {{ w.CASE_BOUNDS }}</p>
+{% endblock %}

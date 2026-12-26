@@ -1,14 +1,20 @@
 # The gate of Raqib 2 on GitHub's Linux and Windows (ADR-0001, decision 6, A-11 and Amendment D). It runs at a push
 # to main, and when asked by hand (workflow_dispatch) for a branch - which is how a branch is read before its merge
-# (D-3); not at every push to a branch, for the minutes: a Windows minute of this private repository is counted as
-# two. There is no macOS job: it returns with macOS (D-2). A job's colour is not its claims: the logs are read, not
-# assumed. ADR-0007 decision 7 (ADR-0006 D-4): each job installs from the tree with no pin - the engine is the
-# tree's own, under engine/, and pytest's version and the server's dependencies (the `server` extra, ADR-0002
-# decision 7) are read from the tree's pyproject.toml, not written here. The engine's own run is made on Linux alone
-# (ADR-0006 D-3: its count of skips is measured there) by the gate's own rule (ADR-0007 A-8), which says so in its
-# own line on Windows, as it says the tests collected on Linux alone (ADR-0005 A-9, ADR-0001 D-6); the workflow
-# injects nothing. The Linux job has twenty minutes, and the history it needs to find main. Before the gate it sees
-# that the system's own Python, /usr/bin/python3, has its venv (the package python3-venv, by apt-get as root):
+# (D-3); not at every push to a branch, for the minutes. The repository is public (D-23): what a job prints can
+# be read by anyone. There is no macOS job: it returns with macOS (D-2). A job's colour is not its claims: the
+# logs are read, not assumed. ADR-0007 decision 7 (ADR-0006 D-4): each job installs from the tree with no pin
+# - the engine is the tree's own, under engine/, and pytest's version and the server's dependencies (the
+# `server` extra, ADR-0002 decision 7) are read from the tree's pyproject.toml, not written here. The engine's
+# own run is made on Linux alone (ADR-0006 D-3: its count of skips is measured there) by the gate's own rule
+# (ADR-0007 A-8), which says so in its own line on Windows, as it says the tests collected on Linux alone
+# (ADR-0005 A-9, ADR-0001 D-6); the workflow injects nothing. The Linux job has forty-five minutes, and the
+# history it needs to find main. ADR-0028 B-1: on
+# Windows the tests are run in four parts, four jobs side by side, each told its part (--part K/4): a fixed
+# share of the test files by their sorted names, no file in no part. Every part must be green for the tip to be
+# green, and one part's failure ends no other. Each has sixty minutes: longer than the forty past which the gate
+# itself ends a run told a part and says where it stood, for a job ended before that says nothing (A-3). The
+# build and the rig run once, in the first part's job. Before the gate the Linux job sees that the
+# system's own Python, /usr/bin/python3, has its venv (the package python3-venv, by apt-get as root):
 # the test of the endpoint's whole install takes that Python, and is red where none fits; another test holds the
 # install's refusal of a Python that others can write, in the install's words (D-5, E-1). ADR-0010 A-5: after the
 # gate, the Windows job builds the Windows bundle (its package fetched from python.org and held to its digest) and
@@ -47,7 +53,7 @@ defaults:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false
@@ -89,9 +95,14 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    # read on GitHub (run 46586390156): the tests alone took eight minutes there and the job was ended at ten;
-    # ADR-0011 A-8: by P3.1 its tests alone took about ten of the job's twenty, with the rig after them
-    timeout-minutes: 30
+    # ADR-0028 B-1: read on GitHub, on P14.2's commit: the tests' run, whole in one job, was ended by the gate
+    # at its sixty minutes. In parts, the gate's bound of a run is forty (tools/gate.py, PART_MINUTES); the
+    # build and the rig come after it in the first part's job
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    timeout-minutes: 60
     steps:
       - name: No line-ending conversion at checkout
         run: git config --global core.autocrlf false
@@ -106,11 +117,11 @@ jobs:
       - name: Install pytest and the server's dependencies at their versions, read from the tree's pyproject.toml (no pin; the engine is the tree's own)
         run: |
           python -c "import subprocess, sys, tomllib; project = tomllib.load(open('pyproject.toml', 'rb'))['project']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', *project['optional-dependencies']['test'], *project['optional-dependencies']['server']])"
-      - name: The gate
-        run: python tools/gate.py
+      - name: The gate, its tests a part of four
+        run: python tools/gate.py --part ${{ matrix.part }}/4
       - name: The Windows bundle built, its package fetched from python.org and held to its digest (ADR-0010 A-1)
-        if: success() || failure()
+        if: matrix.part == 1 && (success() || failure())
         run: PYTHON=python sh tools/build.sh --windows --fetch
       - name: The rig - the bundle unpacked and run by its own Python, two folders cut and judged; installed as the service, read, its child ended and started again, stopped, uninstalled and purged; the console's script for Windows run against a console on loopback (ADR-0010 A-5, C-6, F-4)
-        if: success() || failure()
+        if: matrix.part == 1 && (success() || failure())
         run: python tests/windows_rig.py

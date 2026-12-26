@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "report_tables.html" import tables %}
+{% block body %}
+<p class="aside">{{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }}</p>
+<form method="get" action="/provider/reports" class="span">
+<label>{{ w.PROVIDER_SPAN }} <select name="span">{% for k in spans %}<option value="{{ k }}"{% if k == span %} selected{% endif %}>{{ w.PROVIDER_SPANS[k] }}</option>{% endfor %}</select></label>
+<label>{{ w.PROVIDER_ON }} <input name="on" value="{{ on }}" maxlength="10"></label>
+<label>{{ w.REPORT_FIRST }} <input name="first" value="{{ first }}" maxlength="10" placeholder="{{ w.REPORT_DAYS_FORM }}"></label>
+<label>{{ w.REPORT_LAST }} <input name="last" value="{{ last }}" maxlength="10" placeholder="{{ w.REPORT_DAYS_FORM }}"></label>
+<button type="submit">{{ w.REPORT_SHOW }}</button>
+</form>
+{% if got %}
+<form method="post" action="/provider/reports/file" class="span">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="span" value="period">
+<input type="hidden" name="first" value="{{ got.first }}">
+<input type="hidden" name="last" value="{{ got.last }}">
+<button type="submit">{{ w.REPORT_FILE }}</button>
+</form>
+{{ tables(got, w) }}
+{% endif %}
+<h2>{{ w.PROVIDER_TIME_TITLE }}</h2>
+<form method="post" action="/provider/reports" class="making">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="time">
+<label>{{ w.SETTINGS_ZONE }} <input name="zone" value="{{ time.zone }}" maxlength="64" autocomplete="off"></label>
+<label>{{ w.SETTINGS_WEEK }} <select name="week">{% for d in weekdays %}<option value="{{ d }}"{% if loop.index0 == time.week %} selected{% endif %}>{{ w.WEEKDAY_NAMES[loop.index0] }}</option>{% endfor %}</select></label>
+<button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
+</form>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.PROVIDER_REPORT_INTRO }} {{ w.PROVIDER_REPORT_SAID }} {{ w.PROVIDER_READ_APART }} {{ w.REPORT_NOT_SENT }}</p>
+{% endblock %}

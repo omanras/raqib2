@@ -3,6 +3,9 @@
 #
 #   sudo sh uninstall.sh (server | agent) [--purge] [--root DIR --no-systemd]
 #
+# agent (ADR-0015 C-3): the start at sign-in an install of ours wrote, /etc/xdg/autostart/raqib2-status.desktop, is
+# taken away and said, or said not there; a status command a person runs now goes on until it is ended or its person
+# signs out, and nothing starts it at the next sign-in.
 # It removes only what an install of ours wrote, as /etc/raqib2/install-server or /etc/raqib2/install-agent names
 # it (a mark kept where only root writes): it stops and removes the unit, the virtual environment and the
 # configuration, and names what it leaves - the state, the database, the credential - unless --purge, which
@@ -28,6 +31,10 @@ value() { [ "$#" -ge 2 ] || refuse "$1 needs a value"; }
 system() { [ -n "$real" ] || fail "$1 was called under a root of a test's own: a fault of this script"; "$@"; }
 listed() { grep -qxF -- "wrote $1" "$markfile"; }
 unmark() { grep -vxF -- "$1" "$markfile" > "$markfile.new" || true; chmod 644 "$markfile.new"; mv -f -- "$markfile.new" "$markfile"; }
+# unlinked FILE: no part of the path of FILE's folder is a link - the folder, resolved, is the folder as written
+# (ADR-0018 A-10, G-5: judged as install-agent.sh judges it; an entry of ours is removed by its name alone, never through
+# a link at any part of its path)
+unlinked() { [ "$(readlink -f -- "$(dirname -- "$1")" 2>/dev/null)" = "$(dirname -- "$1")" ]; }
 
 main() {
     role="" purge="" root="/" no_systemd=""
@@ -37,7 +44,7 @@ main() {
             --purge) purge=1; shift ;;
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
-            -h|--help) sed -n '2,13p' "$here/uninstall.sh"; exit 0 ;;
+            -h|--help) sed -n '2,17p' "$here/uninstall.sh"; exit 0 ;;
             *) refuse "not understood: $1 (--help says the words)" ;;
         esac
     done
@@ -82,6 +89,13 @@ main() {
         IFS= read -r first < "$unit" || true
         case "$first" in "$MARK"*) ;; *) refuse "$unit is not ours (its first line is not our mark): nothing is touched" ;; esac
     fi
+    entry="$r/etc/xdg/autostart/raqib2-status.desktop"   # ADR-0015 C-3: the start at sign-in
+    entry_ours=""   # D-4: one that is not ours is left and said; it never stops the uninstall
+    if [ "$role" = agent ] && [ -f "$entry" ] && [ ! -L "$entry" ] && listed /etc/xdg/autostart/raqib2-status.desktop; then
+        first=""
+        IFS= read -r first < "$entry" || true
+        case "$first" in "$MARK"*) entry_ours=1 ;; esac
+    fi
 
     # What the server's store is in, read before its environment file is removed.
     external=""
@@ -104,6 +118,28 @@ main() {
             say "no unit at $unit: nothing to stop"
         fi
         unmark "wrote /etc/systemd/system/$name"
+    fi
+    if [ "$role" = agent ]; then
+        if listed /etc/xdg/autostart/raqib2-status.desktop; then
+            entry_kept=""
+            if [ -n "$entry_ours" ] && ! unlinked "$entry"; then   # G-5: every part of its path judged for a link
+                entry_kept=1
+                say "the start at sign-in, $entry, is NOT removed: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in - remove it by hand"
+            elif [ -n "$entry_ours" ]; then
+                rm -f -- "$entry"   # G-6: removed by its name a moment after its path was judged; a link made between the two is not seen, and the removal reaches a file of that one name alone
+                say "removed: the start at sign-in, $entry (its path judged for a link a moment before, and removed by its name alone): nothing starts \`raqib2 status --keep\` at the next sign-in; a status command a person runs now goes on until it is ended or its person signs out"
+            elif [ -e "$entry" ] || [ -L "$entry" ]; then
+                say "the start at sign-in, $entry, is NOT ours (not a file whose first line is our mark): it is left as it is"
+            else
+                say "the start at sign-in, $entry: not there (nothing to take away)"
+            fi
+            if [ -z "$entry_kept" ]; then unmark "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        elif [ -f "$entry" ] && [ ! -L "$entry" ] && IFS= read -r first < "$entry" && case "$first" in "$MARK"*) true ;; *) false ;; esac; then
+            # ADR-0016 A-11 (G-1): the words agree with the disk - an entry with our mark that no install named
+            say "the start at sign-in: $entry holds our mark, but $markfile does not name it (an earlier install left it out of its mark): it is left as it is, and it still starts \`raqib2 status --keep\` at sign-in; remove it by hand"
+        else
+            say "the start at sign-in: none was written by an install of ours (it was left out, or never made)"
+        fi
     fi
     if listed "/opt/raqib2/$role"; then
         if [ -e "$r/opt/raqib2/$role" ]; then
@@ -146,12 +182,25 @@ main() {
             say "left: the server's key that seals second factors, $etc/factor.key: a store kept reads its second factors by it; --purge removes it"
         fi
     fi
+    # ADR-0023 A-9: the installation's key folder - each customer's own key and the sign-in counts' key - apart from
+    # the state: left with it, and purged with it (a folder this installer made, by its mark)
+    if [ "$role" = server ] && listed /etc/raqib2/keys; then
+        if [ -n "$purge" ]; then
+            if [ -d "$etc/keys" ] && [ ! -L "$etc/keys" ]; then
+                rm -rf -- "$etc/keys"
+                say "removed: the installation's key folder, $etc/keys (each customer's own key) - deleted, not sanitised: its blocks stay on the device, and every backup of it made before still holds the keys"
+            fi
+            unmark "wrote /etc/raqib2/keys"
+        elif [ -e "$etc/keys" ]; then
+            say "left: the installation's key folder, $etc/keys - each customer's own key that seals its fields: a store kept reads them by it; --purge removes it"
+        fi
+    fi
     if [ -z "$purge" ]; then
         if [ "$role" = server ]; then
-            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the console's store - its endpoints, their lines and findings, its accounts), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
+            if [ -n "$ours_state" ] && [ -e "$state" ]; then say "left: the state, $state, and the database in it where it is SQLite (raqib2.db: the installation's directory, and stores/: each customer's own store - its endpoints, their lines and findings, its accounts - a detached customer's among them), and, where an install before this one made it there, the server's key that seals second factors (factor.key); --purge removes it"; fi
             # ADR-0013 decision 4: the installation's settings made on the console lie in a closed folder of the state
             if [ -n "$ours_state" ] && [ -e "$state/console" ]; then say "left with it: the installation's settings made on the console, $state/console - the console's certificate and its key among them, closed to all but the service; --purge removes them"; fi
-            if [ -n "$external" ]; then say "left: the database the environment file named, on a server of its own: its store is not removed by this script, with --purge or without; drop it there"; fi
+            if [ -n "$external" ]; then say "left: the database the environment file named, on a server of its own - the installation's directory - and each customer's own database named in it (raqib2 server stores --check lists them), an emptied one of a destroyed customer too: this script removes none of them, with --purge or without; drop each there"; fi
             if [ -n "$made_user" ]; then say "left: the user raqib2 (--purge removes it: an install of ours made it)"; fi
         elif [ -n "$ours_state" ] && [ -e "$state" ]; then
             held=""
@@ -169,7 +218,7 @@ main() {
     if [ -n "$ours_state" ] && [ -e "$state" ]; then
         if [ "$role" = server ]; then
             rm -rf -- "$state"
-            say "removed: the state and the database in it, $state (raqib2.db: the console's store)"
+            say "removed: the state and the database in it, $state (raqib2.db: the installation's directory, and every customer's store, detached ones too) - deleted, not sanitised: the device's blocks and every backup made before still hold them until the device is sanitised; no certificate of sanitisation is issued"
         else
             if [ -e "$state/credential" ]; then say "removed: the credential, $state/credential - it is withdrawn on the console only by an administrator, on the endpoint's page"; fi
             if [ -e "$state/state.json" ]; then say "removed: the state, $state/state.json"; fi

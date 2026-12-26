@@ -75,7 +75,7 @@ from starlette.routing import Route
 from raqib import event
 
 from raqib2 import agent as wire
-from raqib2.server import machine, store, web, words
+from raqib2.server import apart, machine, store, web, words
 
 LOG = logging.getLogger("raqib2.server.web")
 BODY_MOST = 1024 * 1024        # decision 3: a body of lines, one mebibyte at most
@@ -89,6 +89,7 @@ TENANT_AT_ONCE = 8             # A-5: and of one tenant
 RATES_MOST = 100000            # the endpoints whose rate the process keeps at once
 SLOWED_MOST = 100000           # the sources the process keeps a wait of at once
 TICK = store.TICK              # decision 5: the server's timer, in seconds
+NOT_SERVED_WAIT = 60           # ADR-0023 decision 4: the seconds an endpoint of a customer not served waits
 LIST_MOST = 64                 # the entries of blind and of gaps
 SECRET_BYTES = 32              # the random part of a token and of a credential
 CREDENTIAL = re.compile(r"([0-9a-f]{32})\.([0-9a-f]{32})\.([A-Za-z0-9_-]{32,128})\Z")
@@ -253,6 +254,7 @@ class Api:
                 Route("/api/v1/lines", self.route(self.lines), methods=["POST"]),
                 Route("/api/v1/beat", self.route(self.beat, most=SMALL_MOST + IDENTITY_BYTES), methods=["POST"]),
                 Route("/api/v1/policy", self.route(self.policy_of, most=SMALL_MOST), methods=["POST"]),   # ADR-0012
+                Route("/api/v1/collected", self.route(self.collected), methods=["POST"]),   # ADR-0021 decision 11
                 Route("/api/v1/bundle", self.fetched(self.bundle_of), methods=["GET"]),
                 Route(machine.SCRIPT_PATH + "{key}", self.fetched(self.script_of), methods=["GET"])]
 
@@ -367,9 +369,10 @@ class Api:
         asked = max(waits.values())
         wait = asked or web.wait_for(seen.get("source", 0) + 1, at, t, web.SOURCE_WAIT_MOST)
         if wait:
-            with self.lock:
-                if len(self.slowed) >= SLOWED_MOST:
-                    self.slowed.clear()
+            with self.lock:   # ADR-0020 A-3: at its most the map sheds its oldest, never all
+                self.slowed.pop(source, None)
+                while len(self.slowed) >= SLOWED_MOST:
+                    del self.slowed[next(iter(self.slowed))]
                 self.slowed[source] = t + wait
         return answer(429, seconds=asked) if asked else answer(401)
 
@@ -528,6 +531,13 @@ class Api:
         except store.Conflict:
             return answer(429, seconds=1)
         more_ = {"identity": kept} if kept else {}
+        try:   # ADR-0021 decisions 10, 14: what it says of collections kept; a request in hand to a beat that collects
+            held = self.store.collection_heard(seat.tenant, seat.endpoint, given.get("collects") == 1, at,
+                                               words.record_collection)
+        except store.Conflict:
+            return answer(429, seconds=1)
+        if held is not None and given.get("collects") == 1:
+            more_["collect"] = request_of(held)
         if takes:   # ADR-0012 decision 7: the word of its group's policy, to an agent that takes policies alone; A-6:
             state = self.store.endpoint_policy(seat.tenant, seat.endpoint)   # its own group read alone, and a group
             if state is not None and state["kept"]:                          # not kept gives it none
@@ -552,6 +562,26 @@ class Api:
         if row is None or row["word"] != asked:
             return answer(404, policy=state["word"])
         return answer(200, "policy", policy=row["word"], document=row["document"])
+
+    # ADR-0021 decisions 11, 12: a part of a collection, on the road the lines go
+
+    def collected(self, request, given, seat):
+        """POST /api/v1/collected {id, part, kind, place or places, lines or digests, before, last, said}: one part of
+        a collection, taken by the store only where it answers a request of this credential's tenant, made for its
+        endpoint, in hand, before its end, the next part in its order. Anything else gets the one answer (404, the
+        same words, after the same calls) and is a finding of the server's own for that endpoint, bounded; no error
+        names a tenant, an id or a value sent, and nothing of a line is logged (rule 11)."""
+        part = part_of(given)
+        if part is None:
+            return answer(400)
+        try:
+            got = self.store.collection_part(seat.tenant, seat.endpoint, given["id"], given["part"], part, web.now(),
+                                             words.record_collection)
+        except store.Conflict:
+            return answer(429, seconds=1)
+        if got is None:
+            return answer(404, COLLECT_NONE)
+        return answer(200, "collected", ended=got["ended"])
 
     # ADR-0007 decision 4, A-6 and A-7: the endpoint's bundle and the script, to a good token alone
 
@@ -630,6 +660,15 @@ class Api:
 
     async def fault(self, request, exc):
         return answer(500)
+
+    async def busy_now(self, request, exc):
+        """ADR-0023 A-4: no connection of its customer's store came within its wait - 429 busy, a second, no fault."""
+        return answer(429, "busy", seconds=1)
+
+    async def busy(self, request, exc):
+        """ADR-0023 decision 4: its customer's store is not served - the endpoint is answered busy with a time to come
+        back, and keeps its queue (rule 4); its absence is written when it is served again."""
+        return answer(429, "busy", seconds=NOT_SERVED_WAIT)
 
 
 def cut_text(value, most):
@@ -725,6 +764,109 @@ def notices_of(given):
                 road=road)
 
 
+COLLECT_NONE = "no such collection"   # ADR-0021 decision 12: the one answer to a part that answers no request held
+PART_KINDS = {"lines": 0, "digests": 1, "not counted": 2, "end": 3}   # decision 6: a part's kinds, in their order
+# decision 13: what the endpoint may say at a collection's end - its words, each judged, never a line's bytes
+PART_SAID = {"older": {"first"}, "empty": {"before", "after"}, "cut": {"bound"}, "digests": set(), "file": {"how"},
+             "run": set(), "refused": {"refused"}, "clock": set(), "long": {"count", "place"},   # A-5: a line too long
+             "fault": {"kind"}}   # ADR-0023 C-12: the agent's own work failed, by the kind of its fault
+FAULT_KIND = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}\Z")
+FILE_HOW = ("not there", "not readable")
+SAID_MOST = 16
+
+
+def request_of(row):
+    """Decision 10: a collection in hand as a beat's answer carries it - its id, the run, the places (from None: the
+    endpoint's to choose by each line's time), the span, whether lines not counted when asked are asked too, the
+    bounds, the part the server takes next, its end, and when it was asked (the person is told it)."""
+    return {"id": row["id"], "run": row["run"], "from": row["place_from"], "to": row["place_to"],
+            "since": row["since"], "until": row["until"], "backlog": bool(row["backlog"]), "most": row["bounds"],
+            "part": row["parts"] + 1, "ends": store._instant_text(row["ends"]), "asked": row["asked"]}
+
+
+def part_of(given):
+    """Decisions 11, 12: a part judged whole before the store is asked - its fields, each of its form and bound (at
+    most store.COLLECT_PART_LINES lines of store.COLLECT_PART_BYTES bytes, or store.COLLECT_PART_DIGESTS digests); the
+    endpoint's words of its end, each one of PART_SAID with its own values. Returns the part as the store takes it,
+    or None."""
+    if not isinstance(given, dict) or not {"id", "part", "kind"} <= set(given) <= {
+            "id", "part", "kind", "place", "places", "lines", "digests", "before", "said"}:
+        return None
+    if not isinstance(given["id"], str) or not store.READ_ID.match(given["id"]) or count_of(given["part"], 1) is None:
+        return None
+    kind = PART_KINDS.get(given["kind"]) if isinstance(given["kind"], str) else None
+    if kind is None or (kind == 3) != ("said" in given) or (kind == 3 and set(given) - {"id", "part", "kind", "said"}
+                                                            not in (set(), {"place", "before"})):
+        return None
+    out = {"kind": kind, "lines": [], "digests": [], "digest": hashlib.sha256(json.dumps(
+        given, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")).hexdigest()}   # A-9
+    if kind == 3:
+        pass
+    elif kind in (0, 2):
+        lines = given.get("lines", [])
+        if not isinstance(lines, list) or len(lines) > store.COLLECT_PART_LINES or "digests" in given:
+            return None
+        size = 0
+        for entry in lines:
+            try:
+                raw = base64.b64decode(entry.encode("ascii"), validate=True) if isinstance(entry, str) else None
+            except (ValueError, binascii.Error, UnicodeEncodeError):
+                raw = None
+            if raw is None:   # ADR-0023 A-20: a line holding a line feed is judged by the store - the one answer and
+                return None   # its finding with an alarm (ADR-0022 A-19), never a 400 of its own
+            size += len(raw)
+            out["lines"].append(raw)
+        if size > store.COLLECT_PART_BYTES:
+            return None
+    else:
+        digests = given.get("digests", [])
+        if not isinstance(digests, list) or len(digests) > store.COLLECT_PART_DIGESTS or "lines" in given or not all(
+                isinstance(d, str) and SHA256.match(d) for d in digests):
+            return None
+        out["digests"] = list(digests)
+    if kind == 3 and "place" not in given:
+        pass
+    elif kind == 2:
+        places = given.get("places")
+        if not isinstance(places, list) or len(places) != len(out["lines"]) or "place" in given or not all(
+                count_of(p) is not None for p in places) or any(a >= b for a, b in zip(places, places[1:])):
+            return None
+        out["places"] = places
+    else:
+        if count_of(given.get("place")) is None or "places" in given:
+            return None
+        out["place"] = given["place"]
+    before = given.get("before")
+    if before is not None and not (isinstance(before, str) and (before == store.CHAIN_FIRST or SHA256.match(before))):
+        return None
+    out["before"] = before
+    said = given.get("said", [])
+    if not isinstance(said, list) or len(said) > SAID_MOST:
+        return None
+    out["said"] = []
+    for entry in said:
+        word = entry.get("word") if isinstance(entry, dict) else None
+        if word not in PART_SAID or set(entry) != PART_SAID[word] | {"word"}:
+            return None
+        for key in PART_SAID[word]:
+            value = entry[key]
+            if key in ("first", "before", "after"):
+                if not (value is None and key != "first") and not (isinstance(value, str) and web.time_param(value)):
+                    return None
+            elif key == "bound" and value not in ("lines", "bytes", "digests", "part"):
+                return None
+            elif key == "how" and value not in FILE_HOW:
+                return None
+            elif key == "refused" and value not in wire.COLLECT_REFUSALS:
+                return None
+            elif key == "kind" and not (isinstance(value, str) and FAULT_KIND.match(value)):
+                return None
+            elif key in ("count", "place") and count_of(value, 1 if key == "count" else 0) is None:
+                return None
+        out["said"].append(dict(entry))
+    return out
+
+
 def origin_of(text):
     """A-4: the address the console heard an endpoint from: an address with no zone, or said as not one."""
     return address_of(text) or words.NOT_AN_ADDRESS
@@ -733,7 +875,8 @@ def origin_of(text):
 def app(s, console):
     """The API as an ASGI app of its own, which web.app() puts under /api/ in the console's app."""
     api = Api(s, console)
-    inner = Starlette(routes=api.routes(), exception_handlers={HTTPException: api.error, Exception: api.fault})
+    inner = Starlette(routes=api.routes(), exception_handlers={HTTPException: api.error, store.NotServed: api.busy,
+                                                               store.Busy: api.busy_now, Exception: api.fault})
     inner.api = api
     return inner
 
@@ -748,7 +891,10 @@ class Timer:
         self.outputs = console.outputs if console is not None else None   # ADR-0011: the console's sending
         self.stop = threading.Event()
         self.thread = None
-        self.faults = 0
+        self.faults, self.faults_lock = 0, threading.Lock()
+        self.codes_beyond = False   # ADR-0024 F-8: said that more codes are open than a pass reads, while it lasts
+        self.apart = getattr(console, "apart", None) or apart.SHARED   # ADR-0023 decision 6
+        # decision 6, C-7: whether a customer's pass is a finding open is read from the directory at each pass
 
     def tick(self):
         """The walk over tenants (timer_tenants, the installation's, here alone), tenant by tenant: each tenant's
@@ -758,7 +904,7 @@ class Timer:
         after, written, due = None, 0, {}
         if self.console is not None:
             try:   # C-3: a fault of the lapses is logged by its kind; the silences are judged all the same
-                self.console.lapse(at)   # A-1: entered sessions that lapsed are left, each leaving written
+                self.console.lapse(at, run=self.apart_run)   # A-1, C-5: each leaving written apart, by the deadline
             except Exception as exc:
                 LOG.error("the timer: the entered sessions' lapses: a fault of the kind %s", type(exc).__name__)
             try:   # ADR-0013 A-4: the pair in force ended or ending, said once a day at most
@@ -766,48 +912,183 @@ class Timer:
             except Exception as exc:
                 LOG.error(words.LOG_TIMER, type(exc).__name__)
         self.store.operator_factor_pending_clear(before)
+        self.stores_tick(at)
+        reading_ = getattr(self.console, "reading", None) if self.console is not None else None
+        if reading_ is not None:
+            try:   # ADR-0021 A-17 (G-1): the wrong tries of an hour that is over, written once
+                reading_.flush(at)
+            except Exception as exc:
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
         while True:
             tenants = self.store.timer_tenants(after=after, limit=store.BATCH)
+            # ADR-0023 decision 6: each customer passed apart - a deadline of its own, four at once - so that one slow
+            # or failing is a finding of the installation's and the next customer's silences are judged on time
+            got = self.apart.each("timer", tenants, lambda tenant: self.tenant_pass(tenant, at, before),
+                                  apart.TIMER_SECONDS)
+            late, unpassed = 0, self.unpassed_held()   # C-7: the findings open, read from the directory
             for tenant in tenants:
-                try:
-                    self.store.factor_pending_clear(tenant, before)
-                except store.StoreError as exc:
-                    self.faults += 1
-                    LOG.error(words.LOG_TIMER, type(exc).__name__)
-                while True:
-                    try:
-                        done = self.store.silences(tenant, at)
-                    except store.StoreError as exc:
-                        self.faults += 1
-                        LOG.error(words.LOG_TIMER, type(exc).__name__)
-                        break
+                kind, value = got[tenant]
+                if kind == apart.DONE:
+                    done, since, failed = value
                     written += done
-                    if done < store.BATCH:
-                        break
-                if self.outputs is not None:
-                    try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
-                        self.store.output_failing(tenant, at)
-                        since = self.outputs.due(tenant, at)
-                        if since is not None:
-                            due[tenant] = since
-                    except Exception as exc:
-                        self.faults += 1
-                        LOG.error(words.LOG_TIMER, type(exc).__name__)
+                    if since is not None:
+                        due[tenant] = since
+                    if not failed:   # C-2: a pass ended whole and within its deadline alone ends its finding
+                        if tenant in unpassed:
+                            self.passed_said(tenant, None, at)
+                        continue
+                    kind = None   # C-2: a step failed - a failed pass (its fault counted and logged by the step)
+                elif kind == apart.FAULT:
+                    self.fault(value)
+                late += 1   # F-10 (T-2): a pass that could not begin is said as that, not as late
+                self.passed_said(tenant, "fault" if kind in (apart.FAULT, None) else "not begun" if kind in (
+                    apart.RUNNING, apart.CROWDED) else "late", at)
+            if late:
+                LOG.error(words.LOG_PASS_LATE, late)
             if len(tenants) < store.BATCH:
                 if due:
                     try:   # decision 4, A-7: the passes begin in threads of their own; the tick goes on
                         self.outputs.dispatch(due)
                     except Exception as exc:
-                        self.faults += 1
+                        self.fault()
                         LOG.error(words.LOG_TIMER, type(exc).__name__)
                 return written
             after = tenants[-1]
+
+    def tenant_pass(self, tenant, at, before):
+        """One customer's pass of the timer (decision 6: run apart, by its deadline): its factors' pending keys, its
+        endpoints' silences, its sign-in's sweeps, its collections and reading tokens due, its output. Returns (the
+        lines written, the time its output is due from or None, whether any step failed)."""
+        written, due_since, failed = 0, None, False   # C-2: any step failed is a failed pass
+        try:
+            self.store.factor_pending_clear(tenant, before)
+        except store.StoreError as exc:
+            failed = self.fault() or True
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        while True:
+            try:
+                done = self.store.silences(tenant, at)
+            except store.StoreError as exc:
+                failed = self.fault() or True
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
+                break
+            written += done
+            if done < store.BATCH:
+                break
+        if self.console is not None:
+            try:   # ADR-0022 decisions 4, 19: starts and marks swept; a provider's discovery once a day
+                self.console.sso_tick(tenant, at)
+            except Exception as exc:
+                failed = self.fault() or True
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # ADR-0021 decision 5: collections past their end, ended as not answered; A-9, A-12
+            self.store.collections_due(tenant, at, words.record_collection)
+        except store.StoreError as exc:
+            failed = self.fault() or True
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # ADR-0020 decisions 5, 15 (rule 4), A-6: tokens past their end, readers that stopped, hours over
+            self.store.read_tokens_due(tenant, at, lambda name, id, ends, hours: (
+                words.READ_SERVER, words.record_read_by_date(name, id, ends, hours)), words.read_quiet_detail,
+                lambda name, id, hours: (words.read_who(name), words.record_read_hours(name, id, hours)))
+        except store.StoreError as exc:
+            failed = self.fault() or True
+            LOG.error(words.LOG_READ_DUE, type(exc).__name__)
+        if self.outputs is not None:
+            try:   # ADR-0011 A-6: the finding of a failing at its bound, by the tick; A-7: who is due
+                self.store.output_failing(tenant, at)
+                since = self.outputs.due(tenant, at)
+                if since is not None:
+                    due_since = since
+            except Exception as exc:
+                failed = self.fault() or True
+                LOG.error(words.LOG_TIMER, type(exc).__name__)
+        return written, due_since, failed
+
+    def apart_run(self, kind, keys, one):
+        """C-5: the tick's other work, each customer (or session) apart and by the timer's deadline, as the passes
+        are: one late or failing is logged by its kind, and the others go on."""
+        got = self.apart.each(kind, keys, one, apart.TIMER_SECONDS)
+        skipped = 0
+        for _key, (k, value) in got.items():
+            if k == apart.FAULT:
+                self.fault(value)
+            elif k != apart.DONE:
+                skipped += 1
+        if skipped:   # F-10 (T-2): what was skipped, counted - late, or not begun
+            LOG.error(words.LOG_TIMER_SKIPPED, kind, skipped)
+        return got
+
+    def unpassed_held(self):
+        """C-7: the customers whose "not passed" finding is open in the directory (read, never kept in memory)."""
+        try:
+            return {f["tenant"] for f in self.store.installation_findings(limit=store.BATCH)
+                    if f["kind"] == store.PASS_KIND}
+        except Exception as exc:
+            self.fault(exc)
+            return set()
+
+    def fault(self, exc=None):
+        with self.faults_lock:
+            self.faults += 1
+        if exc is not None:
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+
+    def passed_said(self, tenant, why, at):
+        """Decision 6: a customer's pass late or failing - a finding of the installation's with an alarm (one open row),
+        and a line of the installation's record where opened; its pass on time again ends it. A fault is logged."""
+        try:
+            held = self.store.customer(tenant)
+            suffix = held["suffix"] if held else "-"
+            if why is None:
+                if self.store.finding_ended(tenant, store.PASS_KIND, at) is not None:
+                    self.store.installation_record_add(words.SERVER_START, words.record_passed_again(suffix), at)
+            elif self.store.finding(store.PASS_KIND, tenant, why, at):
+                self.store.installation_record_add(words.SERVER_START, words.record_not_passed(
+                    suffix, store.WHY[why]), at)
+        except Exception as exc:
+            self.fault(exc)
+
+    def stores_tick(self, at):
+        """ADR-0023, each its own guarded step: engines idle closed (decision 5), customers not served looked at again
+        and those served again said (decision 4), and the lines owed to customers' records written (decision 5)."""
+        try:
+            self.store.sweep(at)
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # decision 7: a customer detached or destroyed at the machine let go; one attached again taken
+            self.store.removed_let_go(at)
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # A-2, A-3: stores looked at again; every change into "not served" or out of it said
+            self.store.recheck(run=self.apart_run)   # C-5: each customer apart, by the timer's deadline
+            if self.console is not None:
+                self.console.served_said(at)
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:
+            self.store.owed_write(run=self.apart_run)
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
+        try:   # ADR-0024 E-1: a first administrator's code left open where an account stands, closed and said
+            closed, beyond = self.store.codes_stood(at, web.CODE_STOOD, run=self.apart_run)
+            if closed:
+                LOG.warning(words.LOG_CODES_CLOSED, closed)
+            if beyond and not self.codes_beyond:   # F-8
+                LOG.error(words.LOG_CODES_BEYOND, beyond)
+            self.codes_beyond = bool(beyond)
+        except Exception as exc:
+            self.fault()
+            LOG.error(words.LOG_TIMER, type(exc).__name__)
 
     def safe(self):
         try:
             return self.tick()
         except Exception as exc:   # the timer goes on; its fault is logged by its kind alone, and seen on the pages
-            self.faults += 1
+            self.fault()
             LOG.error(words.LOG_TIMER, type(exc).__name__)
             return 0
 

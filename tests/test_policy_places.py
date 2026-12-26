@@ -14,6 +14,13 @@ from raqib import protected
 from raqib2 import agent, policy, service
 from raqib2.server import api, policy as console_policy, store, web
 from test_ingest import SERVER, clock, console_of, enrolled, make_token, url  # noqa: F401
+import test_ingest  # noqa: E402
+
+
+def console_of(url_, *args, **kwargs):  # noqa: F811 - ADR-0023 K-8 q-2: on a database server a policy is judged in
+    """the installation's own folder, the state's: the console is given one there, as install-server.sh gives it."""
+    return test_ingest.console_of(url_, *args, state=fx.state_of(url_), **kwargs)
+
 
 LINUX = {"label": "contracts", "system": "linux", "path": "/srv/contracts"}
 WINDOWS = {"label": "contracts", "system": "windows", "path": "C:\\Data\\Contracts", "names_leave": True}
@@ -305,22 +312,23 @@ def test_e4_another_organisation_s_endpoint_says_its_places_to_itself_alone(url,
 
 
 def test_e4_the_schema_moves_from_4_to_5_without_loss(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         s.endpoint_heard(a["tenant"], a["endpoint"], fx.ENGINE_VERSION, "none", [], fx.at(48),
                          said={"off": [], "more": 0, "refused": None})
         before = fx.everything(s, a["tenant"])
         state = s.policy_states(a["tenant"], [a["endpoint"]])[a["endpoint"]]
-    made = store._engine(url)
+    made = store._engine(fx.stores_of(url)[0])
     with made.begin() as c:   # the store as version 4 left it: no table of version 5's, and its number
         store.PLACES_SAID.drop(c)
         c.execute(store.update(store.SCHEMA).values(version=4, copying=None))
     made.dispose()
     assert "raqib2_places_said" not in fx.held_tables(url)
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
+    with store.open_source(url) as s:   # ADR-0023: its customer not served
+        assert set(s.not_served().values()) == {"older"}
+    fx.moved(url)   # ADR-0017 A-1: the one road
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6 and "raqib2_places_said" in fx.held_tables(url)
+        assert s.version == store.VERSION == 13 and "raqib2_places_said" in fx.held_tables(fx.stores_of(url)[0])
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         assert s.policy_states(a["tenant"], [a["endpoint"]])[a["endpoint"]] == state and state["places"] is None
 

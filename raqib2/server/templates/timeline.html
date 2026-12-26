@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "parts.html" import five, span_form, case_adding %}
+{% block body %}
+<p class="aside">{{ w.timeline_intro(endpoint_name) }} <a href="{{ endpoint_href }}">{{ w.TITLES["endpoint"] }}</a></p>
+<form method="get" action="/timeline" class="span">
+{{ span_form("/timeline", endpoint_name, offered, hours, since, until, w) }}
+<button type="submit">{{ w.SPAN_SHOW }}</button>
+</form>
+{% if span %}<p class="aside">{{ span }} {{ w.TIMELINE_JUMPS_READ }}</p>{% endif %}
+{% if timer %}
+<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+{% endif %}
+{% for said in bounded %}
+<p class="notice alarm" role="alert">{{ said }}</p>
+{% endfor %}
+{% if rows is not none %}
+{% if rows %}
+<table class="events timeline">
+<thead><tr>
+<th scope="col">{{ w.SERVER_AT }}</th><th scope="col">{{ w.WHAT }}</th><th scope="col">{{ w.TIME }}</th><th scope="col">{{ w.RULE }}</th>
+<th scope="col">{{ w.LEVEL }}</th><th scope="col">{{ w.TECHNIQUES }}</th><th scope="col">{{ w.PROGRAM }}</th><th scope="col">{{ w.DETAIL }}</th>
+</tr></thead>
+<tbody>
+{% for r in rows %}
+{% if r.source == "line" %}
+<tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
+<td class="time">{{ r.at|when }}</td>
+<td><span class="num">{{ w.SEQ }} {{ r.seq }}</span> {{ r.kind }}{% if r.alarm %} <span class="state state-alarm">{{ w.STATES["alarm"] }}</span>{% endif %}{% if r.broken %} <span class="state state-break">{{ w.STATES["break"] }}</span> <span class="why">{{ r.why }}</span>{% endif %}{% if r.jump %} <span class="state state-jump">{{ w.STATES["jump"] }}</span> <span class="why">{{ r.jump }}</span>{% endif %}</td>
+{{ five(r, w) }}
+<td class="text">{{ r.summary }}{% if r.line %}<div class="raw"><span class="label">{{ w.LINE }}</span> <code>{{ r.line }}</code></div>{% endif %}</td>
+</tr>
+{% elif r.source == "silence" %}
+<tr class="row-silent"><td class="time">{{ r.at|when }}</td><td><span class="state state-silent">{{ w.STATES["silent"] }}</span></td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ r.said }}</td></tr>
+{% elif r.source == "absence" %}
+<tr class="row-alarm"><td class="time">{{ r.at|when }}</td><td><span class="state state-absent">{{ w.STATES["absent"] }}</span> {{ r.kind }}</td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ w.ABSENCE_SAID }} {{ r.detail }}</td></tr>
+{% elif r.source == "run" %}
+<tr><td class="time">{{ r.at|when }}</td><td>{{ w.RUN }} <span class="mono">{{ r.run }}</span></td><td></td><td></td><td></td><td></td><td></td><td class="text">{{ r.said }}{% if r.unproven %} {{ r.unproven }}{% endif %}</td></tr>
+{% else %}
+<tr class="{% if r.state != "active" %}row-alarm{% endif %}"><td class="time">{{ r.at|when }}</td><td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span> {{ r.kind }}</td><td></td><td></td><td></td><td class="quiet">{{ w.SIGHT }}</td><td></td><td class="text">{{ r.detail }}{% if r.heard %} <span class="quiet">{{ w.LAST_HEARD }} {{ r.heard|when }}</span>{% endif %}</td></tr>
+{% endif %}
+{% endfor %}
+</tbody>
+</table>
+{% elif quiet %}
+<p class="notice calm">{{ w.TIMELINE_QUIET }}</p>
+{% endif %}
+{% endif %}
+{{ case_adding(adding, seat, w) }}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.TIMELINE_ON_THE_ENDPOINT }} {{ w.TIMELINE_RECORD_ALONE }} {{ w.TIMELINE_PERSON }}</p>
+<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
+{% endblock %}

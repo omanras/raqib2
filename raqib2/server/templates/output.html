@@ -1,25 +1,27 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.OUTPUT_INTRO }}</p>
 <p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
-<p class="aside">{{ w.OUTPUT_FROM_SERVER }}</p>
-<p class="aside">{{ w.OUTPUT_NOT_MEASURED }} {{ w.OUTPUT_TWICE }} {{ w.OUTPUT_DOWN }}</p>
 {% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
 {% if row %}
 <table class="accounts">
 <tbody>
 <tr><th scope="row">{{ w.OUTPUT_STATE }}</th><td>{% if row.enabled %}<span class="state active">{{ w.OUTPUT_ON }}</span>{% else %}<span class="state">{{ w.OUTPUT_OFF }}</span>{% endif %}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_ADDRESS }}</th><td>{{ row.address }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_TOKEN }}</th><td>{{ w.output_token_at(row.token_at) }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_FORM }}</th><td>{{ row.form_said }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_KIND }}</th><td>{{ row.kind_said }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_ADDRESS }}</th><td>{{ row.address }}{{ row.path }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_TOKEN }}</th><td>{{ told(w.output_token_at, row.token_at|kept) }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_FROM }}</th><td>{{ row["from"] }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_WAITING }}</th><td>{{ row.waiting }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_SENT_AT }}</th><td class="time">{{ row.sent_at or w.OUTPUT_NEVER_SENT }}</td></tr>
+<tr><th scope="row">{{ w.OUTPUT_SENT_AT }}</th><td class="time">{{ row.sent_at|when(w.OUTPUT_NEVER_SENT) }}</td></tr>
 <tr><th scope="row">{{ w.OUTPUT_FAILURES }}</th><td>{% if row.failures %}<span class="state alarm">{{ row.failures }}</span>{% else %}0{% endif %}</td></tr>
-{% if row.failing_since %}<tr><th scope="row">{{ w.OUTPUT_FAILING_SINCE }}</th><td class="time">{{ row.failing_since }}</td></tr>{% endif %}
-{% if row.failed_at %}<tr><th scope="row">{{ w.OUTPUT_LAST_FAILURE }}</th><td><span class="time">{{ row.failed_at }}</span> {{ row.failure }}</td></tr>{% endif %}
-{% if row.trial_asked %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_WAITING }}</th><td class="time">{{ row.trial_asked }}</td></tr>{% endif %}
-{% if row.trial_at %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_LAST }}</th><td><span class="time">{{ row.trial_at }}</span> {{ row.trial_answer }}</td></tr>{% endif %}
-{% if row.next_try and row.failures %}<tr><th scope="row">{{ w.OUTPUT_NEXT_TRY }}</th><td class="time">{{ row.next_try }}</td></tr>{% endif %}
+{% if row.failing_since %}<tr><th scope="row">{{ w.OUTPUT_FAILING_SINCE }}</th><td class="time">{{ row.failing_since|when }}</td></tr>{% endif %}
+{% if row.failed_at %}<tr><th scope="row">{{ w.OUTPUT_LAST_FAILURE }}</th><td><span class="time">{{ row.failed_at|when }}</span> {{ row.failure }}</td></tr>{% endif %}
+{% if row.trial_asked %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_WAITING }}</th><td class="time">{{ row.trial_asked|when }}</td></tr>{% endif %}
+{% if row.trial_at %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_LAST }}</th><td><span class="time">{{ row.trial_at|when }}</span> {{ row.trial_answer }}</td></tr>{% endif %}
+{% if row.told_seq %}<tr><th scope="row">{{ w.OUTPUT_TOLD_WAITING }}</th><td>{{ row.told_seq }}</td></tr>{% endif %}
+{% if row.told_at %}<tr><th scope="row">{{ w.OUTPUT_TOLD_LAST }}</th><td><span class="time">{{ row.told_at|when }}</span> {{ row.told_answer }}</td></tr>{% endif %}
+<tr><th scope="row">{{ w.OUTPUT_COUNTED }}</th><td>{{ row.counted }} {{ w.OUTPUT_COUNTS_NOT_FAILURE }}</td></tr>
+{% if row.next_try and row.failures %}<tr><th scope="row">{{ w.OUTPUT_NEXT_TRY }}</th><td class="time">{{ row.next_try|when }}</td></tr>{% endif %}
 </tbody>
 </table>
 {% else %}
@@ -31,8 +33,10 @@
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="set">
-<label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="200" autocomplete="off" spellcheck="false" value="{{ row.address if row else '' }}"></label>
-<label>{% if row %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_TOKEN }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
+<label>{{ w.OUTPUT_FORM }}<select name="line_form">{% for f in forms %}<option value="{{ f }}"{% if row and row.form == f %} selected{% endif %}>{{ w.FORM_WORDS[f] }}</option>{% endfor %}</select></label>
+<label>{{ w.OUTPUT_KIND }}<select name="kind">{% for k in kinds %}<option value="{{ k }}"{% if row and row.kind == k %} selected{% endif %}>{{ w.KIND_WORDS[k] }}</option>{% endfor %}</select></label>
+<label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="400" autocomplete="off" spellcheck="false" value="{{ (row.address ~ row.path) if row else '' }}"></label>
+<label>{% if row %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_SECRET }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
 <label>{{ w.OUTPUT_INDEX }}<input name="index" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.index if row else '' }}"></label>
 <label>{{ w.OUTPUT_SOURCE }}<input name="source" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.source if row else '' }}"></label>
 <label>{{ w.OUTPUT_SOURCETYPE }}<input name="sourcetype" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.sourcetype if row else '' }}"></label>
@@ -40,7 +44,7 @@
 <p class="aside">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 <label><input type="checkbox" name="enabled" value="on"{% if row and row.enabled %} checked{% endif %}> {{ w.OUTPUT_ENABLED }}</label>
 {% if not row or not row.enabled %}<label><input type="checkbox" name="beginning" value="on"> {{ w.OUTPUT_BEGINNING }}</label>{% endif %}
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.OUTPUT_SAVE }}</button>
 </form>
@@ -52,10 +56,21 @@
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="trial">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.OUTPUT_TRIAL }}</button>
 </form>
 </section>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.OUTPUT_INTRO }}</p>
+<p class="aside">{{ w.OUTPUT_FROM_SERVER }}</p>
+<p class="aside">{{ w.OUTPUT_NOT_MEASURED }} {{ w.OUTPUT_TWICE }} {{ w.OUTPUT_DOWN }}</p>
+<p class="aside">{{ w.OUTPUT_KEY_SAID }}</p>
+<p class="aside">{{ w.OUTPUT_RECORD_SAID }}</p>
+<dl class="aside">
+{% for f in forms %}<dt>{{ w.FORM_WORDS[f] }}</dt><dd>{{ w.OUTPUT_FORMS_SAID[f] }}</dd>
+{% endfor %}{% for k in kinds %}<dt>{{ w.KIND_WORDS[k] }}</dt><dd>{{ w.OUTPUT_KINDS_SAID[k] }}</dd>
+{% endfor %}</dl>
 {% endblock %}

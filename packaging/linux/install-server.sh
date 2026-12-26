@@ -2,6 +2,7 @@
 # install-server.sh - install Raqib 2's console on Linux by one command, as root (ADR-0005 decision 4, Amendment A).
 #
 #   sudo sh install-server.sh --organisation NAME [--suffix SUFFIX] [--provider] [--db-file FILE] [--listen ADDRESS:PORT]
+#                             [--zone ZONE] [--week-start DAY]
 #                             [--cert FILE --key FILE | --self-signed NAME[,NAME...] | --origin URL]
 #                             [--root DIR --no-systemd]
 #
@@ -15,8 +16,16 @@
 # account that cannot log in; a virtual environment /opt/raqib2/server from the bundle's wheels alone (made
 # under a new name, marked, then put in its place); the state /var/lib/raqib2 (0700, raqib2's); the store,
 # made by raqib2 itself by `raqib2 server init`, which prints the console's one-time code once, where the store
-# is not yet made; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
+# is not yet made - ADR-0017 A-1: a store of an older form is read by the new code before anything is replaced and
+# moved forward by `raqib2 server upgrade-store` after the new code is in place and before the unit starts (the
+# service stopped for it); where the move fails the code before is put back and the unit left stopped, and said; /etc/raqib2/server.env (0600, root's alone: systemd reads it); the unit
 # raqib2-server.service, hardened; and enables and restarts it, and says the address.
+#
+# ADR-0018 decision 11 (D-21): --zone ZONE (its name in the common list, as Asia/Muscat) and --week-start DAY (monday to
+# sunday) - the organisation's own time, where its reports' days, weeks and months begin (and the provider's, with
+# --provider); UTC and Monday where none is given. Given to `raqib2 server init` when the store is made; a store made
+# already keeps its own, changed on the console's Settings page. What is kept stays in the server's one time.
+# ADR-0017 B-3: the store's move is run with the flag that says it cannot be undone (--cannot-be-undone).
 #
 # A console other machines reach (ADR-0005 B-2): --cert FILE --key FILE, a certificate of the organisation's own
 # authority, the better way; or, for an organisation with none, --self-signed NAME[,NAME...], which makes with the
@@ -41,6 +50,10 @@
 # The database: SQLite under /var/lib/raqib2 unless --db-file FILE names a file (root's, read by no other) whose
 # first line is the URL, or the variable RAQIB2_DB holds it. The URL stands on no command line. A SQLite URL
 # outside the state is refused.
+# ADR-0023 A-17: --stores-file FILE (root's, 0600 at most) names, where the database is not SQLite, the organisation's
+# own database made beforehand at the machine (a line 'SUFFIX URL'): it is handed to `raqib2 server init` on its
+# standard input, after the URL, and written nowhere. A-10: a store held before the split is split with the factor key
+# and the key folder given, so that each customer's sealed fields are sealed again under its own key.
 #
 # Run again, it keeps what was configured (the database, the address, the certificate, the origin) unless it is
 # given anew, and says each change; a certificate it made is made anew only for other names.
@@ -96,6 +109,119 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# unit_left: ADR-0028 decision 6 - what this run leaves of the unit where it ends at the store's move without starting it,
+# put in words in left: the service stopped by this run (it was running before, or starting: unit_was, B-3);
+# not active, or stopping, when this run came to the move (an install before this one may have stopped it for
+# a move of its own: this run cannot know); or, under a root of a test alone (--no-systemd), the unit left as
+# it was. Where systemd was asked, the one command that starts it is said
+unit_left() {
+    if [ -n "${stopped-}" ]; then
+        left="raqib2-server.service is stopped now: it was $unit_was before, and this run stopped it for the store's move; this starts it, as root: systemctl start raqib2-server.service"
+        said_stopped=1
+    elif [ -z "${no_systemd-}" ]; then
+        left="raqib2-server.service was $unit_was when this run came to the store's move (an install before this one may have stopped it for a move), and this run did not start it; this starts it, as root: systemctl start raqib2-server.service"
+    else
+        left="the unit is left as it was"
+    fi
+}
+# unit_stilled: ADR-0028 A-7, B-3 - before the store's move, raqib2-server.service brought to where it serves
+# no store, by systemd's own word of its state. One that runs, or is starting ("activating", between two
+# starts of it among them, which is-active --quiet does not take for active), is stopped; one that is stopping
+# is waited for, asked again each second, at most UNIT_WAIT of them (more than the 90 systemd itself gives a
+# stop, unless it is set otherwise), and stopped where it starts again. Any other word but inactive and
+# failed, or none, is a state not read: then, or where it cannot be stopped, or the wait ends first, the move
+# does not go on - the run refuses here, before anything is replaced. unit_was: the state as it was found, for
+# unit_left and ended_stopped
+UNIT_WAIT=120
+unit_stilled() {
+    unit_waited=0
+    unit_kept="the store is not moved while the service may hold it, and nothing was replaced"
+    while :; do
+        unit_state=$(system systemctl is-active raqib2-server.service) || :   # not 0 for every state but active
+        case "$unit_state" in
+            inactive|failed) return 0 ;;
+            active|reloading|refreshing|activating)
+                unit_was=running
+                if [ "$unit_state" = activating ]; then unit_was=starting; fi
+                system systemctl stop raqib2-server.service \
+                    || refuse "raqib2-server.service was $unit_was and could not be stopped (systemd's words" \
+                        "are above); whether it runs now is not known: $unit_kept. Where it does not run," \
+                        "this starts it, as root: systemctl start raqib2-server.service"
+                stopped=1
+                say "raqib2-server.service was $unit_was and is stopped for the store's move: no console" \
+                    "holds the store while it moves"
+                return 0 ;;
+            deactivating)
+                unit_was=stopping
+                [ "$unit_waited" -lt "$UNIT_WAIT" ] \
+                    || refuse "raqib2-server.service is still stopping after $UNIT_WAIT seconds: $unit_kept;" \
+                        "run this again once systemd says it has stopped"
+                [ "$unit_waited" -gt 0 ] || say "raqib2-server.service is stopping: its end is waited for" \
+                    "before the store's move, at most $UNIT_WAIT seconds"
+                sleep 1
+                unit_waited=$((unit_waited + 1)) ;;
+            *)
+                refuse "the state of raqib2-server.service could not be read (systemd's word for it was" \
+                    "'$unit_state'; its other words, if any, are above): $unit_kept" ;;
+        esac
+    done
+}
+# ended_back: ADR-0018 A-10 (G-1), run by the EXIT trap - where the run ends while the store's move has not ended well,
+# the code before is put back in its place (this number's taken away where there was none), and it is said
+ended_back() {
+    [ -n "${moving-}" ] || return 0
+    rm -rf -- "$venv"
+    if [ -n "$old" ]; then
+        mv -- "$old" "$venv"
+        old=""
+        unit_left
+        printf '%s\n' "install-server.sh: the run ended before the store's move ended well: the code before is put back in $venv, over the store as the move left it (its form is read by raqib2 server upgrade-store --check: the code before opens only a store of its own form); $left" >&2
+    else
+        printf '%s\n' "install-server.sh: the run ended before the store's move ended well: there was no code before to put back, so this number's is taken away from $venv" >&2
+    fi
+    moving=""
+}
+# ended_stopped: ADR-0019 A-10 (G-7), run by the EXIT trap after ended_back - where the run ends with the service
+# stopped for the store's move and not started again (before the move began, or after it ended well and before the
+# start), it is said in words, with how to start it; the service is not started from here
+ended_stopped() {
+    if [ -z "${stopped-}" ] || [ -n "${restarted-}" ] || [ -n "${said_stopped-}" ]; then return 0; fi
+    printf '%s\n' "install-server.sh: the run ended with raqib2-server.service stopped for the store's move and not started again: it is stopped now, and it was $unit_was before this run; once the code in $venv and the store's form agree (raqib2 server upgrade-store --check reads the form) this starts it, as root: systemctl start raqib2-server.service" >&2
+    said_stopped=1
+}
+# store_said VENV [--check]: raqib2 server upgrade-store of the code in VENV on the store, by the service's own user at
+# the real root, the database's URL on its input (ADR-0017 A-1); its code is its word (0, 3 older, 4 none, else refused)
+store_said() {
+    if [ -n "$real" ]; then
+        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$1/bin/python" -I -m raqib2.cli server upgrade-store --db-file - ${2-})
+    else
+        printf '%s\n' "$db_here" | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server upgrade-store --db-file - ${2-})
+    fi
+}
+# split_said VENV: ADR-0023 decision 4 - raqib2 server split-store of the code in VENV on the store held before the split,
+# by the service's own user at the real root, the database's URL on its input; 0 where every organisation agrees
+split_said() {
+    # ADR-0023 A-10: the factor key (where one is) and the key folder, so that each customer's sealed fields are sealed
+    # again under its own key; the folder made first where it is not, as the unit's own below makes it
+    seals=""
+    if [ ! -d "$etc/keys" ]; then
+        if [ -e "$etc/keys" ] || [ -L "$etc/keys" ]; then refuse "$etc/keys is there and is not a folder: not touched"; fi
+        mkdir -m 700 -- "$etc/keys"
+        mark_add "wrote /etc/raqib2/keys"
+    fi
+    if [ -n "$real" ]; then system chown raqib2:raqib2 "$etc/keys"; fi
+    chmod 700 "$etc/keys"
+    if [ -f "$etc/factor.key" ]; then seals="--factor-key $etc/factor.key"; elif [ -f "$state/factor.key" ]; then seals="--factor-key $state/factor.key"; fi
+    seals="$seals --keys $etc/keys"
+    if [ -n "$stores_file" ]; then seals="$seals --stores-file -"; fi   # C-13: on the input after the URL
+    if [ -n "$real" ]; then
+        { printf '%s\n' "$db"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+            "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
+    else
+        { printf '%s\n' "$db_here"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; clean "$1/bin/python" -I -m raqib2.cli server split-store --db-file - --cannot-be-undone $seals)
+    fi
+}
 # ipv4 TEXT: four numbers of 0 to 255, dot-separated, with no leading zero.
 ipv4() {
     rest="$1." count=0
@@ -125,14 +251,17 @@ mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> 
 prev() { if [ -f "$markfile" ]; then sed -n "s/^config $1 //p" "$markfile" | head -n 1; fi; }
 
 main() {
-    organisation="" db_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
-    suffix="" provider=""
+    organisation="" db_file="" stores_file="" listen="" cert="" key="" origin="" root="/" no_systemd="" self_signed=""
+    suffix="" provider="" zone="" week_start=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --organisation) value "$@"; organisation=$2; shift 2 ;;
             --suffix) value "$@"; suffix=$2; shift 2 ;;
             --provider) provider=1; shift ;;
+            --zone) value "$@"; zone=$2; shift 2 ;;
+            --week-start) value "$@"; week_start=$2; shift 2 ;;
             --db-file) value "$@"; db_file=$2; shift 2 ;;
+            --stores-file) value "$@"; stores_file=$2; shift 2 ;;
             --db) refuse "--db URL is not taken: the URL would stand on a command line; give --db-file FILE" ;;
             --listen) value "$@"; listen=$2; shift 2 ;;
             --cert) value "$@"; cert=$2; shift 2 ;;
@@ -170,6 +299,15 @@ main() {
     init_args=""
     if [ -n "$suffix" ]; then init_args="--suffix=$suffix"; fi
     if [ -n "$provider" ]; then init_args="$init_args --provider"; fi
+    if [ -n "$zone" ]; then   # ADR-0018 decision 11: judged whole here by its form, and by raqib2 against the zones known
+        case "$zone" in [!A-Za-z]*|*[!A-Za-z0-9_+/-]*|*//*|*/) refuse "--zone: a zone's name in the common list, as Asia/Muscat (letters, digits and _+-/ alone)" ;; esac
+        [ "${#zone}" -le 64 ] || refuse "--zone: 64 characters at most"
+        init_args="$init_args --zone=$zone"
+    fi
+    if [ -n "$week_start" ]; then
+        case "$week_start" in monday|tuesday|wednesday|thursday|friday|saturday|sunday) ;; *) refuse "--week-start: one of monday, tuesday, wednesday, thursday, friday, saturday, sunday" ;; esac
+        init_args="$init_args --week-start=$week_start"
+    fi
     if [ -n "$cert" ] || [ -n "$key" ]; then
         if [ -z "$cert" ] || [ -z "$key" ]; then refuse "a certificate and its key, both or neither"; fi
         [ -f "$cert" ] || refuse "--cert: no file at $cert"
@@ -227,6 +365,13 @@ main() {
     elif [ -n "$db_variable" ]; then
         db=$db_variable
     fi
+    if [ -n "$stores_file" ]; then   # ADR-0023 A-17: root's, read by no other; handed on the input, written nowhere
+        if [ -L "$stores_file" ] || [ ! -f "$stores_file" ]; then refuse "--stores-file: no regular file at $stores_file"; fi
+        info=$(stat -c '%u %a' -- "$stores_file")
+        mode=${info#* }
+        case "$mode" in *00) ;; *) refuse "--stores-file: $stores_file can be read by others (mode $mode): 0600, root's" ;; esac
+        if [ "${info%% *}" != 0 ] && [ "${info%% *}" != "$runner" ]; then refuse "--stores-file: $stores_file is not root's"; fi
+    fi
     if [ -n "$db" ]; then
         case "$db" in
             *[!A-Za-z0-9:/@._%+=?\&~,*-]*) refuse "the database's URL: letters, digits and :/@._%+=?&~,*- alone (percent-encode the rest of a password)" ;;
@@ -244,8 +389,13 @@ main() {
     # The bundle, copied where only root reaches, checked there, and used from there alone.
     mkdir -p "$r/var/tmp"
     work=$(mktemp -d "$r/var/tmp/raqib2-install.XXXXXX")
-    new="" keynew=""
-    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi' EXIT
+    new="" keynew="" old=""
+    # ADR-0017 A-1: the code before, kept aside while the new one is put in its place, is put back where the run ends
+    # before the new one stands there
+    # ADR-0018 A-10 (G-1): from the new code's placing until the store's move has ended well (moving), any end of the
+    # run - an interrupt among them - puts the code before back (or, where there was none, takes this number's away)
+    moving=""
+    trap 'rm -rf -- "$work"; if [ -n "$new" ]; then rm -rf -- "$new"; fi; if [ -n "$keynew" ]; then rm -f -- "$keynew" "${keynew%.key.new}.crt.new"; fi; ended_back; ended_stopped; if [ -n "$old" ]; then if [ -e "$venv" ]; then rm -rf -- "$old"; else mv -- "$old" "$venv"; fi; fi' EXIT
     trap 'exit 130' INT TERM HUP
     b="$work/bundle"
     cp -RP -- "$here/." "$b" || refuse "the bundle could not be copied from $here"
@@ -328,6 +478,7 @@ main() {
     if [ -e "$state" ] && ! listed /var/lib/raqib2; then refuse "$state is there and was not made by an install of ours: not touched"; fi
     if [ -e "$envfile" ] && ! listed /etc/raqib2/server.env; then refuse "$envfile is there and is not ours: not touched"; fi
     if { [ -e "$etc/factor.key" ] || [ -L "$etc/factor.key" ]; } && ! listed /etc/raqib2/factor.key; then refuse "$etc/factor.key is there and is not ours: not touched"; fi
+    if { [ -e "$etc/keys" ] || [ -L "$etc/keys" ]; } && ! listed /etc/raqib2/keys; then refuse "$etc/keys is there and is not ours: not touched"; fi
     # ADR-0008 C-6: the server's key, judged before anything is written - in /etc/raqib2 a regular file, the
     # service's user's, read by no other; in the state, a regular file (else no new key is made over factors already
     # sealed); in both, the same key (else which seals the factors is not known).
@@ -469,10 +620,60 @@ main() {
         || fail "the bundle's wheels could not be installed (pip's words are above)"
     printf '%s\n' "$MARK server: made by install-server.sh, from the bundle's wheels alone" > "$new/raqib2-install"
     chmod 755 "$new"
-    if [ -e "$venv" ]; then rm -rf -- "$venv"; fi
+    # ADR-0017 A-1: the store's form, read by the new code before anything is replaced: of this number's form, older
+    # (moved by its own command below, before the unit starts), none (made by server init below), or refused here
+    say "the store's form: read by this number's code before anything is replaced (raqib2 server upgrade-store --check: it changes nothing)"
+    form=0
+    store_said "$new" --check || form=$?
+    case "$form" in
+        0|4) ;;
+        6) say "the stores of this number's form are served; one or more customers' stores cannot be read now (their words are above): those customers are not served, each a finding of the installation (ADR-0023 A-13)" ; form=0 ;;
+        3) say "the store is of an older form: it is moved forward after the new code is in place and before the unit starts (raqib2 server upgrade-store); the move cannot be undone, and the number before will not open the store again" ;;
+        5)
+            # ADR-0023 decisions 4 and 9: a store held before the split, every organisation in one - split once, as a move is
+            case "$db" in
+                sqlite:*) say "the store is held before the split (ADR-0023): every organisation is moved into a store of its own after the new code is in place and before the unit starts (raqib2 server split-store), the old store kept as raqib2.db.before-split until ended by its own command; the split cannot be undone" ;;
+                *) refuse "the store is held before the split (ADR-0023) on a database server: each organisation's database is made beforehand at the machine, and the split is run there (raqib2 server split-store --stores-file FILE --cannot-be-undone); nothing was replaced" ;;
+            esac ;;
+        *) refuse "this number cannot take the store (its words are above): nothing was replaced - the code, the unit and the store are as they were" ;;
+    esac
+    stopped="" restarted="" said_stopped="" unit_was="not active"
+    if { [ "$form" = 3 ] || [ "$form" = 5 ]; } && [ -z "$no_systemd" ]; then unit_stilled; fi   # B-3
+    if [ -e "$venv" ]; then
+        old="$r/opt/raqib2/.server.old"
+        rm -rf -- "$old"
+        mv -- "$venv" "$old"
+    fi
+    if [ "$form" = 3 ] || [ "$form" = 5 ]; then moving=1; fi   # G-1: until the move has ended well, an end puts the code back
     mv -- "$new" "$venv"
     new=""
     say "installed from the bundle alone, with no network: $(clean "$venv/bin/python" -I -m raqib2.cli --version) in $venv"
+    if [ "$form" = 3 ] || [ "$form" = 5 ]; then
+        moved=0
+        store_said "$venv" --cannot-be-undone || moved=$?
+        if [ "$moved" = 6 ]; then moved=0; fi   # ADR-0023 A-13: moved; customers not read are not served
+        if [ "$form" = 5 ] && { [ "$moved" = 0 ] || [ "$moved" = 5 ]; }; then   # ADR-0023: moved to this form, then split
+            moved=0
+            split_said "$venv" || moved=$?
+            if [ "$moved" = 5 ]; then   # A-12: agreed, its finish not ended - the new code stays; never the old over it
+                moving=""
+                fail "the split agreed and its finish did not end (its words are above): the new code stays in $venv; run the installer again, or raqib2 server split-store --cannot-be-undone as the service's user, to finish it"
+            fi
+        fi
+        if [ "$moved" = 0 ]; then moving=""; fi
+        if [ "$moved" != 0 ]; then
+            moving=""
+            rm -rf -- "$venv"
+            if [ -n "$old" ]; then
+                mv -- "$old" "$venv"
+                old=""
+                unit_left
+                fail "the store's move failed (its words are above): the code before is put back in $venv; it opens the store once that is mended, or restored from the backup taken before; nothing else was written; $left"
+            fi
+            fail "the store's move failed (its words are above): there was no code before to put back, so this number's is taken away from $venv; no unit is written"
+        fi
+    fi
+    if [ -n "$old" ]; then rm -rf -- "$old"; old=""; fi
 
     if [ ! -e "$state" ]; then
         mark_add "wrote /var/lib/raqib2"
@@ -619,16 +820,29 @@ main() {
     fi
     say "the server's key that seals second factors: /etc/raqib2/factor.key (0600, the service's alone) - in no copy of the store nor of the state: keep it with the organisation's backups of the database"
     args="$args --factor-key /etc/raqib2/factor.key"
+    # ADR-0023 (ruled A, D): the installation's key folder, beside the factor key and never under the state - each
+    # customer's own key and the sign-in counts' key are made there by the console at their first need
+    if [ ! -d "$etc/keys" ]; then
+        if [ -e "$etc/keys" ] || [ -L "$etc/keys" ]; then refuse "$etc/keys is there and is not a folder: not touched"; fi
+        mkdir -m 700 -- "$etc/keys"
+        mark_add "wrote /etc/raqib2/keys"
+    fi
+    if [ -n "$real" ]; then system chown raqib2:raqib2 "$etc/keys"; fi
+    chmod 700 "$etc/keys"
+    say "the installation's key folder: /etc/raqib2/keys (0700, the service's alone) - each customer's own key, made at its first sealing, and the sign-in counts' key: keep it with the factor key and the organisation's backups, never with a customer's store"
+    say "a customer is removed at this machine alone, by the service's user, as this installer runs its own commands: raqib2 server store-detach, store-export (its whole store handed over, with a manifest), store-attach, store-destroy (deleted, not sanitised: the device's blocks and every backup made before still hold it; the product issues no certificate) and customer-key (ADR-0023 decisions 7 and 8); a detached customer's store is moved forward by an upgrade with the others, and a destroyed one's row keeps its day alone"
+    args="$args --keys /etc/raqib2/keys"
     # ADR-0013 decisions 4, 7: the state, in which the console keeps the installation's settings made on its page;
     # and its unit starts it again when it ends itself, as the page offers
     args="$args --state /var/lib/raqib2 --unit-restarts"
-    say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already keeps the suffix and the provider it was made with, and init says so)"
+    say "the store: raqib2 server init, by the service's own user, where the store is not yet made (a store made already - of this number's form, moved above where it was older - keeps the suffix and the provider it was made with, and init says so)"
+    if [ -n "$stores_file" ]; then init_args="$init_args --stores-file -"; fi   # A-17: after the URL, on the input
     if [ -n "$real" ]; then
-        printf '%s\n' "$db" | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
+        { printf '%s\n' "$db"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; system runuser -u raqib2 -- env -i PATH="$SAFE_PATH" LANG=C.UTF-8 \
             "$venv/bin/python" -I -m raqib2.cli server init --unless-made --db-file - --organisation="$organisation" $init_args) \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     else
-        printf '%s\n' "$db_here" | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
+        { printf '%s\n' "$db_here"; if [ -n "$stores_file" ]; then cat -- "$stores_file"; fi; } | (umask 077; clean "$venv/bin/python" -I -m raqib2.cli server init --unless-made \
             --db-file - --organisation="$organisation" $init_args) \
             || fail "raqib2 server init did not make the store (its words are above); no unit is written"
     fi
@@ -660,11 +874,13 @@ RestartSec=5
 SuccessExitStatus=75
 RestartForceExitStatus=75
 UMask=0077
+# ADR-0023 A-4: the open files of a console that holds each customer's store apart (ten connections each)
+LimitNOFILE=4096
 # Hardened: no new privileges, the system read-only to it but its state, a private temporary folder. Its state is
 # where it keeps the installation's settings made on its page (ADR-0013), in a closed folder of its own.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/raqib2
+ReadWritePaths=/var/lib/raqib2 /etc/raqib2/keys
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
@@ -720,6 +936,7 @@ EOF
         system systemctl enable raqib2-server.service
         # restart, not start: a run again replaces the virtual environment, and what runs must be it.
         system systemctl restart raqib2-server.service
+        restarted=1   # ADR-0019 A-10 (G-7): started again; an end from here says nothing of a stop for the move
         system systemctl is-active --quiet raqib2-server.service \
             || fail "raqib2-server.service is not active: journalctl -u raqib2-server.service says why"
         say "raqib2-server.service is enabled and active"

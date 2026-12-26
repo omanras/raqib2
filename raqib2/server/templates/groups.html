@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 {% from "parts.html" import guard %}
 {% block body %}
-<p class="aside">{{ w.GROUPS_INTRO }}</p>
 <table class="accounts groups">
 <thead><tr><th scope="col">{{ w.GROUP_NAME }}</th><th scope="col">{{ w.GROUP_ENDPOINTS }}</th><th scope="col">{{ w.GROUP_POLICY }}</th><th scope="col">{{ w.GROUP_POLICY_MADE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th></tr></thead>
 <tbody>
 {% for g in rows %}
-<tr><td><a href="{{ g.href }}">{{ g.name }}</a></td><td class="num">{{ g.endpoints }}</td><td class="mono">{{ g.word }}</td><td class="time">{{ g.policy_made or "" }}</td><td class="time">{{ g.made }}</td><td>{{ g.maker or "" }}</td></tr>
+<tr><td><a href="{{ g.href }}">{{ g.name }}</a></td><td class="num">{{ g.endpoints }}</td><td class="mono">{{ g.word }}</td><td class="time">{{ g.policy_made|when("") }}</td><td class="time">{{ g.made|when }}</td><td>{{ g.maker or "" }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -24,4 +23,7 @@
 {% else %}
 <p class="quiet">{{ w.GROUPS_READ_ONLY }}</p>
 {% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.GROUPS_INTRO }}</p>
 {% endblock %}

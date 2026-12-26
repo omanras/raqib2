@@ -4,11 +4,13 @@ RAQIB2_TEST_DATABASES names. None skips."""
 import ast
 import inspect
 import os
+import re
 import threading
 
 import pytest
 from raqib import event
 
+import needs
 import server_fixtures as fx
 from raqib2 import cli
 from raqib2.server import store
@@ -63,17 +65,50 @@ def test_only_the_store_imports_the_database_library_and_nothing_imports_a_drive
     assert drivers == []
 
 
-def test_the_store_writes_no_sql_by_hand_and_reads_no_clock():
+BY_HAND = {"STATISTICS": {"sqlite": "ANALYZE", "postgresql": "ANALYZE"},   # ADR-0020 A-11
+           "DEADLINE": {"postgresql": "SET LOCAL statement_timeout = %d"},   # ADR-0023 C-6
+           "HELD": {"sqlite": "BEGIN", "postgresql": "LOCK TABLE %s IN SHARE MODE"},   # ADR-0023 A-11
+           "PRAGMAS": {"sqlite": ("PRAGMA temp_store = MEMORY",)},   # ADR-0023 decision 3
+           "LOCKED": {"sqlite": "BEGIN EXCLUSIVE"}}   # ADR-0023 H-3 (S-2)
+DRIVER = {"exec_driver_sql", "cursor", "connection", "dbapi_connection", "driver_connection", "executescript",
+          "executemany"}   # every road by which a statement could reach the driver below SQLAlchemy's constructs
+
+
+def test_the_store_writes_no_sql_by_hand_but_its_five_and_reads_no_clock():
+    """ADR-0002 decision 1 and ADR-0023 I-5 (7): the statements written by hand are five, named in one place (BY_HAND),
+    held here exact; each reaches the driver by _by_hand alone - by the connection's exec_driver_sql or by the driver's
+    own cursor - and no other line of the store reaches the driver at all."""
     names, tree = imports(STORE_PY)
     assert not names & {"time", "datetime", "sqlite3"}
     by_hand = {"text", "literal_column", "literal", "DDL", "column", "table", "exec_driver_sql", "TextClause"}
+    road = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_by_hand"]
+    assert len(road) == 1
+    inside = {id(node) for node in ast.walk(road[0])}
+    reached, called = [], []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             assert not {alias.name for alias in node.names} & by_hand
+        if isinstance(node, ast.Attribute) and node.attr in DRIVER:
+            if id(node) in inside:
+                reached.append(node.attr)
+                continue
+            raise AssertionError("the driver reached outside _by_hand: %s at line %d" % (node.attr, node.lineno))
         if isinstance(node, ast.Attribute):
             assert node.attr not in by_hand | {"now", "utcnow", "today", "monotonic", "perf_counter"}, node.attr
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "execute":
-            assert not (node.args and isinstance(node.args[0], ast.Constant)), "SQL by hand"
+            assert not (node.args and isinstance(node.args[0], (ast.Constant, ast.JoinedStr, ast.BinOp))), \
+                "SQL by hand"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_by_hand":
+            assert isinstance(node.args[1], ast.Constant) and node.args[1].value in BY_HAND, node.lineno
+            called.append(node.args[1].value)
+    assert sorted(reached) == ["connection", "cursor", "exec_driver_sql"]   # the two roads, in the one function
+    assert set(called) == set(BY_HAND)   # each of the five given by name, and no other
+    assert store.BY_HAND == BY_HAND
+    assert (store.STATISTICS, store.DEADLINE, store.HELD, store.PRAGMAS, store.LOCKED) == tuple(BY_HAND.values())
+    with pytest.raises(store.StoreError, match="no statement by hand"):
+        store._by_hand(None, "VACUUM", "sqlite")
+    with pytest.raises(store.StoreError, match="no statement by hand"):
+        store._by_hand(None, "LOCKED", "postgresql")
 
 
 def test_millis_is_the_civil_calendar_worked_by_hand():
@@ -108,39 +143,129 @@ def test_a_database_given_that_holds_a_table_is_refused_and_untouched(tmp_path):
 
 # --- decision 5: the schema has a number, in one row under its key ------------------------------------------------
 
+def customer_store(url):
+    """ADR-0023: an installation at url holding one customer; (the URL of that customer's own store, its tenant)."""
+    with store.open(url) as s:
+        tenant = tenant_of(s)
+        return fx.store_url(s, tenant), tenant
+
+
 def test_a_new_database_gets_the_schema_at_its_version_and_keeps_it(url):
+    with store.open(url) as s:   # ADR-0023: a directory of its own form, and a store for each customer at VERSION
+        assert s.directory_version == store.DIRECTORY_VERSION == 2 and s.version == store.VERSION
+        tenant = tenant_of(s)
+        assert fx.store_of(s, tenant).version == store.VERSION == 13   # 13: ADR-0022
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6   # 6: ADR-0015 decision 7
-    with store.open(url) as s:
-        assert s.version == store.VERSION
+        assert s.directory_version == store.DIRECTORY_VERSION and fx.store_of(s, tenant).version == store.VERSION
+    assert store.form_of(fx.store_url(store.open(url), tenant)) == store.VERSION
     assert [c.name for c in store.SCHEMA.primary_key.columns] == ["one"]
+    assert [c.name for c in store.DIRECTORY.primary_key.columns] == ["one"]
 
 
 def test_a_schema_newer_than_the_store_knows_is_refused(url, monkeypatch):
-    store.open(url).close()
+    curl, tenant = customer_store(url)
     monkeypatch.setattr(store, "VERSION", 0)
+    with pytest.raises(store.StoreError, match="newer than this store knows"):
+        store.form_of(curl)
+    with store.open(url) as s:   # ADR-0023 decision 4: that customer is not served; the directory opens
+        assert s.not_served() == {tenant: "unreadable"}
+    monkeypatch.setattr(store, "DIRECTORY_VERSION", 0)
     for opening in (store.open, store.open_source):
-        with pytest.raises(store.StoreError, match="newer than this store knows"):
+        with pytest.raises(store.StoreError, match="newer than this code knows"):
             opening(url)
 
 
-def test_an_older_schema_is_moved_forward_step_by_step_and_a_source_is_not(url, monkeypatch):
-    store.open(url).close()
-    steps, now = [], store.VERSION   # the database is made at this store's version (6: ADR-0015 decision 7)
+def test_an_older_schema_is_moved_forward_step_by_step_by_its_one_road_and_no_opening_moves_it(url, monkeypatch):
+    """ADR-0017 A-1: move() alone moves a store, step by step, each said; every opening refuses an older store (ADR-0023:
+    the customer whose store is older is not served)."""
+    curl, tenant = customer_store(url)
+    steps, now = [], store.VERSION   # the database is made at this store's version (8: ADR-0017)
     monkeypatch.setattr(store, "VERSION", now + 2)
     monkeypatch.setattr(store, "STEPS", {now + 1: lambda c: steps.append(now + 1)})
     with pytest.raises(store.StoreError, match="no step moves a schema of version %d" % now):
-        store.open(url)
+        store.move(curl, lambda *a: None)
     monkeypatch.setattr(store, "STEPS", {now: lambda c: steps.append(now), now + 1: lambda c: steps.append(now + 1)})
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
-    assert steps == []
+    for opening in (store.open_source, store.open):
+        with opening(url) as s:
+            assert s.not_served() == {tenant: "older"}
+            with pytest.raises(store.NotServed, match="its store is of an older form"):
+                s.tenant(tenant)
+    with pytest.raises(store.Older, match="older than this number's .* moved forward by `raqib2 server "
+                                          "upgrade-store` alone"):
+        store._customer_open(curl, tenant)
+    assert steps == [] and store.form_of(curl) == now
+    said = []
+    assert store.move(curl, lambda *a: said.append(a)) == (now, now + 2)
+    assert steps == [now, now + 1] and said == [(now, now + 1, None), (now + 1, now + 2, None)]
     with store.open(url) as s:
-        assert s.version == now + 2
-    assert steps == [now, now + 1]
-    with store.open(url) as s:
-        assert s.version == now + 2
-    assert steps == [now, now + 1]
+        assert s.not_served() == {} and fx.store_of(s, tenant).version == now + 2
+    assert store.move(curl, lambda *a: said.append(a)) == (now + 2, now + 2) and steps == [now, now + 1]
+
+
+def test_a_step_that_fails_leaves_nothing_of_itself_and_the_steps_before_it_are_kept(url, monkeypatch):
+    curl, _tenant = customer_store(url)
+    now = store.VERSION
+    monkeypatch.setattr(store, "VERSION", now + 2)
+
+    def failing(c):
+        c.execute(store.insert(store.TENANTS).values(tenant="ab" * 16, key="k", name="n", made=fx.at(0),
+                                                       suffix="s", factor=0))
+        raise store.StoreError("a made-up step that fails")
+    monkeypatch.setattr(store, "STEPS", {now: lambda c: None, now + 1: failing})
+    with pytest.raises(store.StoreError, match="a made-up step that fails"):
+        store.move(curl, lambda *a: None)
+    assert store.form_of(curl) == now + 1   # the step before it is kept
+    engine = store._engine(curl)
+    try:
+        with engine.connect() as c:   # the failed step left nothing of itself
+            assert c.execute(store.select(store.func.count()).select_from(store.TENANTS)).scalar_one() == 1
+    finally:
+        engine.dispose()
+
+
+def test_a_step_that_fails_after_making_tables_keeps_the_form_before_and_what_is_left_is_said(url, monkeypatch,
+                                                                                            capsys):
+    """ADR-0018 A-10 (G-2), measured: a step that fails after it made its tables and indexes leaves the store at the
+    form before it; on PostgreSQL nothing of it is left, on SQLite its tables and indexes may be, and the move's words
+    say which; running the move again is harmless. ADR-0023 decision 4: upgrade-store moves each customer's store
+    through the directory, said by its suffix."""
+    curl, _tenant = customer_store(url)
+    fx.older(curl, store.VERSION - 1)
+    real = store.STEPS[store.VERSION - 1]
+
+    def failing(c):
+        real(c)
+        raise store.StoreError("a made-up step that fails after its tables")
+    monkeypatch.setitem(store.STEPS, store.VERSION - 1, failing)
+    assert cli.main(["server", "upgrade-store", "--db", url, cli.UNDONE]) == 1
+    said = capsys.readouterr().err
+    assert store.form_of(curl) == store.VERSION - 1 and "alpha-organisation: FAILED" in said
+    left = "raqib2_sso" in fx.held_tables(curl)   # the last step's own table (ADR-0022 decision 20)
+    if store.kind(url) == "sqlite":
+        assert left and "may have left tables or indexes it had made" in said   # as measured
+    else:
+        assert not left and "the one that failed left nothing" in said
+    monkeypatch.setitem(store.STEPS, store.VERSION - 1, real)
+    assert fx.moved(curl) == [(store.VERSION - 1, store.VERSION, None)] and store.form_of(curl) == store.VERSION
+
+
+def test_a_database_with_no_store_another_s_tables_or_a_copy_s_mark_is_not_moved(url, tmp_path):
+    with pytest.raises(store.Empty):
+        store.form_of(fx.sqlite_url(tmp_path, "not-there.db"))
+    assert not (tmp_path / "not-there.db").exists()
+    with pytest.raises(store.Empty):
+        store.move(url, lambda *a: None)
+    store.open_empty(url).close()   # a copy's mark
+    for opening in (store.open, store.open_source):
+        with pytest.raises(store.StoreError, match="marked as being copied"):
+            opening(url)
+    with pytest.raises(store.StoreError, match="marked as being copied"):
+        store.held_form(url)
+    with pytest.raises(store.StoreError, match="an installation's directory, not a store"):
+        store.move(url, lambda *a: None)
+    assert "SQLite file" in store.named(fx.sqlite_url(tmp_path, "x.db"))
+    said = store.named("postgresql+psycopg:///raqib2?host=db.example&user=made-up-user&password=a-made-up-secret")
+    assert said == "the postgresql database raqib2 on db.example" and "secret" not in said and "user" not in said
 
 
 # --- A-2: a database the store cannot use ------------------------------------------------------------------------
@@ -160,6 +285,7 @@ class Failing:
 def test_a_first_connection_that_fails_is_said_in_the_store_s_words_and_every_command_ends_2(tmp_path, monkeypatch,
                                                                                             capsys):
     monkeypatch.setattr(store, "create_engine", lambda *a, **k: Failing())
+    monkeypatch.setattr(store, "sa_event", type("Events", (), {"listen": staticmethod(lambda *a: None)}))
     at = fx.sqlite_url(tmp_path)
     for opening in (store.open, store.open_source, store.open_empty, store.make):
         with pytest.raises(store.StoreError) as got:
@@ -182,7 +308,7 @@ def test_a_database_that_keeps_text_in_another_encoding_is_refused_in_plain_word
                                                          "count": store.func.count, "max": store.func.max})())
     with pytest.raises(store.StoreError, match="keeps its text in the encoding sql_ascii; the store needs UTF8"):
         store.open(fx.sqlite_url(tmp_path))
-    assert store.CONNECT["postgresql"] == {"client_encoding": "UTF8"}
+    assert store.CONNECT["postgresql"] == {"client_encoding": "UTF8", "connect_timeout": 2}   # ADR-0023 A-2
 
 
 # --- decision 6 and A-3: tenants, endpoints, names compared exactly, bounds in bytes -----------------------------
@@ -495,8 +621,14 @@ def test_the_record_is_chained_as_events_are_and_only_added_to(url):
         assert '"tenant":"%s"' % tenant in added[0]["line"]
         public = sorted(n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v))
         assert [n for n in public if "record" in n] == ["installation_record", "installation_record_add",
-                                                        "installation_record_check", "record", "record_add",
-                                                        "record_check"]   # ADR-0008 A-7: the installation's own
+                                                        "installation_record_check",
+                                                        "installation_record_reading",   # ADR-0018 A-6
+                                                        "output_record",   # ADR-0019 decision 6: read, to be sent
+                                                        "record", "record_add",
+                                                        "record_check",   # ADR-0008 A-7: the installation's own
+                                                        "record_daily",   # ADR-0018 decision 6: once a day
+                                                        "record_reading",   # ADR-0016 A-7: added to, bounded
+                                                        "report_record"]   # ADR-0018 decision 2 (e): read
         with pytest.raises(store.StoreError, match="only into a store opened empty"):
             s.copy_put(tenant, "record", [])
 
@@ -506,9 +638,11 @@ def test_an_entry_changed_in_the_database_or_a_gap_in_its_numbers_is_a_problem_o
         tenant = tenant_of(s)
         for i in range(1, 6):
             s.record_add(tenant, "admin", "act %d" % i, fx.at(i))
-    fx.tamper(url, lambda st: st.update(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 3)
+    with store.open(url) as s:
+        own = fx.store_url(s, tenant)   # ADR-0023: the customer's own store
+    fx.tamper(own, lambda st: st.update(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 3)
               .values(what="act changed"))
-    fx.tamper(url, lambda st: st.delete(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 4))
+    fx.tamper(own, lambda st: st.delete(st.RECORD).where(st.RECORD.c.tenant == tenant, st.RECORD.c.seq == 4))
     with store.open(url) as s:
         problems = s.record_check(tenant)
         assert "entry 3: its line is not its row's" in problems and "entry 4: numbered 5" in problems
@@ -560,7 +694,8 @@ def writers(r, tenant, filled, other):
         "operator_factor_use": lambda: r.operator_factor_use("op", step=1),
         "tenant_factor": lambda: r.tenant_factor(tenant, True, fx.at(0), ("admin", "an act")),
         "output_set": lambda: r.output_set(tenant, fx.output_settings(), fx.at(0), ("admin", "an act")),   # ADR-0011
-        "output_sent": lambda: r.output_sent(tenant, (0, 0), (1, 1), fx.at(0), 1),
+        "output_sent": lambda: r.output_sent(tenant, (0, 0, 0), (1, 1, 1), fx.at(0), 1),
+        "output_told": lambda: r.output_told(tenant, 1, fx.at(0), "told", True),   # ADR-0019 decision 6
         "output_failed": lambda: r.output_failed(tenant, "refused", fx.at(0)),
         "output_failing": lambda: r.output_failing(tenant, fx.at(0)),   # ADR-0011 A-2, A-4, A-6
         "output_trial_ask": lambda: r.output_trial_ask(tenant, fx.at(0), ("admin", "an act")),
@@ -593,7 +728,81 @@ def writers(r, tenant, filled, other):
         "judging_ended": lambda: r.judging_ended(tenant, "ended", fx.at(0)),   # ADR-0012 A-1
         "console_finding": lambda: r.console_finding(tenant, "fell back", fx.at(0)),   # ADR-0013 decisions 5, 7
         "output_aside": lambda: r.output_aside(tenant, 1, "set aside", fx.at(0)),   # ADR-0011 C-1
+        "record_reading": lambda: r.record_reading(tenant, "admin", "a reading", fx.at(0), ("a reading",), 1,
+                                                   lambda until: "refused", "refused"),   # ADR-0016 A-7
+        # ADR-0017 decision 1: a case's acts
+        "case_make": lambda: r.case_make(tenant, "a case", fx.at(0), "admin", lambda n: "made"),
+        "case_add": lambda: r.case_add(tenant, 1, fx.at(0), "admin", lambda g: "added", lines=[1]),
+        "case_note": lambda: r.case_note(tenant, 1, "a note", fx.at(0), "admin", lambda n, d: "noted"),
+        "case_close": lambda: r.case_close(tenant, 1, fx.at(0), "admin", "closed"),
+        "case_anew": lambda: r.case_anew(tenant, 1, "anew", fx.at(0), "admin", lambda n: "anew"),
+        "case_exported": lambda: r.case_exported(tenant, 1, 1, fx.at(0), "admin", "exported", "exported", "ab" * 32,
+                                                 1),
+        "case_refused": lambda: r.case_refused(tenant, 1, fx.at(0), "admin", "refused"),
+        # ADR-0018 decisions 6 and 11
+        "tenant_time_set": lambda: r.tenant_time_set(tenant, "UTC", 0, fx.at(0), ("admin", "act")),
+        "provider_time_set": lambda: r.provider_time_set("UTC", 0, fx.at(0), "op", "act"),
+        "record_daily": lambda: r.record_daily(tenant, "op", "act read", fx.at(0), "act"),
+        "installation_record_reading": lambda: r.installation_record_reading("op", "a reading", fx.at(0), (
+            "a reading",), 1, lambda until: "refused", "refused"),   # ADR-0018 A-6
+        # ADR-0020: a reading token made, ended, its hour, its counts, a failure, and the timer's ends and quiets
+        "read_token_add": lambda: r.read_token_add(tenant, "c7" * 16, "c8" * 32, "reader", "admin", fx.at(0),
+                                                   fx.at(0, 5), ["alarms"], None, ("admin", "act")),
+        "read_token_end": lambda: r.read_token_end(tenant, "c7" * 16, fx.at(0), ("admin", lambda n, h: "act")),
+        "read_hour": lambda: r.read_hour(tenant, "c7" * 16, fx.at(0), "alarms", lambda n, b: ("admin", "act")),
+        "read_counted": lambda: r.read_counted(tenant, "c7" * 16, fx.at(0), rows=1),
+        "read_token_failed": lambda: r.read_token_failed(tenant, "c7" * 16, fx.at(0), lambda n, i: "act"),
+        "read_tokens_due": lambda: r.read_tokens_due(tenant, fx.at(0), lambda n, i, e, h: ("a", "b"),
+                                                     lambda n, since, h: "c", lambda n, i, h: ("a", "d")),
+        # ADR-0021: a collection asked, withdrawn, a beat's word of it, a part, and the timer's ends
+        "collection_ask": lambda: r.collection_ask(tenant, 1, filled["endpoint"], fx.at(0), fx.at(1), fx.at(2),
+                                                   "admin", "a reason given", "c9" * 16, COLLECT_SAID),
+        "collection_withdraw": lambda: r.collection_withdraw(tenant, 1, 1, fx.at(0), "admin", COLLECT_SAID),
+        "collection_heard": lambda: r.collection_heard(tenant, filled["endpoint"], True, fx.at(0), COLLECT_SAID),
+        "collection_part": lambda: r.collection_part(tenant, filled["endpoint"], "c9" * 16, 1, PART, fx.at(0),
+                                                     COLLECT_SAID),
+        "collections_due": lambda: r.collections_due(tenant, fx.at(0), COLLECT_SAID),
+        # ADR-0022: single sign-on - its setting, the daily fetch, the allowance, the accounts' ways, starts, marks
+        "sso_set": lambda: r.sso_set(tenant, SSO_SETTING, fx.at(0), ("admin", "act")),
+        "sso_checked": lambda: r.sso_checked(tenant, fx.at(0), None),
+        "sso_private_set": lambda: r.sso_private_set(tenant, True, fx.at(0), ("op", "act")),
+        "account_add_provider": lambda: r.account_add_provider(tenant, "p", "analyst", "p@sign-in.example", fx.KDF,
+                                                               fx.SALT, fx.SECRET, fx.at(0), ("admin", "act")),
+        "account_way_set": lambda: r.account_way_set(tenant, "admin", "break-glass", fx.at(0), ("admin", "act")),
+        "account_role_set": lambda: r.account_role_set(tenant, "admin", "auditor", fx.at(0), ("admin", "act")),
+        "account_bind": lambda: r.account_bind(tenant, "p", "https://sign-in.example", "s", fx.at(0), ("p", "act")),
+        "sessions_end": lambda: r.sessions_end(tenant, "admin"),
+        "sso_pending_add": lambda: r.sso_pending_add(tenant, "d1" * 32, "sign-in", "d2" * 32, "d3" * 32, fx.at(0)),
+        "sso_pending_take": lambda: r.sso_pending_take(tenant, "d1" * 32, fx.at(0)),
+        "sso_swept": lambda: r.sso_swept(tenant, fx.at(0)),
+        "sso_fresh_add": lambda: r.sso_fresh_add(tenant, "d4" * 32, "accounts", fx.at(0), ("admin", "act")),
+        "sso_fresh_spend": lambda: r.sso_fresh_spend(tenant, "d4" * 32, "accounts", fx.at(0)),
+        # ADR-0022 Amendment A: the server's sso-off, the unbinding, a daily fetch's failure
+        "sso_off": lambda: r.sso_off(tenant, fx.at(0), ("server", "off"), "off"),
+        "account_unbind": lambda: r.account_unbind(tenant, "p", fx.at(0), ("admin", "act")),
+        "sso_check_failed": lambda: r.sso_check_failed(tenant, fx.at(0), "failed", "alarm"),
+        # ADR-0023 E-5 (P10.3): the key's command's one write of sealed fields
+        "sealed_put": lambda: r.sealed_put(tenant, [], fx.at(0), ("server", "act")),
+        # ADR-0024 (P11.1): one's own password, an account removed
+        "account_password_set": lambda: r.account_password_set(tenant, "admin", fx.KDF, fx.SALT, fx.SECRET, "d4" * 32,
+                                                               fx.at(0), ("admin", lambda n: "act")),
+        "account_remove": lambda: r.account_remove(tenant, "admin", fx.at(0), ("admin", lambda said: "act")),
     }
+
+
+SSO_SETTING = {"issuer": "https://sign-in.example/realm", "client_id": "console", "secret": fx.SEALED_KEY,
+               "trust": None, "name_claim": "preferred_username", "group_claim": None, "scopes": "openid",
+               "enabled": False, "roles": [], "found": {"authorization": "https://sign-in.example/realm/authorize",
+                                                        "token": "https://sign-in.example/realm/token",
+                                                        "keys": "https://sign-in.example/realm/keys",
+                                                        "iss_sent": True, "auth": "client_secret_basic"}}
+
+
+def COLLECT_SAID(kind, name, row):   # ADR-0021: the words of a collection's line of the record, as a test gives them
+    return "%s %d" % (kind, row["number"])
+
+
+PART = {"kind": 0, "place": 0, "before": "first", "lines": [b"a line given"]}   # ADR-0021: a part, judged
 
 
 DOCUMENT = '{"added":[],"agent":{},"format":1,"overlay":{}}'   # ADR-0012: a policy's document, in its fixed order
@@ -605,7 +814,7 @@ def test_a_store_opened_to_be_read_refuses_every_writer_and_the_module_s_writers
         before = fx.everything(s, filled["tenant"])
     tenant, other = filled["tenant"], store.new_tenant_id()
     with store.open_source(url) as r:
-        assert r.read_only and not r.copying and isinstance(r, store.Source)
+        assert r.read_only and not r.copying and isinstance(r, store.Stores)   # ADR-0023: the directory and stores
         calls = writers(r, tenant, filled, other)
         public = {n for n, v in vars(store.Store).items() if not n.startswith("_") and callable(v)}
         assert set(calls) == {n for n in public if getattr(getattr(store.Store, n), "writes", False)}
@@ -649,15 +858,17 @@ def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
         with pytest.raises(store.StoreError, match="first-run code is kept already"):
             s.tenant_add(store.new_tenant_id(), "Beta organisation", fx.at(1), code="22" * 32)
         assert s.tenant_named("Alpha organisation") == tenant and s.tenant_named("Beta organisation") is None
-        assert s.first_run_open() is True and s.first_run_open("11" * 32) is True
-        assert s.first_run_open("22" * 32) is False
+        assert s.first_run_open() is True and s.first_run_open("11" * 32, tenant=tenant) is True
+        assert s.first_run_open("22" * 32, tenant=tenant) is False
+        assert s.first_run_open("11" * 32) is False   # ADR-0023 decision 2: found from its tenant first, never alone
+        assert s.first_run_open("11" * 32, tenant=store.new_tenant_id()) is False
         take = lambda code: s.first_run_take(code, "first-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2),
-                                             ("first-admin", "the first run"))
+                                             ("first-admin", "the first run"), tenant=tenant)
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("22" * 32)
         assert s.first_run_open() is True and s.accounts(tenant) == []
         assert take("11" * 32) == {"tenant": tenant, "name": "Alpha organisation", "suffix": "alpha-organisation"}
-        assert s.first_run_open() is False and s.first_run_open("11" * 32) is False
+        assert s.first_run_open() is False and s.first_run_open("11" * 32, tenant=tenant) is False
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("11" * 32)
         assert s.accounts(tenant) == [{"name": "first-admin", "role": "administrator", "made": fx.at(2),
@@ -676,7 +887,7 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         def take(i):
             try:
                 got.append(s.first_run_take("11" * 32, "admin-%d" % i, fx.KDF, fx.SALT, fx.SECRET, fx.at(1),
-                                            ("admin-%d" % i, "the first run"))["tenant"])
+                                            ("admin-%d" % i, "the first run"), tenant=tenant)["tenant"])
             except store.StoreError as exc:
                 got.append(type(exc).__name__)
 
@@ -686,7 +897,13 @@ def test_two_takers_of_the_first_run_at_once_make_one_administrator(url):
         for t in threads:
             t.join(120)
         assert got.count(tenant) == 1 and len(got) == 6
-        assert len(s.accounts(tenant)) == 1 and len(s.record(tenant)) == 1
+        assert len(s.accounts(tenant)) == 1
+        # ADR-0024 G-1: a taker that loses may find the account made and close the code before the winner takes it: that
+        # closing is a line of the customer's own record too (F-6), beside the one making's. Both are true
+        closing = (s.CODE_STOOD[0], s.CODE_STOOD[2])
+        lines = [(r["who"], r["what"]) for r in s.record(tenant)]
+        assert [what for who, what in lines if (who, what) != closing] == ["the first run"], lines
+        assert lines.count(closing) <= 1, lines
 
 
 def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_it(url):
@@ -716,7 +933,8 @@ def test_a_session_is_a_row_named_by_a_digest_swept_and_bounded(url):
         s.session_add(tenant, fx.SECRET, "one", "form-value", fx.at(2), fx.at(0), fx.at(0))
         s.session_used(tenant, fx.SECRET, fx.at(3))
         assert s.session(tenant, fx.SECRET) == {"account": "one", "role": "auditor", "form": "form-value",
-                                                "made": fx.at(2), "used": fx.at(3), "pending": 0, "factor": False}
+                                                "made": fx.at(2), "used": fx.at(3), "pending": 0, "factor": False,
+                                                "way": "local"}   # ADR-0022: no row of its way
         assert s.session_end(tenant, fx.SECRET) == 1 and s.session(tenant, fx.SECRET) is None
         assert s.session_end(tenant, fx.SECRET) == 0
         with pytest.raises(store.Unknown):
@@ -731,7 +949,7 @@ def test_a_session_is_a_row_named_by_a_digest_swept_and_bounded(url):
 
 
 def attempts(s):
-    with s._engine.connect() as c:
+    with s._directory._engine.connect() as c:   # ADR-0023 decision 2: the counts are the directory's
         return c.execute(store.select(store.ATTEMPTS)).fetchall()
 
 
@@ -752,6 +970,15 @@ def test_an_attempt_is_counted_in_the_step_that_reads_its_wait_by_digests_alone(
         rows = attempts(s)
         assert rows and all(len(row[0]) == 64 for row in rows)
         assert not [row for row in rows if "192.0.2.10" in repr(row) or "Alpha" in repr(row)]
+        # ADR-0023 (ruled, D): the digest of the names typed is made with the installation's key - no plain digest of
+        # the name is held, and another key makes another digest
+        typed = store.json.dumps(["Alpha organisation", "name-x"], ensure_ascii=True)
+        assert store.digest_of("account\0" + typed) not in {row[0] for row in rows}
+        assert store.hmac.new(s._directory.count_key, ("account\0" + typed).encode("utf-8"),
+                              store.hashlib.sha256).hexdigest() in {row[0] for row in rows}
+        s.counting(b"k" * store.COUNT_KEY_BYTES)
+        s.attempt("198.51.100.9", "Alpha organisation", "name-x", fx.at(7), fx.at(0), slow)
+        assert len(attempts(s)) == len(rows) + 2   # its source's count, and the names' under the other key
         s.attempt("198.51.100.7", "Other", "x", fx.at(0, 30), fx.at(0, 20), slow)   # sweeps all before 10:20
         assert len(attempts(s)) == 2
 
@@ -780,9 +1007,16 @@ def test_every_table_but_the_schema_s_and_the_installation_s_count_carries_its_t
         if table.name in store.UNTENANTED:
             continue
         assert [c.name for c in table.primary_key.columns][0] == "tenant", table.name
-    assert set(store.UNTENANTED) == {"raqib2_schema", "raqib2_attempts", "raqib2_operators",
-                                     "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
-                                     "raqib2_installation_record"}   # ADR-0008: the installation's
+    assert set(store.UNTENANTED) == {"raqib2_schema"}   # ADR-0023: a customer's store holds its tenant's tables alone
+    assert {t.name for t in store.directory_metadata.sorted_tables} == set(store.DIRECTORY_TABLES) == {
+        "raqib2_directory", "raqib2_customers", "raqib2_owed",   # ADR-0023 decision 2: the directory's own
+        "raqib2_installation_findings",   # ADR-0023 A-3: the installation's own findings
+        "raqib2_customer_keys",   # ADR-0023 A-9: each customer's key's identifier, never the key
+        "raqib2_attempts", "raqib2_operators", "raqib2_operator_sessions", "raqib2_provider", "raqib2_operator_codes",
+        "raqib2_installation_record",   # ADR-0008: the installation's
+        "raqib2_first_run",   # ADR-0023 decision 2: the first administrators' codes
+        "raqib2_provider_time"}   # ADR-0018 decision 6: the provider's own time
+    assert not {t.name for t in store.metadata.sorted_tables} & set(store.DIRECTORY_TABLES)
     assert [c.name for c in store.ATTEMPTS.columns] == ["key", "failed", "last"]   # digests alone
 
 
@@ -821,6 +1055,9 @@ WALK = {
     "copy_count": "the second's own rows",
     "copy_rows": "none of the first's rows; then the second's own",
     "copy_heads": "none of the first's runs; then the second's one",
+    "chain_heads": "ADR-0023 B-5 (f): the heads of the second's own record and findings",   # P10.3, the export
+    "sealed_fields": "ADR-0023 E-5: the second's own sealed fields, never opened",
+    "sealed_put": "ADR-0023 E-5: a change of the first's field under the second is a conflict: nothing written",
     "copy_put": "the first's rows put under the second are refused",
     "timer_tenants": "the installation's (ADR-0004 decision 5), the timer's walk: the ids and nothing else",
     "heard": "the first's endpoint, heard under the second, is unknown; then the second's own, heard again",
@@ -880,6 +1117,9 @@ WALK = {
     "output_events": "the second's own lines that are sent (A-3)", "output_failing": "the second's own finding (A-6)",
     "output_trial_ask": "the second's own trial (A-2)", "output_trial_done": "the second's own trial's answer",
     "output_private": "the second's own allowance (A-4)", "output_private_set": "the second's own allowance",
+    # ADR-0019 decision 6
+    "output_record": "the second's own record's lines the output sends: none of the first's",
+    "output_told": "the second's own change waiting to be told: the first's is never let go",
     # ADR-0012
     "group_list": "the second's own groups: `all`, never the first's", "group_add": "the second's group of the first's name",
     "group_rename": "the first's group, named under the second, is unknown", "group_remove": "the first's, unknown",
@@ -896,13 +1136,102 @@ WALK = {
     "judging_ended": "the second's own finding", "output_findings": "the second's own findings the output sends",
     "console_finding": "the second's own finding of a start that fell back (ADR-0013)",
     "output_aside": "the second's own finding of events set aside",
+    # ADR-0016 decisions 2 to 4
+    "timeline": "the first's endpoint, asked by its name under the second, is not found; then the second's own",
+    "record_reading": "the second's own record: the first's lines of the same account's name are not counted",
+    "search_fleet": "none of the first's lines or findings, by its names, rules, techniques, programs or words; "
+                    "then the second's own",
+    # ADR-0017 decisions 1, 2, 8 and 12: the first's case, by its number under the second, is not held
+    "case": "the first's case of the same number, asked under the second, is not held; then the second's own",
+    "cases": "the second's own cases, none of the first's",
+    "case_part": "no part of the first's case, by its number under the second; then the second's own",
+    "case_make": "the second's own case, numbered among its own: the same number as the first's",
+    "case_add": "the first's lines, findings and runs, added under the second, are not held: nothing added",
+    "case_note": "the first's case, noted under the second, is not held", "case_close": "the first's, not held",
+    "case_anew": "the first's case, made anew under the second, is not held",
+    "case_exported": "the first's case, under the second, is not held", "case_refused": "the first's, not held",
+    "findings_check": "the second's own findings' chain",
+    # ADR-0018 decisions 5, 6 and 11: every report's read under the second counts nothing of the first's
+    "tenant_time": "the second's own time: UTC and Monday where it set none, whatever the first set",
+    "tenant_time_set": "the second's own time, its line in its own record; the first's unchanged",
+    "provider_time": "the installation's: the provider's own time, of no customer",
+    "provider_time_set": "the installation's: the provider's own time, its line in the installation's record",
+    "report_measure": "the second's own lines, findings and record counted: none of the first's",
+    "report_cut": "the second's own counts in each piece: none of the first's",
+    "report_grouped": "the second's own rules, levels, programs, endpoints: none of the first's names",
+    "report_sight": "the second's own silences and absences: none of the first's",
+    "report_fleet": "the second's own endpoints, groups, places and notices: none of the first's",
+    "report_record": "the second's own record's words: none of the first's lines",
+    "record_daily": "the second's own record: the first's line of the same who and kind is not counted",
+    "installation_record_reading": "the installation's: an operator's readings in its own record, of no customer",
+    # ADR-0020: reading tokens - each the second's own, by its own id; the first's id under the second is not held
+    "read_token_add": "the second's own token, of the same name as the first's live one: names are each tenant's",
+    "read_token_end": "the first's token, ended under the second, is not held",
+    "read_token": "the first's token, by its id under the second, is not held",
+    "read_tokens": "the second's own tokens alone",
+    "read_hour": "the first's token reads nothing under the second: not held, nothing written",
+    "read_counted": "the first's hour, counted under the second, is not changed",
+    "read_token_failed": "the first's id under the second counts nothing of the first's",
+    "read_tokens_due": "the second's own tokens' ends and quiets alone",
+    "alarm_one": "the second's own line of that number, or none",
+    "finding_one": "the second's own finding of that number, or none",
+    "findings_read": "the second's own findings alone",
+    "blind_times": "the second's own absences alone",
+    # ADR-0021: collections - the first's endpoint, case and request, under the second, are not held
+    "collects_said": "the first's endpoint, by its name under the second, said nothing there",
+    "collection_ask": "the first's endpoint, asked under the second, is not held: nothing written",
+    "collection_withdraw": "the second's case holds no collection of that number",
+    "collection_heard": "the first's endpoint, by its name under the second, is not held",
+    "collection_part": "the first's endpoint is not held; the first's id under the second's own endpoint is a finding "
+                       "of the second's alone, and takes nothing",
+    "collections_due": "the second's own collections alone", "collections": "the second's own case's alone",
+    "collections_counted": "the second's own cases' alone", "collected": "the second's own collection's lines alone",
+    # ADR-0022 decision 19: single sign-on - the first's setting, accounts, subjects, starts and marks, under the second
+    "sso": "the second's own setting, or none", "sso_lead": "the second's own, or none",
+    "sso_set": "the second's own, refused without its secret: nothing of the first's",
+    "sso_checked": "the second holds none: nothing written", "sso_private": "the second's own word",
+    "sso_private_set": "the second's own record", "account_way": "the first's account under the second: local",
+    "account_ways": "the second's own accounts alone", "account_add_provider": "the second's own, by its own name",
+    "account_way_set": "the first's account under the second is not held",
+    "account_role_set": "the first's account under the second is not held",
+    "account_by_subject": "the first's subject under the second binds nothing",
+    "account_by_provider_name": "the first's provider's name under the second names nothing",
+    "account_bind": "the first's account under the second waits for nothing", "sessions_end": "the second's alone",
+    "sso_pending_add": "the second's own start", "sso_pending_take": "the first's start under the second is none",
+    "sso_swept": "the second's own starts and marks alone",
+    "sso_fresh_add": "the first's session under the second is not held",
+    "sso_fresh_spend": "the first's session's mark under the second is none",
+    # ADR-0022 Amendment A
+    "account_break_glass": "the first's account under the second passes no test",
+    "sso_off": "the second's own: off already, its own record and finding",
+    "account_unbind": "the first's account under the second is not held",
+    "sso_check_failed": "the second holds none: nothing written",
+    # ADR-0024 (P11.1): the first's account under the second is not held - no password set, nothing removed
+    "account_password_set": "the first's account under the second is not held",
+    "account_remove": "the first's account under the second is not held",
 }
 NOT_DATA = {"close": "lets go of the connections; reads and writes nothing",
             "read_only": "a property: what kind of store it is", "copying": "a property: what kind of store it is"}
 MODULE = {"open", "open_source", "open_empty", "make", "copied", "kind", "new_tenant_id", "digest_of", "name_key",
+          "store_locked", "directory_destroyed_count",   # ADR-0023 H-3 (S-2, S-7): destroy's lock; the count beyond
           "run_key", "millis", "suffix_of", "chain_value", "policy_word", "group_key",
           "changed_by_another",   # ADR-0013 decision 9: words of the agent's, read; no database
-          "not_the_policys"}   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
+          "not_the_policys",   # ADR-0014 B-0 (P4.4): the same, of the rules in force not the policy's
+          "taken", "techniques_of",   # ADR-0016 decisions 1 and 6: what a line holds, read; no database
+          "move", "form_of", "named",   # ADR-0017 A-1: the one road forward, the form read, the database named
+          "statistics",   # ADR-0020 A-11: the database asked to read its statistics
+          "reason_fits", "folded_digest"}   # ADR-0021: a reason's form, a line's digest as a fold took it; no database
+MODULE |= {"subject_of", "unchecked_of"}   # ADR-0022: the key an account is bound by; A-17: why no check; no database
+MODULE |= {"directory_record"}   # ADR-0024 F-4: the installation's record, read at the machine
+MODULE |= {"told"}   # ADR-0028 decision 4: a failure's words with the database's own, for the terminal
+MODULE |= {"made_whole"}   # ADR-0028 B-4: the end of a first making, its mark taken off its directory
+MODULE |= {"link_refused"}   # ADR-0028 C-5: a link at the place of an installation's directory, refused unread
+MODULE |= {"open_single", "held_form", "directory_findings", "directory_stores", "directory_stores_marked", "move_directory",
+           "stores_unnamed", "directory_mark", "split_agreed", "split_ended", "split_leftover",
+           "split_leftover_dropped", "stores_folder",
+           "others", "still"}   # ADR-0023 (A-11: the split's source still): the split's opening, the forms over many, the split's marks
+MODULE |= {"open_customer_held", "directory_destroyed", "customer_dropped",   # ADR-0023 decisions 7, 8 (P10.3)
+           "open_acts", "sessions_on", "customer_holds", "detached_at", "let_go_at", "export_marked"}   # F (P10.3b)
 
 
 def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_beside_it():
@@ -917,7 +1246,8 @@ def test_the_installation_s_own_methods_are_a_2_s_and_b_1_s_list_and_nothing_bes
                                   "operator_code_add", "operator_code_open", "operator_code_take",
                                   "installation_record_add", "installation_record", "installation_record_check",
                                   "operator_codes", "operator_code_withdraw", "operator_leave",
-                                  "operator_enter_one")
+                                  "operator_enter_one", "provider_time", "provider_time_set",
+                                  "installation_record_reading")
     untenanted = {name for name in WALK
                   if list(inspect.signature(getattr(store.Store, name)).parameters)[:2] != ["self", "tenant"]}
     assert untenanted - {"copy_own_rows", "copy_own_put", "copy_entered"} == set(store.INSTALLATION) - {
@@ -950,6 +1280,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         s.output_set(first, fx.output_settings("https://alpha-collector.example:8088", token=fx.SEALED_OTHER,
                                                index="alpha_index"), fx.at(42), (who, "alpha act output"))
         s.output_private_set(first, False, fx.at(42), ("op", "alpha act private"))   # ADR-0011 A-4
+        s.record_add(first, "beta-admin", "beta reading in the first", fx.at(39))   # ADR-0016 A-7: the same account
         # ADR-0012: the first's group, its endpoint moved there, a policy, and what its endpoint said of it
         alpha_group, alpha_doc = "a1" * 16, '{"added":[],"agent":{"beat":77},"format":1,"overlay":{"ALPHA-RULE":{"status":"off"}}}'
         s.group_add(first, alpha_group, "alpha-group", fx.at(44), (who, "alpha act group"))
@@ -965,6 +1296,26 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                                              "since": fx.at(45), "before": 7774, "road": dict(   # P4.5b: A-7, A-4
                                                  answered=7775, refused=7776, busy=7777, slow=7778, gone=7779,
                                                  fault=7780)})
+        # ADR-0017: the first's case, with its items, a note, closed, made anew and exported
+        case_one = s.case_make(first, "alpha case", fx.at(46), who, lambda n: "alpha act case")
+        s.case_add(first, case_one, fx.at(46), who, lambda g: "alpha act added", lines=[1, 2], findings=[1],
+                   runs=[(a["endpoint"], "alpha-sending")])
+        s.case_note(first, case_one, "alpha note", fx.at(46), who, lambda n, d: "alpha act noted")
+        s.case_exported(first, case_one, 1, fx.at(46), who, "alpha act exported", "alpha exported", "a1" * 32, 77)
+        s.case_close(first, case_one, fx.at(46), who, "alpha act closed")
+        s.case_anew(first, case_one, "alpha case anew", fx.at(46), who, lambda n: "alpha act anew")
+        # ADR-0021: the first's collection in its new case, one part of it given
+        s.collection_heard(first, a["endpoint"], True, fx.at(46), COLLECT_SAID)
+        asked = s.collection_ask(first, 2, a["endpoint"], fx.at(0), fx.at(45), fx.at(46), who,
+                                 "alpha reason of a collection", "a9" * 16, COLLECT_SAID)
+        assert asked["state"] == store.COLLECT_WAITING and asked["place_from"] == 0 and asked["place_to"] == 1
+        assert s.collection_part(first, a["endpoint"], "a9" * 16, 1, dict(PART, lines=[b"alpha collected line"]),
+                                 fx.at(47), COLLECT_SAID) == {"ended": False}
+        # ADR-0018 decision 11
+        s.tenant_time_set(first, needs.known("Asia/Muscat"), 6, fx.at(46), (who, "alpha act time"))
+        s.silences(first, fx.at(47))   # ADR-0018 A-9: the first's absence, by a pass long after its last
+        s.silences(first, fx.at(48, 20))
+        s.record_add(first, "op@provider", "the provider read alpha", fx.at(46))   # ADR-0018 decision 6
         gamma, code = store.new_tenant_id(), "22" * 32
         s.tenant_add(gamma, "Gamma organisation", fx.at(43), code=code)
         b = store.new_tenant_id()
@@ -974,12 +1325,43 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             return (fx.everything(s, tenant), s.account(tenant, who), s.session(tenant, digest),
                     s.endpoint(tenant, a["endpoint"]))
 
+        alpha_read = "a7" * 16   # ADR-0020: the first's reading token, an hour of it, and a failure of its id
+        s.read_token_add(first, alpha_read, "a8" * 32, "same reader", who, fx.at(46), fx.at(0, 50), ["alarms"], 1,
+                         (who, "alpha act read made"))
+        alpha_hour = s.read_hour(first, alpha_read, fx.at(47), "alarms", lambda n, h: (who, "alpha act read hour"))
+        s.read_counted(first, alpha_read, alpha_hour, rows=3)
+        s.read_token_failed(first, alpha_read, fx.at(47), lambda n, i: "alpha failed")
+        alpha_issuer = "https://alpha-sign-in.example/realm"   # ADR-0022: the first's single sign-on, all of it
+        s.account_add_provider(first, "alpha-person", "analyst", "alpha-person@sign-in.example", fx.KDF, fx.SALT,
+                               fx.SECRET, fx.at(46), (who, "alpha act provider account"))
+        s.account_bind(first, "alpha-person", alpha_issuer, "alpha-sub-0001", fx.at(46), (who, "alpha act bound"))
+        s.sso_private_set(first, True, fx.at(46), ("op@provider", "alpha act sso private"))
+        s.sso_set(first, dict(SSO_SETTING, issuer=alpha_issuer, client_id="alpha-client", roles=[(
+            "alpha-group-value", "analyst")]), fx.at(46), (who, "alpha act sso"))
+        s.sso_pending_add(first, "a3" * 32, "sign-in", "a4" * 32, "a5" * 32, fx.at(59, 50))
+        s.sso_fresh_add(first, digest, "accounts", fx.at(0, 58), (who, "alpha act fresh"))
         before = mine(first)
-        marks = fx.marks(a) + ["alpha-form-value", digest, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
+        marks = fx.marks(a) + ["alpha-form-value", digest, alpha_read, "a8" * 32, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
-                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "7771", "7772",
-                               "7773", "7774", "7775", "7780"]
+                               "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "alpha case",
+                               "alpha note", "a1" * 32, "alpha exported", "alpha collected line",
+                               "alpha reason of a collection", "a9" * 16, "alpha-sign-in", "alpha-sub-0001",
+                               "alpha-person", "alpha-client", "alpha-group-value", "a3" * 32, "a4" * 32, "a5" * 32]
+        # ADR-0016 A-6 (P4.6b Q-8, P5.1 F-14): the first's counts are refused as numbers - as an integer anywhere in
+        # an answer, and in its text where neither side of the digits is a character of any generator's alphabet
+        # (hexadecimal, base32, base64 and its url form: A-Z a-z 0-9 + / = _ -). A value made at random is longer
+        # than four characters, so four digits of it always stand beside a character of its own alphabet, or beside
+        # its quote on one side and such a character on the other: no generator can make the mark
+        numbers = (7771, 7772, 7773, 7774, 7775, 7780)
+        counts = [re.compile(r"(?<![A-Za-z0-9+/=_-])%d(?![A-Za-z0-9+/=_-])" % n) for n in numbers]
         walked = set()
+
+        def integers(got):
+            if isinstance(got, dict):
+                return [n for v in list(got.keys()) + list(got.values()) for n in integers(v)]
+            if isinstance(got, (list, tuple, set)):
+                return [n for v in got for n in integers(v)]
+            return [got] if isinstance(got, int) and not isinstance(got, bool) else []
 
         def walk(name, call):
             walked.add(name)
@@ -989,6 +1371,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                 got = exc
             text = repr(got)
             assert [m for m in marks if m in text] == [], (name, text)
+            assert [c.pattern for c in counts if c.search(text)] == [], (name, text)
+            assert [n for n in integers(got) if n in numbers] == [], (name, text)
             return got
 
         def reads():
@@ -1029,7 +1413,24 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                        b, "beta-endpoint.example")]),
                    "notices_unsaid": walk("notices_unsaid", lambda: [s.notices_unsaid(b, store.ALL), s.notices_unsaid(
                        b, alpha_group)]),
-                   "output_findings": walk("output_findings", lambda: s.output_findings(b))}
+                   "output_findings": walk("output_findings", lambda: s.output_findings(b)),
+                   # ADR-0016 decision 4: the first's endpoint by its name, its words, the server's kinds
+                   "timeline": walk("timeline", lambda: [s.timeline(b, a["endpoint"], fx.at(0), fx.at(59, 59)),
+                                                         s.timeline(b, "beta-endpoint.example", fx.at(0),
+                                                                    fx.at(59, 59))]),
+                   "search_fleet": walk("search_fleet", lambda: [
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59)),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), endpoint=a["endpoint"]),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), kind=store.GAP),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), words="alpha"),
+                       s.search_fleet(b, fx.at(0), fx.at(59, 59), unread="rule")]),
+                   # ADR-0017 decision 8: the first's cases by their numbers
+                   "case": walk("case", lambda: [s.case(b, 1), s.case(b, 2)]),
+                   "cases": walk("cases", lambda: s.cases(b) + s.cases(b, state="closed")),
+                   "case_part": walk("case_part", lambda: [s.case_part(b, number, part) for number in (1, 2)
+                                                           for part in store.CASE_PARTS]),
+                   "findings_check": walk("findings_check", lambda: s.findings_check(b))}
+            assert got["timeline"][0] is None and all(r["rows"] == [] for r in got["search_fleet"][1:2])
             assert got["notices_said"][0] is None
             assert got["endpoint_policy"][0] is None and got["policy_worded"] is None
             assert got["group_list"][0]["id"] == store.ALL and [g["name"] for g in got["group_list"]] == ["all"]
@@ -1063,7 +1464,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert isinstance(walk("tenant_add", lambda: s.tenant_add(store.new_tenant_id(), a["name"], fx.at(1, 5))),
                           store.StoreError)
         take = lambda given: s.first_run_take(given, "gamma-admin", fx.KDF, fx.SALT, fx.SECRET, fx.at(2, 5),
-                                              ("gamma-admin", "gamma act first run"))
+                                              ("gamma-admin", "gamma act first run"), tenant=gamma)
         assert isinstance(walk("first_run_take", lambda: take(digest)), store.StoreError)
         assert walk("first_run_take", lambda: take(code)) == {"tenant": gamma, "name": "Gamma organisation",
                                                               "suffix": "gamma-organisation"}
@@ -1079,12 +1480,17 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             "answer": "taken", "seq": 1, "broken": None, "after": None}
         assert walk("record_add", lambda: s.record_add(b, "beta-admin", "beta act", fx.at(5, 5)))["prev"] == (
             event.FIRST)
+        assert walk("record_reading", lambda: s.record_reading(   # A-7: the first's line of that name not counted
+            b, "beta-admin", "beta reading", fx.at(5, 5), ("beta reading",), 1, lambda until: "beta refused",
+            "beta refused")) == {"written": True, "refused": False, "until": "2026-11-28T11:00:00.000Z"}
         assert walk("account_add", lambda: s.account_add(b, "beta-admin", "auditor", fx.KDF, fx.SALT, fx.SECRET,
                                                          fx.at(6, 5), ("beta-admin", "beta act account"))) is None
         assert walk("session_add", lambda: s.session_add(b, "33" * 32, "beta-admin", "beta-form", fx.at(7, 5),
                                                          fx.at(0), fx.at(0))) is None
         for table in store.ORDER:
-            refused = walk("copy_put", lambda: s.copy_put(b, table, s.copy_rows(first, table)))
+            rows = s.copy_rows(first, table) or [dict.fromkeys(store.TABLES[table].c.keys(), None, ) | {
+                "tenant": first}]   # a table the first holds no row of: a row of its own made up (ADR-0021 A-4)
+            refused = walk("copy_put", lambda: s.copy_put(b, table, rows))
             assert isinstance(refused, store.StoreError) and "another tenant" in str(refused)
         at9 = fx.at(9, 5)
         assert isinstance(walk("heard", lambda: s.heard(b, a["endpoint"], at9)), store.Unknown)
@@ -1123,11 +1529,13 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         full = reads()   # every read again, now the second holds rows of the same shape as the first's
         assert [e["tenant"] for e in full["endpoints"]] == [b] and full["endpoint"]["policy"] == "beta-policy"
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
-        assert [r["what"] for r in full["record"]][:2] == ["beta act", "beta act account"]
+        assert [r["what"] for r in full["record"]][:3] == ["beta act", "beta reading", "beta act account"]
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,
                                                                              "broken": 0}
-        assert full["copy_count"] == [1, 1, 1, 5, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] and full["run_count"] == 1
+        assert full["copy_count"] == [1, 1, 1, 6, 1, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                                      0, 0, 1, 0, 0, 0, 0] and (
+            full["run_count"] == 1)
         # runs, values, heads; ADR-0012: no group of its own made yet, no policy, nothing said of one
         assert [g["name"] for g in full["group_list"]] == ["all"] and full["policy"] == [None, None]
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
@@ -1147,11 +1555,12 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         walk("customer_add", lambda: s.customer_add(delta, "Delta organisation", "delta", fx.at(50), "33" * 32,
                                                     fx.at(59)))
         assert walk("customer_code", lambda: s.customer_code(b)) is None and s.customer_code(delta)["used"] is None
-        assert s.first_run_open("33" * 32, fx.at(51)) and not s.first_run_open("33" * 32, fx.at(59))   # A-6: it ends
+        assert s.first_run_open("33" * 32, fx.at(51), tenant=delta) and not s.first_run_open("33" * 32, fx.at(59),
+                                                                                            tenant=delta)   # A-6
         walk("customer_code_withdraw", lambda: s.customer_code_withdraw(delta, fx.at(52), ("op", "withdrawn")))
-        assert not s.first_run_open("33" * 32, fx.at(53))
+        assert not s.first_run_open("33" * 32, fx.at(53), tenant=delta)
         walk("customer_code_make", lambda: s.customer_code_make(delta, "34" * 32, fx.at(53), fx.at(59), ("op", "made")))
-        assert s.first_run_open("34" * 32, fx.at(54)) and s.customer_code(delta)["withdrawn"] is None
+        assert s.first_run_open("34" * 32, fx.at(54), tenant=delta) and s.customer_code(delta)["withdrawn"] is None
         assert walk("provider", lambda: s.provider()) is None
         walk("provider_add", lambda: s.provider_add("44" * 32, fx.at(50)))
         assert s.provider("44" * 32) == {"open": True, "same": True}
@@ -1213,12 +1622,17 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                           store.StoreError(), store.StoreError)   # none set: nothing counted
         got = walk("output_set", lambda: s.output_set(b, fx.output_settings("https://beta-collector.example:8088"),
                                                       fx.at(58), ("beta-admin", "beta output set")))
-        held = (got["events_mark"], got["findings_mark"])
-        assert got["tenant"] == b and held == (s.events(b, newest=True, limit=1)[0]["seq"],
-                                               s.findings(b, newest=True, limit=1)[0]["seq"])   # from now
+        held = (got["events_mark"], got["findings_mark"], got["record_mark"])
+        assert got["tenant"] == b and held[:2] == (s.events(b, newest=True, limit=1)[0]["seq"],
+                                                   s.findings(b, newest=True, limit=1)[0]["seq"])   # from now
+        sent = walk("output_record", lambda: s.output_record(b, after=held[2]))   # ADR-0019: the act's own line
+        assert [r["what"] for r in sent] == ["beta output set"] and set(sent[0]) == {"seq", "at", "who", "what",
+                                                                                   "digest", "prev"}
+        to = held[:2] + (sent[0]["seq"],)
+        assert walk("output_told", lambda: s.output_told(b, sent[0]["seq"], fx.at(59), "told", False)) is False
         assert walk("output_failed", lambda: s.output_failed(b, "beta refused", fx.at(59)))["failures"] == 1
-        assert walk("output_sent", lambda: s.output_sent(b, held, held, fx.at(59), got["settings"])) is True
-        assert walk("output", lambda: s.output(b))["waiting"] == {"events": 0, "findings": 0}
+        assert walk("output_sent", lambda: s.output_sent(b, held, to, fx.at(59), got["settings"])) is True
+        assert walk("output", lambda: s.output(b))["waiting"] == {"events": 0, "findings": 0, "record": 0}
         assert walk("output_events", lambda: s.output_events(b)) == [] and len(s.events(b)) == 1   # A-3: its one
         # line is the watch's own, of no alarm: not sent; the first's, held too, are never the second's
         assert walk("output_failing", lambda: s.output_failing(b, fx.at(59))) is False
@@ -1248,5 +1662,148 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert walk("console_finding", lambda: s.console_finding(b, "beta fell back", fx.at(59, 59))) >= 1
         assert walk("output_aside", lambda: s.output_aside(b, 1, "beta set aside", fx.at(59, 59))) >= 1
         assert s.policy_worded(first, alpha_word, group=alpha_group)["offs"] == {"ALPHA-RULE": "alpha reason"}
+        # ADR-0017: the first's case, named by its number under the second, is not held; the second's own of the same
+        assert walk("case", lambda: s.case(b, 1)) is None and walk("case_part", lambda: s.case_part(b, 1, "acts")) == []
+        for name, act in (("case_add", lambda: s.case_add(b, 1, fx.at(59, 59), "b", lambda g: "beta act", lines=[1])),
+                          ("case_note", lambda: s.case_note(b, 1, "beta note", fx.at(59, 59), "b", lambda n, d: "x")),
+                          ("case_close", lambda: s.case_close(b, 1, fx.at(59, 59), "b", "beta act")),
+                          ("case_anew", lambda: s.case_anew(b, 1, "beta anew", fx.at(59, 59), "b", lambda n: "x")),
+                          ("case_exported", lambda: s.case_exported(b, 1, 1, fx.at(59, 59), "b", "beta act", "beta",
+                                                                    "b1" * 32, 1)),
+                          ("case_refused", lambda: s.case_refused(b, 1, fx.at(59, 59), "b", "beta act"))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("case_make", lambda: s.case_make(b, "beta case", fx.at(59, 59), "b", lambda n: "beta made")) == 1
+        assert isinstance(walk("case_add", lambda: s.case_add(b, 1, fx.at(59, 59), "b", lambda g: "beta act", lines=[
+            2], findings=[1], runs=[(a["endpoint"], "alpha-sending")])), store.Unknown)   # the first's, by its keys
+        assert walk("case_add", lambda: s.case_add(b, 1, fx.at(59, 59), "b", lambda g: "beta added", lines=[1])) == {
+            "lines": 1, "findings": 0, "runs": 0, "again": 0, "size": len(beta_line)}
+        assert walk("case_note", lambda: s.case_note(b, 1, "beta note", fx.at(59, 59), "b", lambda n, d: "beta")) == 1
+        assert [r["line"] for r in walk("case_part", lambda: s.case_part(b, 1, "lines"))] == [beta_line]
+        walk("case_refused", lambda: s.case_refused(b, 1, fx.at(59, 59), "b", "beta refused"))
+        walk("case_exported", lambda: s.case_exported(b, 1, 1, fx.at(59, 59), "b", "beta exported", "beta exported",
+                                                      "b1" * 32, 5))
+        walk("case_close", lambda: s.case_close(b, 1, fx.at(59, 59), "b", "beta closed"))
+        assert walk("case_anew", lambda: s.case_anew(b, 1, "beta anew", fx.at(59, 59), "b", lambda n: "beta anew")) == 2
+        assert walk("findings_check", lambda: s.findings_check(b)) == []
+        assert [c["number"] for c in walk("cases", lambda: s.cases(b))] == [2, 1]
+        # ADR-0018: every report's read under the second - nothing of the first's, by its names or its counts
+        assert walk("tenant_time", lambda: s.tenant_time(b)) == {"zone": "UTC", "week": 0, "at": None, "by": None}
+        low, high = store.millis(fx.at(0, 0)) - store.DAY, store.millis(fx.at(0, 0)) + store.DAY
+        measured = walk("report_measure", lambda: s.report_measure(b, low, high, {"lines": 99, "findings": 99,
+                                                                                  "record": 99}))
+        assert measured["lines"] == len(s.events(b)) and measured["record"] == len(s.record(b, limit=store.BATCH))
+        assert walk("report_cut", lambda: s.report_cut(b, "breaks", [low, high])) == [0]
+        assert walk("report_cut", lambda: s.report_cut(b, "acts", [low, high], kind="made")) == [1]
+        assert {k for k, _n, _c in walk("report_grouped", lambda: s.report_grouped(b, "endpoint", low, high))} <= {
+            store.name_key("beta-endpoint.example")}
+        assert walk("report_grouped", lambda: s.report_grouped(b, "program", low, high)) is not None
+        sight = walk("report_sight", lambda: s.report_sight(b, low, high))
+        assert all(r["endpoint_key"] != store.name_key(a["endpoint"]) for r in sight["silences"])
+        mine_absent = [(f["moment"], f["heard"]) for f in s.findings(first) if f["kind"] == store.ABSENT]
+        theirs = [(f["moment"], f["heard"]) for f in s.findings(b) if f["kind"] == store.ABSENT]
+        assert mine_absent and not set(mine_absent) & {(r["moment"], r["heard"]) for r in sight["absences"]}
+        assert {(r["moment"], r["heard"]) for r in sight["absences"]} <= set(theirs)   # A-9: the second's alone
+        assert set(sight["after"]) <= {store.name_key("beta-endpoint.example")}
+        fleet = walk("report_fleet", lambda: s.report_fleet(b))
+        assert [e["name"] for e in fleet["endpoints"]] == ["beta-endpoint.example"] and fleet["places"] == {}
+        assert [r["what"] for r in walk("report_record", lambda: s.report_record(b, low, high))][:2] == [
+            "beta act", "beta reading"]
+        assert walk("record_daily", lambda: s.record_daily(b, "op@provider", "the provider read beta", fx.at(59, 59),
+                                                           "the provider read ")) is True
+        assert s.record_daily(b, "op@provider", "the provider read beta", fx.at(59, 59), "the provider read ") is False
+        walk("tenant_time_set", lambda: s.tenant_time_set(b, needs.known("Europe/London"), 6, fx.at(59, 59),
+                                                         ("b", "beta time")))
+        assert s.tenant_time(first)["zone"] == needs.known("Asia/Muscat") and s.tenant_time(b)["week"] == 6
+        walk("provider_time_set", lambda: s.provider_time_set(needs.known("Europe/London"), 2, fx.at(59, 59), "op",
+                                                             "time set"))
+        assert walk("provider_time", lambda: s.provider_time())["week"] == 2
+        assert walk("installation_record_reading", lambda: s.installation_record_reading(
+            "op", "beta reading", fx.at(59, 59), ("beta reading",), 1, lambda until: "refused", "refused",
+            probe=True)) == {"written": False, "refused": False, "until": "2026-11-28T11:00:00.000Z"}
+        # ADR-0020: the second's reads and writes of reading tokens - nothing of the first's
+        since, until = store._instant_text(low), store._instant_text(high)
+        later = store._instant_text(store.millis(fx.at(59, 59)) + store.DAY)
+        assert walk("read_token", lambda: s.read_token(b, alpha_read)) is None
+        assert isinstance(walk("read_token_end", lambda: s.read_token_end(b, alpha_read, fx.at(59, 59), (
+            "b", lambda n, h: "beta ended"))), store.Unknown)
+        assert walk("read_token_failed", lambda: s.read_token_failed(b, alpha_read, fx.at(59, 59),
+                                                                     lambda n, i: "beta failed")) is False
+        assert walk("read_hour", lambda: s.read_hour(b, alpha_read, fx.at(59, 59), "alarms",
+                                                     lambda n, h: ("b", "beta hour"))) is None
+        assert walk("read_counted", lambda: s.read_counted(b, alpha_read, alpha_hour, rows=1)) is None
+        walk("read_token_add", lambda: s.read_token_add(b, "b7" * 16, "b8" * 32, "same reader", "b", fx.at(59, 59),
+                                                        later, ["findings"], None, ("b", "beta read made")))
+        assert [t["id"] for t in walk("read_tokens", lambda: s.read_tokens(b, fx.at(59, 59)))] == ["b7" * 16]
+        assert walk("read_tokens_due", lambda: s.read_tokens_due(b, later, lambda n, i, e, h: ("b", "beta ended"),
+                                                                 lambda n, since_, h: "beta quiet",
+                                                                 lambda n, i, h: ("b", "beta hours"))) == 1
+        walk("alarm_one", lambda: s.alarm_one(b, 1))
+        walk("finding_one", lambda: s.finding_one(b, 1))
+        assert all(f["tenant"] == b for f in walk("findings_read", lambda: s.findings_read(b, since, until))["rows"])
+        assert all(f["tenant"] == b for f in walk("blind_times", lambda: s.blind_times(b, since, until))["rows"])
+        # ADR-0021: the first's endpoint, case and request, named under the second, are not held; the second's own
+        assert walk("collects_said", lambda: s.collects_said(b, a["endpoint"])) is None
+        for name, act in (
+                ("collection_ask", lambda: s.collection_ask(b, 2, a["endpoint"], fx.at(0), fx.at(45), fx.at(59, 59),
+                                                            "b", "beta reason given", "b9" * 16, COLLECT_SAID)),
+                ("collection_withdraw", lambda: s.collection_withdraw(b, 2, 1, fx.at(59, 59), "b", COLLECT_SAID)),
+                ("collection_heard", lambda: s.collection_heard(b, a["endpoint"], True, fx.at(59, 59), COLLECT_SAID)),
+                ("collection_part", lambda: s.collection_part(b, a["endpoint"], "a9" * 16, 2, PART, fx.at(59, 59),
+                                                              COLLECT_SAID))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("collection_part", lambda: s.collection_part(b, "beta-endpoint.example", "a9" * 16, 2, PART,
+                                                                 fx.at(59, 59), COLLECT_SAID)) is None
+        assert walk("collections_due", lambda: s.collections_due(b, fx.at(59, 59), COLLECT_SAID)) == 0
+        assert walk("collections", lambda: s.collections(b, 2)) == []
+        assert walk("collections_counted", lambda: s.collections_counted(b, [1, 2])) == {1: [], 2: []}
+        assert walk("collected", lambda: s.collected(b, 2, 1)) == []
+        # ADR-0022 decision 19: the first's single sign-on, named under the second, is not held; the second's own
+        t = fx.at(59, 59)
+        assert walk("sso", lambda: s.sso(b)) is None and walk("sso_lead", lambda: s.sso_lead(b)) is None
+        assert isinstance(walk("sso_set", lambda: s.sso_set(b, dict(SSO_SETTING, secret=None), t, ("b", "x"))),
+                          store.StoreError) and s.sso(b) is None
+        assert walk("sso_checked", lambda: s.sso_checked(b, t, "beta differs")) is False
+        assert walk("sso_private", lambda: s.sso_private(b)) is False
+        assert walk("sso_private_set", lambda: s.sso_private_set(b, False, t, ("op@provider", "beta private"))) is None
+        assert walk("account_way", lambda: s.account_way(b, "alpha-person"))["way"] == "local"
+        assert walk("account_ways", lambda: s.account_ways(b, ["alpha-person", who])) == {}
+        assert walk("account_add_provider", lambda: s.account_add_provider(
+            b, "beta-person", "analyst", "beta-person@sign-in.example", fx.KDF, fx.SALT, fx.SECRET, t,
+            ("b", "beta act"))) is None
+        for name, act in (("account_way_set", lambda: s.account_way_set(b, "alpha-person", "break-glass", t, ("b", "x"))),
+                          ("account_role_set", lambda: s.account_role_set(b, "alpha-person", "auditor", t, ("b", "x")))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("account_by_subject", lambda: s.account_by_subject(b, alpha_issuer, "alpha-sub-0001")) is None
+        assert walk("account_by_provider_name", lambda: s.account_by_provider_name(
+            b, "alpha-person@sign-in.example")) is None
+        assert isinstance(walk("account_bind", lambda: s.account_bind(b, "alpha-person", alpha_issuer, "alpha-sub-0001",
+                                                                      t, ("b", "x"))), store.StoreError)
+        assert walk("sessions_end", lambda: s.sessions_end(b, who)) == 0
+        assert walk("sso_pending_add", lambda: s.sso_pending_add(b, "b3" * 32, "sign-in", "b4" * 32, "b5" * 32,
+                                                                 t)) is None
+        assert walk("sso_pending_take", lambda: s.sso_pending_take(b, "a3" * 32, t)) is None
+        assert walk("sso_swept", lambda: s.sso_swept(b, t)) == 0
+        assert isinstance(walk("sso_fresh_add", lambda: s.sso_fresh_add(b, digest, "accounts", t, ("b", "x"))),
+                          store.Unknown)
+        assert walk("sso_fresh_spend", lambda: s.sso_fresh_spend(b, digest, "accounts", t)) is False
+        assert walk("account_break_glass", lambda: s.account_break_glass(b, who)) is False
+        assert isinstance(walk("account_unbind", lambda: s.account_unbind(b, "alpha-person", t, ("b", "x"))),
+                          store.Unknown)
+        assert walk("sso_check_failed", lambda: s.sso_check_failed(b, t, "beta failed", "beta alarm")) == 0
+        for name, act in (   # ADR-0024: the first's account, named under the second, is not held; nothing written
+                ("account_role_set", lambda: s.account_role_set(b, who, "auditor", t, (
+                    "b", lambda before, ended: "x"), by_hand=True)),
+                ("account_password_set", lambda: s.account_password_set(b, who, fx.KDF, fx.SALT, fx.SECRET, digest, t,
+                                                                        ("b", lambda ended: "x"))),
+                ("account_remove", lambda: s.account_remove(b, who, t, ("b", lambda said: "x")))):
+            assert isinstance(walk(name, act), store.Unknown), name
+        assert walk("sso_off", lambda: s.sso_off(b, t, ("server", "beta off"), "beta off")) is False
+        walk("chain_heads", lambda: s.chain_heads(b))   # ADR-0023 (P10.3): the export's and the key's command's
+        walk("sealed_fields", lambda: s.sealed_fields(b))
+        assert isinstance(walk("sealed_put", lambda: s.sealed_put(b, [{
+            "table": "accounts", "key": store.name_key(who), "field": "factor_key", "old": fx.SEALED_KEY,
+            "new": fx.SEALED_OTHER}], t, ("b", "x"))), store.StoreError)
+        assert s.sso_pending_take(first, "a3" * 32, t)["state"] == "a4" * 32   # the first's own, untouched
+        assert s.sso_fresh_spend(first, digest, "accounts", t) is True
         assert walked == set(WALK)
         assert mine(first) == before

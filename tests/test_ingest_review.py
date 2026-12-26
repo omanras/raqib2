@@ -56,7 +56,7 @@ def test_a_right_credential_is_never_answered_by_its_source_s_wait_in_two_tenant
         person = TestClient(application, base_url="http://console.example", follow_redirects=False,
                             client=(other, 50000))
         for _ in range(web.FREE_ATTEMPTS + 2):
-            person.post("/sign-in", data={"form": form_of(person.get("/sign-in")), "name": "nobody@beta-organisation", "password": "not the password at all"})
+            person.post("/sign-in/local", data={"form": form_of(person.get("/sign-in/local")), "name": "nobody@beta-organisation", "password": "not the password at all"})
         assert raw(application, "beat", BEAT, "x" * 10, source=other).json() == {"word": "refused"}   # nor reverse
     finally:
         s.close()
@@ -329,9 +329,9 @@ def test_the_app_starts_the_timer_which_keeps_its_last_pass_and_the_pages_say_wh
             assert s.passed(tenant) == clock() and timer.thread.is_alive()   # a first pass at once
         assert timer.stop.is_set()
         clock.t += store.STALE + 1
-        old = words.timer_old(s.passed(tenant), words.ago(store.STALE + 1))
+        old = fx.told(words.timer_old, s.passed(tenant), words.ago(store.STALE + 1))   # ADR-0025 A-1: as shown
         for path in ("/fleet", "/findings"):
-            assert old in c.get(path).text.replace("&#39;", "'"), path
+            assert old in c.get(path).text, path
         monkeypatch.setattr(store.Store, "silences", lambda self, tenant_, at: (_ for _ in ()).throw(
             store.StoreError("a made-up fault")))
         assert timer.safe() == 0 and timer.faults == 1 and "the server's timer: a fault" in caplog.text

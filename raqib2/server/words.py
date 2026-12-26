@@ -7,15 +7,39 @@ words, and the pages escape what they show.
 LANG, DIR = "en", "ltr"
 PRODUCT = "Raqib 2"
 PLACES = "The console's places"
-NAV = (("fleet", "Fleet"), ("findings", "Findings"), ("enrolment", "Enrolment"), ("record", "Record"),
-       ("accounts", "Accounts"), ("output", "Output"), ("groups", "Groups"), ("settings", "Settings"))
-TITLES = {"fleet": "Fleet", "findings": "Findings", "record": "Record", "accounts": "Accounts", "enrolment": "Enrolment",
+# ADR-0029 A-2: the places in their groups, each by the word of its address; A-1: a place's name is its page's
+# head (TITLES), said once
+NAV = (("Watch", ("fleet", "findings")), ("Investigate", ("search", "cases", "reports")),
+       ("Set up", ("enrolment", "groups", "output")), ("Administration", ("accounts", "settings", "record")))
+TITLES = {"fleet": "Endpoints", "findings": "Alerts", "record": "Activity record", "accounts": "Accounts",
+          "enrolment": "Add machines", "glossary": "Glossary",
           "endpoint": "Endpoint", "sign-in": "Sign in", "first-run": "First run", "sign-in-code": "Your code",
           "provider": "Provider", "second-factor": "Second factor", "provider-record": "The installation's record",
-          "output": "Output to Splunk", "groups": "Groups", "group": "Group", "settings": "Settings"}
+          "output": "Outputs", "groups": "Groups and policies", "group": "Group", "settings": "Settings"}
 ORGANISATION = "Organisation"
 SIGNED_IN_AS = "Signed in"
-SERVER_TIME = "Server's clock"
+SERVER_TIME = "Server time"   # ADR-0029 A-4
+ABOUT_PAGE = "About this page"   # A-6: the closed part at each page's foot
+# ADR-0025: a time shown in the organisation's own time
+TIME_AS_KEPT = "as kept: not read as a time"
+TIME_IN_KEPT = "a time inside a kept line stands as it was written, in UTC"   # A-5: a record's, a finding's detail
+TIME_ZONE_UNREAD = ("The zone set for this page could not be read, or is not known to this server: its times are shown "
+                    "in UTC (+00:00), never in a zone guessed. Every time is kept and sent in UTC; %s." % TIME_IN_KEPT)
+LOG_ZONE_UNREAD = ("a zone a page is shown in could not be read (a failure of the kind %s): the page is shown in UTC "
+                   "and says so; this is said once for each kind while the console runs (ADR-0025 A-4)")
+
+
+def times_shown(zone, offset, provider=False):
+    """ADR-0025 decision 5, made true by A-5: said once on each page that shows a time."""
+    return ("Times here are shown in %s (%s now), the %s own zone, each with its offset; %s; every time is kept and "
+            "sent in UTC." % (zone, offset, "provider's" if provider else "organisation's", TIME_IN_KEPT))
+
+
+def zone_mark(zone, offset):
+    """ADR-0029 A-4: the page's zone as a short mark: its name and its offset now; the sentence: times_shown."""
+    return "%s %s" % (zone, offset)
+
+
 SIGN_OUT = "Sign out"
 ROLES = {"administrator": "administrator", "analyst": "analyst", "auditor": "auditor"}
 NEWER = "Back to the newest"
@@ -29,6 +53,22 @@ STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break
           # ADR-0012 decision 6: what an endpoint said of its policy
           "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE",
           "lost": "GROUP NOT KEPT"}   # A-6: its group is not one the store keeps
+# ADR-0029 A-9: each state's plain word, beside its exact one above; the pages' tables take them in P15.3
+PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
+         "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
+         "refused": "Policy refused", "none": "No policy", "lost": "Group missing"}
+
+# ADR-0029 A-5: the strip beneath the head of every page of a customer
+STRIP = "The organisation's endpoints now"
+STRIP_UNREAD = "The counts of endpoints could not be read: how many are silent is not known on this page."
+LOG_STRIP_UNREAD = ("the counts of endpoints at the head of a page could not be read (a failure of the kind "
+                    "%s): the page says so; this is said once for each kind while the console runs "
+                    "(ADR-0029 A-5)")
+
+
+def strip_said(state, count):
+    return "%d endpoint%s %s" % (count, "" if count == 1 else "s", PLAIN[state].lower())
+
 
 # --- the fleet ---------------------------------------------------------------------------------------------------
 FLEET_INTRO = ("Every endpoint of the organisation: when the console last heard it, by the server's clock, and "
@@ -170,6 +210,7 @@ FINDING_KINDS = {"silent": "silent", "heard again": "heard again", "gap": "a gap
                  "output well": "the output to the collector well again",
                  "output set aside": "an event the collector refused, set aside",   # ADR-0011 A-1
                  "output off while failing": "the output to the collector turned off while failing",   # A-7
+                 "output change not told": "a change of the output not taken by the destination before",   # ADR-0019
                  "policy": "a group, a policy or an endpoint's group changed",   # ADR-0012 decision 5
                  "judging ended": "a policy's judging ended at its bound",       # A-1
                  "group not kept": "an endpoint in a group the console does not keep"}   # A-6
@@ -321,7 +362,8 @@ def password_short(least):
 SIGN_IN = "Sign in"
 SIGN_IN_NAME = "Your name, as name@suffix"
 SIGN_IN_NAME_PLAIN = "Your name"
-SIGN_IN_REFUSED = "The name or the password is not right."
+SIGN_IN_REFUSED = ("The name or the password is not right, or the organisation is one that cannot be served now "
+                   "(ADR-0023 A-6: one answer for every refusal).")
 FIRST_RUN_DONE = "Made. Sign in as"
 
 
@@ -337,12 +379,62 @@ FIRST_RUN = "First run"
 FIRST_RUN_SAYS = "Give the one-time code you were given, and make the account it is for. A code works once."
 CODE = "One-time code"
 FIRST_RUN_MAKE = "Make the first administrator"
-FIRST_RUN_REFUSED = "That is not the one-time code of this installation, or it was used."
+FIRST_RUN_REFUSED = ("No account is made with that code: it is not the one-time code of this installation, or it was "
+                     "used, withdrawn or ended. Where it was used by you, sign in with the name and the password you "
+                     "gave with it: that shows whether the account was made.")   # ADR-0024 E-2: true of a code used too
+FIRST_RUN_NOT_KNOWN = ("The store failed as the account was made, and it is not known whether it was made. Signing in "
+                       "with that name and that password shows it. Where the sign-in is refused, or leads back to "
+                       "this page, give the code again.")   # ADR-0024 D-1
+# ADR-0024 E-2: a code that was right is never said as one that is not this installation's
+FIRST_RUN_STORE_FAILED = ("The store failed, was busy or was not served when the code was given: no account was made, "
+                          "and the code is open still. Give it again in a moment; where it fails again, tell who runs "
+                          "this console.")
+# F-2: "no account was made" (above) is said only where an account was looked for and none stood; where the look failed:
+FIRST_RUN_NOT_LOOKED = ("The store failed, was busy or was not served when the code was given, so it is not known "
+                        "whether an account was made with it, by this giving or by one before. Signing in with the "
+                        "name and the password you gave shows it. Where the sign-in is refused, or leads back to this"
+                        " page, give the code again in a moment; where it fails again, tell who runs this console.")
+# F-9: said to whoever gives any code, right or not: it says nothing of the code
+FIRST_RUN_NOT_JUDGED = ("The store failed or was busy when the code was given, so the code was not judged: this says "
+                        "nothing of whether it is right. Give it again in a moment. Where you gave it before, signing"
+                        " in with the name and the password you gave then shows whether the account was made. Where "
+                        "it fails again, tell who runs this console.")
+FIRST_RUN_STANDS = ("This organisation holds an account already, so no first administrator is made with this code. "
+                    "Where you gave it before, the account may have been made then: signing in with the name and the "
+                    "password you gave shows it.")
+FIRST_RUN_NAME_HELD = ("An operator of that name is held already: no account was made, and the code is open still. "
+                       "Give it again with another name.")
+LOG_FIRST_RUN_FAILED = ("an account asked with a one-time code was not made, or is not known to have been: the store "
+                        "failed (%s); it was answered as the store's failure (ADR-0024 E-2)")
+LOG_FIRST_RUN_COUNTS_NOT_PASSED = ("an account was made with a one-time code, but what the giving counted could not be "
+                                   "taken back (%s): each count ends by itself (ADR-0024 E-2)")
+LOG_CODE_LEFT_OPEN = ("a first administrator was made, but its one-time code could not be closed (%s): it makes no "
+                      "other; the console closes it where it next finds that organisation holding an account, and says "
+                      "so (ADR-0024 E-1)")
+LOG_FIRST_RUN_NOT_JUDGED = ("a one-time code given on the first-run page was not judged: the directory failed (%s); "
+                            "it was answered in words, and nothing was made (ADR-0024 F-9)")
+LOG_CODE_GAVE_UNSAID = ("a first administrator was made by its one-time code, which was closed before that giving had "
+                        "ended, and the line that says so could not be written (%s); the line of the making is in its "
+                        "organisation's own record (ADR-0024 F-7)")
+LOG_CODE_NOT_LOOKED = ("a one-time code of the installation's first administrator is open, and it is not known "
+                       "whether an account of its organisation stands: the look at it failed (%s). Every sign-in is "
+                       "led to the first run until the look succeeds; signing in then shows it. Said once for each "
+                       "kind of failure for the life of this console (ADR-0024 F-2)")
+LOG_CODES_BEYOND = ("the timer: %d one-time code(s) of first administrators are open beyond the ones one pass looks "
+                    "at: whether an account stands for them is not looked at until others are closed, taken, "
+                    "withdrawn or ended. Said once while it lasts (ADR-0024 F-8)")
+LOG_CODES_CLOSED = ("%d one-time code(s) of a first administrator, left open, closed by the console: an account of the "
+                    "organisation stood (ADR-0024 E-1)")
+LOG_CODE_NOT_CLOSED = ("a one-time code of a first administrator, left open where an account of its organisation "
+                       "stands, could not be closed now (%s): it is tried again; signing in is not led to the first "
+                       "run by it. Said once for each kind of failure for the life of this console (ADR-0024 E-1)")
 
 # --- errors (decision 7): a number and no detail of the fault -----------------------------------------------------
 ERRORS = {400: "The request was not understood.", 403: "Refused.", 404: "Not found.",
           405: "Not a method this address takes.", 413: "Too large.", 429: "Too many requests.",
-          500: "The console failed. Nothing of the fault is shown."}
+          500: "The console failed. Nothing of the fault is shown.",
+          503: "This organisation's store is not served now (ADR-0023): nothing was read or written. The provider's "
+               "operators see why on the master page."}
 ERROR = "An error."
 BACK = "Back to the console"
 
@@ -354,6 +446,8 @@ def error_title(code):
 # --- the console's log (decision 7): no value of a tenant, no secret ----------------------------------------------
 LOG_ANSWER = "%s %d"
 LOG_FAULT = "%s: a fault of the kind %s; its detail is not logged"
+LOG_TIMER_SKIPPED = ("the timer: its %s of %d customers or sessions skipped this pass (late, or not begun): tried "
+                     "again at the next (ADR-0023 F-10)")
 LOG_TIMER = "the server's timer: a fault of the kind %s; its detail is not logged; it goes on"
 OTHER_PATH = "(a path the console does not serve)"
 
@@ -365,7 +459,6 @@ NOT_KNOWN = "not known"
 OS = "System"
 NOT_SAID = "not said"
 SEARCH_LABEL = "Find an endpoint by its enrolled name, host name, address, hardware address or system"
-SEARCH = "Find"
 SEARCH_ALL = "All endpoints"
 
 
@@ -612,6 +705,10 @@ FACTOR_CONFIRM = "Confirm with a code"
 FACTOR_CONFIRMED = ("Your second factor is on. Your ten spare codes, each good once, for a lost device - shown this "
                     "once and kept only as digests; keep them apart from the device:")
 FACTOR_NOT_CONFIRMED = "That code does not match the key made; the second factor is not on."
+FACTOR_CONFIRM_NOT_KNOWN = ("The store failed as your second factor was turned on, and it is not known whether it "
+                            "was: it may be on, and its spare codes were not shown. Where this page says that it is "
+                            "on, turn it off and on again to be given spare codes, by a code of the key you have, or "
+                            "an administrator resets it (an operator's: another operator).")   # ADR-0024 D-9
 FACTOR_ALREADY = "Your second factor is on already; nothing was changed."
 RECORD_FACTOR_ON = "second factor turned on"
 SIGN_IN_AS = "Its people sign in as name@"
@@ -626,8 +723,8 @@ def record_factor_required(on):
     return "second factor required of every account: %s" % ("yes" if on else "no")
 
 
-PROVIDER_INTRO = ("Every customer of the installation, each read from its own store, one after another; a page at "
-                  "a time.")
+PROVIDER_INTRO = ("Every customer of the installation, each read from its own store - at most four at once, each by "
+                  "two seconds of its own (ADR-0023 decision 6); a page at a time.")
 CUSTOMER = "Customer"
 SUFFIX = "Suffix"
 ENDPOINTS = "Endpoints"
@@ -655,6 +752,166 @@ LEAVE = "Leave"
 def customer_added(suffix):
     return ("The customer was made. Its first administrator is made on the first-run page with this one-time code, "
             "shown once and good for seven days; its people sign in as name@%s:" % suffix)
+
+
+# ADR-0023 (D-10): each customer's store its own
+CUSTOMER_NOT_SERVED = ("That customer's store is not served now: nothing was done. Its row says why; it is served again "
+                       "once its store is (raqib2 server upgrade-store, or its file or database back).")
+ENTER_NOT_WRITTEN = ("The entry's line could not be written in the customer's own record, so it was not entered "
+                     "(ADR-0023 decision 5); nothing else was changed.")
+# ADR-0028 C-7: an adding refused at the place of its store, and C-6: one met by another still young
+CUSTOMER_AT_ITS_PLACE = ("Refused: at the place of this customer's store lies something no adding of the "
+                         "console's marked, or that cannot be read. It was not touched, and no customer was "
+                         "added. raqib2 server customer-add, run at the machine under the same name, names it.")
+CUSTOMER_BEING_MADE = ("Refused: an adding of a customer of that name was begun less than two minutes ago and "
+                       "may still be running. Nothing was changed: ask again in two minutes.")
+CUSTOMER_BEING_MADE_AHEAD = ("Refused: an adding of a customer of that name holds a time ahead of the clock "
+                             "now (a clock was set back), and may still be running. Nothing was changed: ask "
+                             "again in four minutes.")
+CUSTOMER_AT_THE_MACHINE = ("On a database server each customer's database is made beforehand at the machine and the "
+                           "customer added there: raqib2 server customer-add --stores-file FILE (ADR-0023, ruled B). "
+                           "Nothing was made.")
+NOT_SERVED_UNSAID = "its store is not served"
+LOG_NOT_SERVED = ("%d customer(s) whose store is not served (ADR-0023 decision 4): each is a line of the installation's "
+                  "record and a row of the master page; no other customer waits for them")
+LOG_SERVED_AGAIN = "%d customer(s) served again: the span each was not is written as the server's absence for it"
+
+
+def customer_not_served(why):
+    return "not served: %s - its endpoints are answered busy and keep their lines" % why
+
+
+def record_not_served(suffix, why):
+    return "the customer %s is not served: %s (ADR-0023 decision 4)" % (suffix, why)
+
+
+def record_served_again(suffix):
+    return "the customer %s is served again (ADR-0023 decision 4)" % suffix
+
+
+def installation_findings(n):
+    return "%d finding(s) of the installation, each an alarm (ADR-0023 A-3):" % n
+
+
+def installation_finding(suffix, why, first, last, kind="store not served"):
+    """A-3, A-9, decision 6: a finding of the installation, by its kind."""
+    if kind == "customer key":
+        return "the customer %s: %s - its sealed fields read as not set - since %s, last seen %s" % (
+            suffix, why, first, last)
+    if kind == "customer not passed":
+        return "the customer %s: %s - since %s, last seen %s" % (suffix, why, first, last)
+    return "the customer %s is not served: %s - since %s, last seen %s" % (suffix, why, first, last)
+
+
+# ADR-0023 C-14, D-5: a key's findings that count the fields, by kind - numbers and kinds alone
+FIELD_KINDS = {"f": "second factor's secret", "o": "output's token", "s": "single sign-on's client secret"}
+COUNTED_WHY = {"sealed unopened": "fields sealed by a key the split's factor key did not open, read as not set",
+               "sealed no key": "fields sealed, and no key of its own: none is made for it, they read as not set",
+               "key unopened": "fields its key does not open, read as not set"}
+
+
+def counted_why(prefix, counts):
+    """C-14, D-5: a finding's reason with its counts by kind, a word of 64 bytes at most: 'prefix f2,o1'."""
+    return "%s %s" % (prefix, ",".join("%s%d" % (k, counts[k]) for k in "fos" if counts.get(k)))
+
+
+def finding_why(why, table):
+    """A-3, D-5: a finding's reason in words - its counts by kind where it holds them."""
+    for prefix, said in COUNTED_WHY.items():
+        if why.startswith(prefix + " "):
+            parts = []
+            for part in why[len(prefix) + 1:].split(","):
+                if part[:1] in FIELD_KINDS and part[1:].isdigit():
+                    parts.append("%s of the kind %s" % (part[1:], FIELD_KINDS[part[:1]]))
+            return "%s: %s" % (said, "; ".join(parts) or "none counted")
+    return table.get(why, why)
+
+
+# ADR-0023 A-9: a customer's key missing, unreadable or another - never made anew
+KEY_MISSING_SAID = "its key is missing"
+LOG_KEY_TROUBLE = ("ALARM: a customer's key is missing, unreadable or not the one it was made with (ADR-0023 A-9): it "
+                   "is never made anew; its sealed fields read as not set; a finding of the installation says which")
+
+
+def key_missing(why):
+    return ("This organisation's key, which seals its second factors, its output's token and its single sign-on "
+            "secret, is in trouble: %s. It is never made anew: those fields read as not set, and nothing of them can "
+            "be set until the key is put back from the installation's backup of its key folder (ADR-0023 A-9)." % why)
+
+
+def record_key_trouble(suffix, why):
+    return "the customer %s: %s; its sealed fields read as not set (ADR-0023 A-9)" % (suffix, why)
+
+
+def record_not_passed(suffix, why):
+    return "the customer %s: %s; the others were passed on time (ADR-0023 decision 6)" % (suffix, why)
+
+
+def record_passed_again(suffix):
+    return "the customer %s: the timer's pass of it ends within its deadline again (ADR-0023 decision 6)" % suffix
+
+
+def record_key_well(suffix):
+    return "the customer %s: its key reads well again (ADR-0023 A-9)" % suffix
+
+
+# ADR-0023 decision 7, B-5 (d), (g): removing a customer - each act's lines, its page's words
+def customer_said(suffix, tenant):
+    """How an act at the machine names its customer at the head of its lines in the installation's record (its suffix
+    and id): read back where its suffix is freed (ADR-0024 E-3)."""
+    return "the customer %s (%s)" % (suffix, tenant)
+
+
+def record_customer_act(act, suffix, tenant, who):
+    """B-5 (g): an act at the machine, in the installation's record - who, what, of which customer (its suffix and id)."""
+    return "the customer %s (%s): %s by %s (ADR-0023 decision 7)" % (suffix, tenant, act, who)
+
+
+def record_act(act, state, who, detail=""):
+    """F-4: an act's line in the customer's own record - begun, then done or failed at a step - by the person at the
+    machine (ADR-0023 decision 7, 8, E-5)."""
+    return "the organisation's store %s %s by %s, by the server's command%s (ADR-0023 decision 7)" % (
+        act, state, who, ": " + detail if detail else "")
+
+
+def record_left_detached(operator, role):
+    return "the provider's operator %s left (in as %s): the organisation's store was detached" % (operator, role)
+
+
+def record_destroyed(who, at, suffix, tenant, kind, removed, version, method, given=""):
+    """B-5 (d), F-4: the closing line of a destroy - who at the machine, when (UTC), the customer's suffix and identifier,
+    its store's kind, what was removed, the method, and the product's version; in the installation's record alone."""
+    return ("the customer %s (%s) destroyed by %s at %s: its store of the kind %s; removed: %s; the method: %s; raqib2 "
+            "%s%s (ADR-0023 decision 7, B-5); its own record holds no closing line: its store is gone" % (
+                suffix, tenant, who, at, kind, removed, method, version, "; " + given if given else ""))
+
+
+CUSTOMER_REMOVED = ("That customer is detached or destroyed: nothing is done to it on a page - its acts are commands "
+                    "at the machine (ADR-0023 decision 7). Nothing was changed.")
+
+
+def customer_detached(since, let_go=None):
+    return ("detached since %s: nothing of it is served or read; its store is kept where it is (raqib2 server "
+            "store-attach at the machine); %s" % (since, "the console let go of it at %s" % let_go if let_go else
+                                                  "the console has not yet let go of it (its timer's next pass)"))
+
+
+DESTROYED_APART = "Customers destroyed (each row keeps its day alone; none is a customer now)"
+DESTROYED_UNREAD = "The rows of destroyed customers could not be read now."
+
+
+def destroyed_beyond(count):
+    """ADR-0023 H-3 (S-7): the destroyed rows beyond the list's bound, counted and said."""
+    return "%d more destroyed rows are kept and not listed here (beyond the list's bound)." % count
+
+
+def customer_destroyed(day):
+    return "destroyed on %s: its store and its key deleted, not sanitised; its row keeps the day alone" % day
+
+
+def owed_lines(n):
+    return ("%d line(s) are owed to customers' own records by an act across the directory and a customer's store "
+            "(ADR-0023 decision 5): the timer's next pass writes them" % n)
 
 
 def customer_alarms(events, findings):
@@ -707,7 +964,8 @@ RESET_FACTOR = "Reset the second factor of another account"
 RESET = "Reset"
 ACCOUNT_NOT_HELD = "No other account of that name; nothing was changed."
 ENTER_MOVED = "The session was moved elsewhere at the same moment; it is not in this customer, and its record says so."
-CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open"}
+CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open",
+               "closed": "closed: an account stood"}   # ADR-0024 E-1: by the console, not taken by a giving
 CUSTOMER_CODE = "First administrator's code"
 MAKE_CODE = "Make another"
 CODE_WITHDRAWN = "The code was withdrawn, and the act is in the records."
@@ -755,6 +1013,26 @@ def record_customer_added(suffix):
 
 def record_customer_code(suffix, done):
     return "the first administrator's code of %s %s" % (suffix, done)
+
+
+THE_CONSOLE = "the console"   # ADR-0024 E-1: who closed it - no person did
+
+
+def record_code_stood(suffix):
+    """ADR-0024 E-1: a code closed because an account stood, never as taken: a line of the installation's record."""
+    return record_customer_code(suffix, "closed by the console: an account of it stood, and a first administrator is "
+                                        "made only where none does")
+
+
+RECORD_CODE_CLOSED = "the first administrator's code closed by the console: an account of the organisation stood"
+#                    ADR-0024 F-6: the customer's own record's
+
+
+def record_code_gave(suffix):
+    """ADR-0024 F-7: beside the line of a code the console closed - the account that stood was made by that very code,
+    whose giving had not ended yet. A line of the installation's record: it names no account."""
+    return record_customer_code(suffix, "had made the account that stood: the console closed it between the making and "
+                                        "the end of that code's own giving")
 
 
 def record_code_made(operator):
@@ -814,7 +1092,8 @@ OUTPUT_NONE = "No output is set."
 OUTPUT_ON = "On"
 OUTPUT_OFF = "Off"
 OUTPUT_STATE = "State"
-OUTPUT_ADDRESS = "Collector's address (https, a host name or an address, and its port)"
+OUTPUT_ADDRESS = ("Address (https, a host name or an address, and its port; a receiver's with its path, a "
+                  "collector's without)")
 OUTPUT_TOKEN = "Token"
 OUTPUT_TOKEN_KEEP = "Token (left empty: the one set is kept)"
 OUTPUT_INDEX = "Index (optional)"
@@ -859,12 +1138,14 @@ def output_token_at(at):
     return "A token is set (%s); it is never shown again." % at
 
 
-def output_waiting(events, findings):
-    return "%d alarm lines and %d findings of the server's own" % (events, findings)
+def output_waiting(events, findings, record=None):
+    said = "%d alarm lines and %d findings of the server's own" % (events, findings)
+    return said if record is None else "%s, and %d lines of the administrators' record" % (said, record)
 
 
-def output_from(events, findings):
-    return "after alarm line %d and finding %d" % (events, findings)
+def output_from(events, findings, record=None):
+    said = "after alarm line %d and finding %d" % (events, findings)
+    return said if record is None else "%s, and the record's line %d" % (said, record)
 
 
 def output_answered(status, text, code):
@@ -911,6 +1192,99 @@ def record_trial(sent, said):
     if not sent:
         return "a trial event not sent: %s" % said
     return "a trial event sent; the collector answered: %s" % ("success" if said is None else said)
+
+
+# ADR-0019: the forms that leave, the kinds of destination, the record's stream and the change told first
+FORM_WORDS = {"raqib2": "Raqib 2's own (the present form: JSON)", "ocsf": "OCSF 1.3.0 (JSON)", "cef": "CEF (text)"}
+KIND_WORDS = {"collector": "a Splunk HTTP event collector", "receiver": "a receiver of an HTTPS POST"}
+OUTPUT_FORM = "Form"
+OUTPUT_KIND = "Kind of destination"
+OUTPUT_FORMS_SAID = {
+    "raqib2": ("Raqib 2's own: each line whole as the server keeps it (a command, and a secret in it, as it is), the "
+               "endpoint's name and host name, the kind; each finding of the server's own with its words; each line "
+               "of the administrators' record."),
+    "ocsf": ("OCSF 1.3.0, as JSON: the engine's findings, a source's findings and holes as Detection Findings, other "
+             "kinds as Base Events, by the engine's own mapping (README); the line whole in raw_data - a command, "
+             "and a secret in it, leave there as they do today; the server's own findings as Detection Findings by "
+             "their kind and number; the record's lines as Base Events. A line that lacks what the class requires "
+             "leaves as a Base Event with the gap named; a level not read is Unknown; a time not read is the time "
+             "of receipt, said as such. Not checked against the standard's own files or its validator."),
+    "cef": ("CEF, as text: the product and its number, a class (the rule's id, else the kind), the kind's own words, "
+            "a level by one fixed table; fixed keys for the time, the endpoint, the program and its number, the "
+            "event's id, the summary (a command in it, and a secret, as it is), the techniques as declared, what was "
+            "not read, and the line's digest, which finds the whole line on this console - CEF does not carry the "
+            "whole line. A control or a character outside ASCII is replaced and counted; each value and each line "
+            "has a bound, and what is cut is marked and counted."),
+}
+OUTPUT_KINDS_SAID = {
+    "collector": ("A collector takes every form as its events, at its own path, its token in its own header."),
+    "receiver": ("A receiver takes an HTTPS POST of lines - JSON, or CEF's text - at the path given in its address "
+                 "(no query, name-and-password or fragment: no credential is ever in an address); its secret is "
+                 "sent in a header (Authorization: Bearer), sealed as a token is and never shown again. Any answer "
+                 "of success moves the marks; a batch refused for its form (400, 413, 415, 422) is sent one by one "
+                 "and what is refused is set aside. An index, a source and a source type are a collector's alone."),
+}
+OUTPUT_KEY_SAID = ("In OCSF and in CEF every line carries a key that stays the same - its stream and its order "
+                   "number, as alarm:12, finding:3 or record:7 (OCSF's unmapped.raqib2.key, CEF's externalId); the "
+                   "present form carries in its place its stream (raqib2: alarm, finding or record) and its order "
+                   "number (seq), as before. A line may arrive twice, and a receiver drops a line whose key it holds "
+                   "already.")
+OUTPUT_RECORD_SAID = ("The administrators' record leaves too, as a third stream: each line's order, when, who, what, "
+                      "its digest and the digest before it, so that a break in what was received can be seen outside "
+                      "this console; its chained line is not sent. No pass of sending writes a line of it, but one: "
+                      "the answer to a trial a person asked (ADR-0011 A-5). A change of the output's address, form, "
+                      "kind of destination, path or trust, or its turning off, is kept with the destination before "
+                      "and sent first, as its own line of the record, to that destination, in one call within the "
+                      "call's bound, at the server timer's next pass for this organisation (a tick every 30 seconds; "
+                      "a pass may wait behind others, at most 8 at once). Until then nothing leaves by the new "
+                      "settings, a trial among it, and turning the output off or another change of its destination "
+                      "is refused. Then the change takes effect, whether or not it was taken - where it was not, an "
+                      "alarm of the server's own says so and leaves by the output as it is now. A new secret and a "
+                      "collector's own index, source and source type are not told first.")
+OUTPUT_RECEIVER_WRONG = ("The receiver's address is not one the output takes: https, a host name or an address, a port "
+                         "from 1 to 65535, and a path of letters, digits and . _ ~ - - no query, user or fragment.")
+OUTPUT_SECRET = "Token, or a receiver's secret"
+OUTPUT_PATH_SHOWN = "Path"
+OUTPUT_WAITS_TOLD = ("A change of the output's destination waits to be told to the destination before; the server's "
+                     "timer sends it at its next pass for this organisation. Until then turning the output off and "
+                     "another change of its destination are refused; set it again then.")
+OUTPUT_SECRET_AGAIN = ("Enter the token or the secret again: a change of the address (its name, port or path), of the "
+                       "kind of destination or of the trust would send the one held to a destination it was not "
+                       "entered for. Nothing was changed.")
+OUTPUT_TRIAL_TOLD = ("A change of the output is being told to the destination before; a trial is not sent by the "
+                     "new settings before that. Ask it again when the change has been told.")
+OUTPUT_TOLD_WAITING = "A change waits to be told to the destination before (the record's line)"
+OUTPUT_TOLD_LAST = "The last change told to the destination before"
+OUTPUT_TOLD_TAKEN = "taken by the destination before"
+OUTPUT_TOLD_GONE = "the change's line of the record was not found"
+OUTPUT_COUNTED = "Counted in what was sent"
+OUTPUT_COUNTS_NOT_FAILURE = ("What was not read, cut or replaced is counted, never a failure: the line still leaves, "
+                             "and the console holds it whole.")
+
+
+def output_all_refused(count, said):
+    """ADR-0019 A-3: a batch sent one by one of which no line was taken - the output's failure, nothing set aside."""
+    return "the destination took none of %d lines sent one by one: %s" % (count, said)
+
+
+def output_told_not(said):
+    return "not taken by the destination before: %s" % said
+
+
+def output_receiver_answered(status, text):
+    said = "the receiver answered %d" % status
+    if text:
+        said += ": %s" % text
+    if status in (301, 302, 303, 307, 308):
+        said += " (a redirect: not followed)"
+    return said
+
+
+def output_counted(unread, cut, replaced, based, since=None):
+    """ADR-0019 decision 9, A-8: the counts of what was sent, and since when they were counted."""
+    return ("%d lines with a key not read; %d values cut; %d characters replaced; %d lines sent as a Base Event for "
+            "what their class lacked - since %s" % (unread, cut, replaced, based, since or
+                                                    "the store's tenth form (its step)"))
 
 
 def record_private(allowed, operator):
@@ -1010,6 +1384,10 @@ def policy_engine_refused(said):
     return "The engine refuses it: %s" % said
 
 
+POLICY_NO_PLACE = ("A policy is judged on a database server in the installation's own private folder, the state's "
+                   "(--state): this console was given none, so nothing was judged nor kept (ADR-0023 K-8).")
+POLICY_NOT_SERVED = ("The customer's store is not served now (detached or destroyed at the machine, or not served): "
+                     "nothing was judged nor kept (ADR-0023 M-4).")
 POLICY_BUSY = ("The engine is judging a policy on this server now: nothing was kept. Ask again in a moment.")   # A-1:
 # words of nobody's
 
@@ -1041,7 +1419,31 @@ LOG_JUDGING_UNENDED = ("a policy's judging passed its bound of %g s and was ende
                        "it")   # C-13
 POLICY_ANSWER_LACKING = ("The engine's judging answered without what its answer must hold (a fault of the server's "
                          "own child): nothing was kept.")   # C-13
-LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s (%s)"            # A-5
+LOG_POLICY_FOLDER_LEFT = "the folder of a policy's judging could not be removed: %s, under %s (%s)"   # A-5; M-9: its
+#                         own name and where it lies (JUDGING_UNDER), never a path that holds a customer's identifier
+JUDGING_UNDER = {"customer": "a customer's store folder", "installation": "the installation's judging folder"}   # M-9
+LOG_JUDGING_EMPTIED = ("the installation's judging folder emptied at the console's start, before it serves: %d folders "
+                       "of a policy's judging left by an earlier run removed (ADR-0023 M-10)")
+LOG_JUDGING_STRANGER = ("the installation's judging folder holds %s, which is not a folder of a policy's judging: left "
+                        "as it is (ADR-0023 M-10)")
+LOG_JUDGING_UNJUDGED = ("the installation's judging folder, or the closed folder that holds it, is not the service's "
+                        "alone (a link, not a folder, another user's, or open to others): nothing in it was removed at "
+                        "the console's start (ADR-0023 M-10, N-7)")
+LOG_JUDGING_UNLISTED = ("the installation's judging folder could not be listed (%s): nothing in it was removed at the "
+                        "console's start (ADR-0023 N-7)")
+LOG_JUDGING_HELD = ("the installation's judging folder is held by another console now (its lock, taken without "
+                    "waiting, was not had): nothing in it was removed at this console's start; more than one console "
+                    "on one state is not supported (ADR-0023 N-8)")
+LOG_JUDGING_UNLOCKED = ("the installation's judging folder cannot be held by a lock on this system: nothing in it was "
+                        "removed at the console's start (ADR-0023 N-8)")
+# ADR-0028 C-1: said first by `raqib2 server run`, and in its log, on a system whose files have no such modes
+NOT_MADE_FOR_THIS_SYSTEM = ("the console is not made for this system: it is built for Linux alone (ADR-0028 "
+                            "C-1). The key folder and its keys, the stores' files, and whose they are, are NOT "
+                            "judged here: who else on this machine can read or change them is not known to it")
+LOG_JUDGING_NOT_HELD = ("the installation's judging folder is not held by this console's lock at a judging - %s: the "
+                        "judging goes on in it, and this is said once while the console runs (ADR-0023 O-1)")
+JUDGING_NOT_HELD = {"held": "another console holds it", "unlocked": "the system gives no such lock",
+                    "unopened": "the folder could not be opened (%s)"}   # O-1: each said once
 
 
 def field_too_long(said, bound):
@@ -1258,12 +1660,13 @@ SETTINGS_CONSOLE = (
     ("Its people: accounts and their one role", "/accounts", "Accounts"),
     ("A second factor required of every account", "/accounts", "Accounts"),
     ("Your own second factor", "/second-factor", "Second factor"),
-    ("Enrolment tokens", "/enrolment", "Enrolment"),
-    ("Its machines: a machine added, by its system", "/enrolment", "Enrolment"),
-    ("An endpoint's credential withdrawn, and its group", "/fleet", "Fleet, then the endpoint's page"),
-    ("The output to a Splunk collector", "/output", "Output"),
+    ("Enrolment tokens", "/enrolment", TITLES["enrolment"]),   # ADR-0029 A-1: a place by its name in the list
+    ("Its machines: a machine added, by its system", "/enrolment", TITLES["enrolment"]),
+    ("An endpoint's credential withdrawn, and its group", "/fleet",
+     TITLES["fleet"] + ", then the endpoint's page"),
+    ("The output to a Splunk collector", "/output", TITLES["output"]),
     ("Groups, and each group's policy: rules switched, thresholds set, rules added, the agent's beat", "/groups",
-     "Groups"),
+     TITLES["groups"]),
 )
 SETTINGS_ALWAYS_SAID = ("The shell's for good (ADR-0012 decision 10): the console cannot run without them, cannot "
                         "undo a wrong one from a page, and a key typed into the page it protects protects nothing.")
@@ -1306,9 +1709,9 @@ def said_more(count, bound):
 TITLES["installation"] = "The installation"
 INSTALLATION_NAV = "Installation"
 INSTALLATION_INTRO = ("The installation's own settings: the console's certificate and its key, its address and its port, "
-                      "the proxy it stands behind, and what new machines are given to trust it by. Each can lock "
-                      "everybody out: each is judged before it is kept and tried before it takes force, and each has a "
-                      "way back that needs no page.")
+                      "the proxy it stands behind, and what new machines are given to trust it by.")
+INSTALLATION_LOCKS = ("Each can lock everybody out: each is judged before it is kept and tried before it takes "
+                      "force, and each has a way back that needs no page.")   # ADR-0029 C-2: in sight
 INSTALLATION_WHOSE_PROVIDER = ("They are the provider's: its operators set them here. No customer sees them or sets "
                                "them.")
 INSTALLATION_WHOSE_ORGANISATION = ("They are this organisation's administrators': the installation holds this "
@@ -1659,6 +2062,9 @@ def address_held(count):
 LOG_START_UNSAID = "ALARM: what the start fell back from could not be written in the store (%s): the log above says it"
 INSTALLATION_UNRECORDED = ("The act may have been done, and its line in the record could not be written: the database "
                            "did not take it. This page says what is in force now.")
+INSTALLATION_LINE_NOT_KNOWN = ("The act may have been done: this page says what is in force now. The store failed as "
+                               "the act's line in the record was written, and it is not known whether that was "
+                               "taken: the record may hold no line of it.")   # ADR-0024 D-2
 
 
 # --- ADR-0013 Amendment A -------------------------------------------------------------------------------------------
@@ -2091,3 +2497,1811 @@ def notices_nobody(count):
     return ("%d finding%s told to nobody: no person was known for %s - a tree of the system's own accounts, one whose "
             "owner could not be read, or no tree at all" % (count, "" if count == 1 else "s",
                                                            "it" if count == 1 else "them"))
+
+
+# --- ADR-0016: investigation - an endpoint's timeline, the search, ATT&CK as declared ------------------------------
+TITLES["timeline"] = "Timeline"
+TITLES["search"] = "Search"
+STATES.update({"jump": "CLOCK JUMPED", "absent": "SERVER ABSENT"})
+LINE_NOT_READ = "not read from the line"   # A-3: a name of its own (NOT_READ is the Endpoint page's "not read")
+NOT_HELD_READ = "what was read of this line is not held: read it from the line itself"
+TECHNIQUES = "Techniques"
+TECHNIQUES_NONE = "the endpoint's engine declared none"
+PROGRAM = "Program"
+LEVEL = "Level"
+TECHNIQUES_SAID = ("Techniques are shown as the endpoint's own engine declared them in the finding, from its catalog; "
+                   "the console keeps no table of its own. A technique is what a finding is consistent with, never that "
+                   "it happened. A rule added from the console declares none, and is shown so; a finding of the "
+                   "server's own is a finding of sight, not a technique.")
+READ_NOT_RECORDED = ("Reading this page is not yet written in the administrators' record; opening a timeline and each "
+                     "search are (ADR-0016 decision 5), and this page is next.")
+TIMELINE_OPEN = "Its timeline"
+SERVER_AT = "Server's time"
+SPAN = "Span"
+SPAN_HOURS = "The hours before now"
+TIME_EXAMPLE = "2026-11-28T10:00:00.000Z"   # ADR-0025 decision 6: the one written form's example, of UTC
+
+
+def time_example(offset):
+    """ADR-0025 decision 6: the example's instant written with its own offset (+04:00: 2026-11-28T14:00:00+04:00)."""
+    sign = -1 if offset[:1] == "-" else 1
+    minutes = 600 + sign * (int(offset[1:3]) * 60 + int(offset[4:6]))
+    return "2026-11-%02dT%02d:%02d:00%s" % (28 + minutes // 1440, minutes % 1440 // 60, minutes % 60, offset[:6])
+
+
+def time_ways(offset):
+    """ADR-0025 decision 6: the two ways a time is typed, the organisation's present offset as the example."""
+    return "UTC, as %s, or a time with its own offset, as %s" % (TIME_EXAMPLE, time_example(offset))
+
+
+def span_since(offset):
+    return "From (%s)" % time_ways(offset)
+
+
+SPAN_UNTIL = "To, not taken (either way, the same forms)"
+SPAN_SHOW = "Show"
+SPAN_TIME_WRONG = ("A span is given by its start and its end, each a time of UTC in the one written form, of ASCII "
+                   "digits, as 2026-11-28T10:00:00.000Z, or a time that carries its own offset, as "
+                   "2026-11-28T14:00:00+04:00, with no space before or after it - a time with neither is not read as "
+                   "the organisation's - or by the hours before now, of the list offered.")
+SPAN_ORDER = "A span's end comes after its start."
+
+
+def span_hours(hours):
+    return "%d h" % hours
+
+
+def span_too_long(days):
+    return "A span is at most %d days long here." % days
+
+
+def span_said(since, until):
+    return "From %s to %s, by the server's clock (the end not taken)." % (since, until)
+
+
+def timeline_intro(name):
+    return ("What the server holds of the endpoint %s in the span, newest first, in the order the server received it: "
+            "the lines it kept whole (alarms, holes, breaks - each with the server's time and the engine's own), its "
+            "own findings of the endpoint, each run as begun with how many lines were counted and not kept, and the "
+            "times the endpoint was not heard, as rows of their own - a quiet hour and a blind hour never look alike."
+            % name)
+
+
+TIMELINE_ON_THE_ENDPOINT = ("The lines counted and not kept are on the endpoint, in the engine's own file (ADR-0009); "
+                            "the server holds that they were counted.")
+TIMELINE_RECORD_ALONE = ("The acts of the administrators - an enrolment, a credential withdrawn, a move to a group, a "
+                         "policy made - are in the administrators' record alone, not in this timeline: the Record page "
+                         "holds them.")
+TIMELINE_QUIET = ("In this span the server kept no line of this endpoint - no alarm, no break - and judged no silence "
+                  "of it, and the server was judging through all of the span. Its other lines are on the endpoint.")
+TIMELINE_JUMPS_READ = ("A jump of the endpoint's clock is judged among the kept lines of a run read here alone, by "
+                       "their instants; a jump against a line not read is not seen.")   # A-12 (Q-10)
+TIMELINE_PERSON = "A timeline of an endpoint, not of a person: whose a tree is stays on the machine."
+TIMELINE_SOURCES = {"lines": "the kept lines", "findings": "the server's own findings of the endpoint",
+                    "absences": "the server's absences", "runs": "the runs of sending"}
+
+
+def timeline_bounded(source, most):
+    return ("%s reached the bound of %d rows: the older ones of the span are not shown, and nothing says how many. "
+            "Narrow the span." % (TIMELINE_SOURCES[source].capitalize(), most))
+
+
+def silent_between(heard, again):
+    return ("Not heard from %s to %s: what the endpoint did then is not known here; it is on the endpoint, where its "
+            "engine wrote it." % (heard, again))
+
+
+def silent_open(heard):
+    return ("Not heard since %s, and not heard again before the span's end: what the endpoint did since is not known "
+            "here." % heard)
+
+
+def silent_unknown(heard):
+    """A-10: a silence the server's findings at their bound cannot close: what is not known is said."""
+    return ("Not heard since %s; the server's own findings of the span reached their bound, so whether it was heard "
+            "again in the part not read is not known here." % heard)
+
+
+def silent_again(heard, again):
+    """A-10: a silence followed by another silence judged with no hearing again read between them."""
+    return ("Not heard since %s; another silence was judged at %s with no hearing again read between them." % (
+        heard, again))
+
+
+def run_begun(run, count, counted):
+    if counted is None:
+        return ("Run %s begun: %d lines counted; how many of them are held whole is not kept (begun before the server "
+                "kept runs' values)." % (run, count))
+    return ("Run %s begun: %d lines counted, %d of them not kept - they are on the endpoint." % (run, count, counted))
+
+
+def clock_jumped(before):
+    return ("The endpoint's clock jumped back: this line's own time is before %s, that of the line of its run the "
+            "server kept before it." % before)
+
+
+ABSENCE_SAID = ("The server judged no silence of any endpoint then, nor for the six minutes after it (its hold after an "
+                "absence): a blind time of the whole fleet.")   # ADR-0017 A-8 (G-3)
+SEARCH_INTRO = ("The organisation's kept lines - or, by a kind of the server's own, its own findings - in a span, "
+                "newest first. Every field is optional but the span; each is exact. A technique finds its "
+                "sub-techniques. The words are looked for in a line's summary, whatever their case.")
+SEARCH_FIELDS = {"endpoint": "Endpoint (its name, exactly)", "kind": "Kind", "rule": "Rule (its id, exactly)",
+                 "technique": "Technique (T1059 or T1059.001)", "level": "Level", "broken": "Chain",
+                 "program": "Program (exactly)", "words": "Words of the summary (at most 200 bytes)",
+                 "unread": "Not read from the line"}
+SEARCH_ANY = "any"
+SEARCH_BROKEN = {"yes": "a break", "no": "no break"}
+SEARCH_KINDS_LINES = "Kinds of a kept line"
+SEARCH_KINDS_SERVER = "Kinds of the server's own findings"
+SEARCH_GO = "Search"
+SEARCH_ROWS_NONE = "No row holds what was searched for in this span."   # A-3: a name of its own
+
+
+def search_rows_none_read(read):
+    """A-4: a search that met its bound and found nothing: nothing among the rows read, never in the span."""
+    return "No row among the %d read holds what was searched for; the older rows of the span were not read." % read
+
+
+SEARCH_ONE_SOURCE = ("A search reads one source: the kept lines, or - by a kind of the server's own - the server's "
+                     "own findings alone.")   # A-12 (Q-7)
+SEARCH_REFUSED = "The search was refused: what was given does not fit together."
+SEARCH_LINES = "Kept lines found"
+SEARCH_FINDINGS = "The server's own findings found"
+UNREAD_FIELDS = {"rule": "its rule", "level": "its level", "techniques": "its techniques", "time": "its own time",
+                 "program": "its program"}
+
+
+def search_wrong(fields):
+    """ADR-0016 decision 3: the fields a value did not fit, by name - never the value."""
+    return ("Refused: what was given does not fit %s: %s." % (
+        "the field" if len(fields) == 1 else "the fields", ", ".join(SEARCH_FIELDS[f] for f in fields)))
+
+
+def search_bounded(read, reached):
+    return ("The search met its bound: it read %d lines, back to those received at %s, and found the rows shown among "
+            "them; nothing older was read. Next reads on from there." % (read, reached))
+
+
+def search_read(read):
+    return "%d row%s read." % (read, "" if read == 1 else "s")
+
+
+READING_TIMELINE = "opened the timeline of the endpoint "   # A-7: how a reading's line begins, of each kind
+READING_SEARCH = "searched "
+
+
+def record_timeline(name, since, until, shown):
+    """ADR-0016 decision 5: an opening of a timeline - which endpoint, the span, how many rows were shown; never the
+    rows."""
+    return READING_TIMELINE + "%s from %s to %s (the server's clock): %d rows shown" % (name, since, until, shown)
+
+
+def record_search(source, fields, since, until, shown, words_given):
+    """ADR-0016 decision 5: a search - which fields, the span, how many rows were shown; never the rows, never the
+    words searched for."""
+    named = ", ".join("%s %s" % (k, v) for k, v in fields) or "no field"
+    return READING_SEARCH + ("%s by %s%s, from %s to %s (the server's clock): %d rows shown on its first page; the "
+                             "pages after it are read under this line" % (
+                                 "the server's own findings" if source == "findings" else "the kept lines", named,
+                                 "; words of a summary given, not written here" if words_given else "", since, until,
+                                 shown))
+SIGHT = "a finding of sight, not a technique"
+
+
+# --- ADR-0016 B-2 (P5.2): the Fleet's search button, its own word again ----------------------------------------------
+FLEET_FIND = "Find"
+
+# --- ADR-0017: a case and its export with a manifest ---------------------------------------------------------------
+TITLES["cases"] = "Cases"
+TITLES["case"] = "Case"
+STATES.update({"open": "OPEN", "closed": "CLOSED"})
+FINDING_KINDS["case exported"] = "a case exported: its manifest's SHA-256"
+READING_CASE = "opened the case "   # A-7: a case's page opened is a reading, under the hour's bound
+CASES_INTRO = ("A case is a named set of this organisation's kept lines, the server's own findings and runs, with "
+               "notes. It is open, or closed and never opened again: a new case is made from a closed one, with its "
+               "items. A case is never deleted: it holds no evidence of its own, and its acts are in the record.")
+CASES_NONE = "This organisation holds no case."
+CASES_LIST_UNRECORDED = ("This list says the cases' names and counts alone; opening a case's page is written in the "
+                         "administrators' record.")
+CASE_NUMBER = "Case"
+CASE_NAME = "Its name"
+CASE_STATE = "State"
+CASE_MADE = "Made (server's clock)"
+CASE_BY = "By"
+CASE_LINES = "Kept lines"
+CASE_FINDINGS = "The server's own findings"
+CASE_RUNS = "Runs"
+CASE_SIZE = "Bytes of its lines"
+CASE_NOTES = "Notes"
+CASE_MAKE = "Make a case"
+CASE_MAKE_DO = "Make it"
+CASE_NAME_WRONG = ("A case's name is a text of 1 to 200 bytes, with no space at an end, no control character - none "
+                   "below 32, none from 127 to 159 - and none of the characters that reorder what is read (U+061C, "
+                   "U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069); every other character is taken.")   # A-6
+CASE_NOT_HELD = "Not held: nothing was added."
+CASE_NOT_FOUND = "This organisation holds no such case."
+CASE_CLOSED_TAKES_NOTHING = "The case is closed: it takes nothing more, and is never opened again."
+CASE_READ = "Opening this page is written in the administrators' record (who, which case, how many items shown)."
+CASE_CHOSEN = "A case is a chosen set, not all that is held."
+CASE_ITEMS_LINES = "Its kept lines"
+CASE_ITEMS_FINDINGS = "Its findings of the server's own"
+CASE_ITEMS_RUNS = "Its runs of sending"
+CASE_ITEMS_NONE = "None."
+CASE_MORE = "More"
+CASE_NOTE = "Add a note"
+CASE_NOTE_FIELD = "The note (at most 4000 bytes; added, never changed; a case holds at most 200)"
+CASE_NOTE_DO = "Add the note"
+CASE_NOTE_WRONG = ("A note is a text of 1 to 4000 bytes, with no control character but a tab and a line's end - none "
+                   "other below 32, none from 127 to 159 - and none of the characters that reorder what is read "
+                   "(U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069); every other character is taken. "
+                   "Nothing was added.")   # A-6
+CASE_NOTED = "The note was added."
+CASE_CLOSE = "Close the case"
+CASE_CLOSE_DO = "Close it"
+CASE_CLOSE_ASK = ("Closing cannot be undone: a closed case takes nothing more and is never opened again; a new case can "
+                  "be made from it. Close it again here to confirm.")
+CASE_CLOSED_SAID = "The case is closed."
+CASE_ANEW = "Make a new case from it, with its items"
+CASE_ANEW_DO = "Make the new case"
+CASE_ANEW_ONLY_CLOSED = "A new case is made only from a closed one."
+CASE_EXPORT = "Export the case"
+CASE_EXPORT_DO = "Export it"
+CASE_EXPORT_SAID = ("One archive, made now and given once, kept nowhere on the server: every file named with its SHA-256 "
+                    "in a manifest. Your own password again, and your code where your second factor is on.")
+CASE_EXPORT_BOUNDS = ("An archive is at most 64 MiB and is made within 120 seconds, at most two at once. The time is "
+                      "judged between the store's reads, so one slow read can run past it; the two at once are counted "
+                      "in this console's process, not across consoles that share a database.")   # A-4 (F-13)
+CASE_EXPORT_OPEN = "This case is open: its archive is not called final; only a closed case's archive is."
+CASE_EXPORT_FINAL = "This case is closed: its archive is called final."
+CASE_EXPORTS = "Its exports"
+CASE_EXPORTS_NONE = "None yet."
+CASE_EXPORT_NUMBER = "Export"
+CASE_ARCHIVE_BYTES = "Bytes"
+CASE_MANIFEST = "The manifest's SHA-256"
+CASE_MANIFEST_SAID = ("The manifest's SHA-256 of each export is shown here, written in the record and said in a finding "
+                      "of the server's own - which leaves by the output where it is on - so that it reaches a reader "
+                      "by a road other than the archive. A manifest proves nothing to one who did not receive its "
+                      "digest so.")
+CASE_EXPORT_BUSY = "Two archives are being made now, the most at once: this one was refused; ask again in a moment."
+CASE_EXPORT_RACE = ("Another export of this case was made at the same moment; nothing of this one was given. Ask "
+                    "again.")
+CASE_SOURCE = "Made from case"
+CASE_CLOSED_AT = "Closed (server's clock)"
+CASE_ACTS = "Its acts, in the record"
+CASE_ADD = "Add to a case"
+CASE_ADD_CASE = "The case"
+CASE_ADD_LINES = "The kept lines' numbers"
+CASE_ADD_FINDINGS = "The server's findings' numbers"
+CASE_ADD_RUNS = "The runs' ids"
+CASE_ADD_DO = "Add them"
+CASE_ADD_SHOWN = ("Filled with what this page shows; what is taken out is not added. A thing added twice is one item.")
+CASE_ADD_NONE_OPEN = "No case of this organisation is open: make one on the Cases page."
+CASE_ADD_WRONG = ("What was given is not of its form: numbers - or, for runs, ids - apart by commas or spaces, at most "
+                  "2000 of a kind, and an open case of this organisation; nothing was added.")
+CASE_ADD_NOTHING = "Nothing was named: nothing was added."
+CASE_BOUNDS = ("A case holds at most 2000 kept lines, 2000 findings, 500 runs, 48 MiB of lines and 200 notes; an "
+               "adding past a bound is refused whole.")
+CASE_BOUND_WHAT = {"lines": "kept lines", "findings": "findings", "runs": "runs", "size": "bytes of lines",
+                   "notes": "notes"}
+
+
+def case_bound(what, most):
+    """ADR-0017 decision 2: an adding past a bound, refused whole, in words that name the bound."""
+    return ("Refused: the case would hold more than %d %s, its bound; nothing of this adding was added."
+            % (most, CASE_BOUND_WHAT[what]))
+
+
+def case_added(got):
+    said = "Added: %d kept lines, %d findings, %d runs." % (got["lines"], got["findings"], got["runs"])
+    if got["again"]:
+        said += (" %d of what was named %s in the case already: a thing added twice is one item." % (
+            got["again"], "was" if got["again"] == 1 else "were"))
+    return said
+
+
+def case_made(number):
+    return "Case %d was made." % number
+
+
+def case_anew_made(number):
+    return "Case %d was made from this one, with its items." % number
+
+
+def case_export_past(what, most):
+    """ADR-0017 decision 5: at a bound nothing is given; the page names the bound."""
+    if what == "size":   # A-4 (F-8): what can be done
+        return ("Refused: the archive would pass %d MiB, its bound; nothing was given, and the refusal is a line of the "
+                "record. What can be done: close this case and make a new one from it - it carries the items alone, "
+                "not the notes nor the acts - or make a new case and add fewer kept lines to it from the timeline "
+                "and the search." % (most // (1024 * 1024)))
+    if what == "entries":   # ADR-0021: a case's collected lines are a file each
+        return ("Refused: the archive would hold more than %d files, its bound; nothing was given, and the refusal is "
+                "a line of the record." % most)
+    return ("Refused: the archive was not made within %d seconds, its bound; nothing was given, and the refusal is a "
+            "line of the record." % most)
+
+
+def case_exported_said(export, digest):
+    return ("Export %d was given. Its manifest's SHA-256 is %s: it is shown here, in the record and in a finding of the "
+            "server's own." % (export, digest))
+
+
+def record_case_opened(number, name, shown):
+    """A-7: a case's page opened - which case, how many items shown; never the items."""
+    return READING_CASE + "%d (%s): %d items shown" % (number, name, shown)
+
+
+def record_case_made(number, name):
+    return "made the case %d (%s)" % (number, name)
+
+
+def record_case_added(number, name, got):
+    return ("added to the case %d (%s): %d kept lines, %d findings, %d runs, %d bytes of lines; %d named were in it "
+            "already" % (number, name, got["lines"], got["findings"], got["runs"], got["size"], got["again"]))
+
+
+def record_case_noted(number, name, n, digest):
+    """Decision 1: a note added - its number and the SHA-256 of its bytes; never its words."""
+    return "noted in the case %d (%s): note %d, its SHA-256 %s" % (number, name, n, digest)
+
+
+def record_case_closed(number, name):
+    return "closed the case %d (%s): it takes nothing more" % (number, name)
+
+
+def record_case_anew(new, name, old, old_name):
+    return "made the case %d (%s) from the closed case %d (%s), with its items" % (new, name, old, old_name)
+
+
+def record_case_exported(number, name, export, state, counts, size, digest):
+    """Decision 7: who (the line's own), the case, the counts, the bytes and the manifest's digest - never a line's
+    content."""
+    return ("exported the case %d (%s), %s: export %d, %d kept lines, %d findings, %d runs, %d bytes of lines; the "
+            "archive %d bytes; its manifest's SHA-256 %s" % (number, name, "closed, final" if state == "closed" else
+                                                             "open, not final", export, counts["lines"],
+                                                             counts["findings"], counts["runs"], counts["size"], size,
+                                                             digest))
+
+
+def record_case_refused(number, name, what, most):
+    return "was refused an export of the case %d (%s): %s" % (number, name, {
+        "size": "the archive would pass %d MiB" % (most // (1024 * 1024)),
+        "time": "the archive was not made within %d seconds" % most,
+        "busy": "%d archives were being made at once" % most}[what])
+
+
+def case_exported_detail(who, number, name, export, digest, size):
+    """Decision 3: the finding of the server's own that says an export's manifest's digest, by a second road."""
+    return "by %s: the case %d (%s), export %d: its manifest's SHA-256 %s; the archive %d bytes" % (
+        who, number, name, export, digest, size)
+
+
+# decision 9: what the export does not hold; decision 10: no signature, and what a manifest proves - on the page and in
+# the archive alike
+ARCHIVE_HOLDS_NOT = (
+    "The quiet lines are on the endpoint: counted, and not held here - a run's count less its lines held whole "
+    "(D-12).",
+    "Whose a tree is stays on the machine.",
+    "Each line is what an endpoint said, as the console holds it.",   # A-5 (F-6)
+    "Nothing was removed by age: retention is not built.",
+    "Techniques are as the endpoint's engine declared them.",
+    "A case is a chosen set, not all that is held.",
+    "Lines are an agent's own text: open them as text, never as anything that runs what it reads.")
+ARCHIVE_NOT_SIGNED = "Nothing is signed: the product holds no key of its own to sign with."
+ARCHIVE_CAN = (
+    "that the files are those the manifest names and unchanged since it was made - if the manifest's SHA-256 reached "
+    "you by another road (the console's page, its record, a finding of its own sent by its output);",
+    "each kept line's digest against its bytes;",
+    "the server's own findings' chain over the case's range, link by link;",
+    "the record's lines of the case's acts, and their links where they are neighbours;",
+    "with an endpoint's own files, each run proved by the file whose first lines make its chain value, and each "
+    "kept line among the lines a file's runs counted; what no file given proves is not proved, never disproved.")
+ARCHIVE_CANNOT = (
+    "that the server held these lines as they were sent;",
+    "that an endpoint's lines are true;",
+    "that nothing was left out;",
+    "a run's chain value without the endpoint's own file;",
+    "a finding's alarm and moment: its chained line holds its tenant, its number, its time, its kind, its endpoint, "
+    "when it was last heard, its beat, its detail and its link, and not those two;",
+    "the store's own check of the findings' chain written in export.json: it is the server's word of itself.")
+ARCHIVE_CHAIN_RULE = ("A run's chain value: before its first line it is the word first; after each line, the SHA-256, in "
+                      "small hexadecimal digits, of the value before, one space, and the line's digest - the SHA-256 "
+                      "of the line's bytes without its line's end (a newline, and one carriage return before it). A "
+                      "run's lines are the first lines of its count in the endpoint's file.")
+ARCHIVE_FILES = (
+    ("ABOUT.txt", "these words, the same in every archive"),
+    ("case.json", "the case: its name, its state, who made and closed it, its items and its notes"),
+    ("export.json", "when, by whom and the export's number; the heads of the record and of the server's findings then; "
+                    "the counts; the findings' chain over the case's range, or why it is left out, and the store's "
+                    "own check of it - the server's word of itself"),
+    ("lines.jsonl", "each kept line's own columns of the server: its number, its endpoint, when received, its digest, "
+                    "its chain's links, its break, its file"),
+    ("lines/", "each kept line exactly as kept, byte for byte, named by its number"),
+    ("findings.jsonl", "the server's own findings of the case, as kept, each with its line and its link"),
+    ("findings-chain.jsonl", "the link of every finding of the organisation from the case's first to its last"),
+    ("runs.jsonl", "each run's count, how many of its lines are held whole, and its chain value or that it is not "
+                   "kept - as at the export: a run still sending counts more later, and a later export says more"),
+    ("record.jsonl", "the administrators' record's lines of the case's acts, as kept"),
+    ("collections.jsonl", "where the case holds a collection (ADR-0021): each collection's request, its state, its "
+                          "proof and the words of what was not given"),
+    ("collected/N/lines", "the lines a collection N gave, exactly as given, each with its line's end, in the order of "
+                          "their places in the agent's run"),
+    ("collected/N/proof.jsonl", "the fold before its first line (the endpoint's word), the digests after its last, and "
+                                "the mark or snapshot the server folds to"),
+    ("MANIFEST.sha256", "every other file with its SHA-256, in the form sha256sum -c reads, from inside this folder"))
+ARCHIVE_VERIFY = ("raqib2 verify ARCHIVE checks it offline, on the standard library alone (--file ENDPOINT FILE gives "
+                  "an endpoint's own file, again for each of its files; --digest SHA256 the manifest's digest received "
+                  "by another road): it ends 0 where it agrees and the digest is the one given, 3 where it agrees with "
+                  "itself and no digest was given, 1 where it does not agree, 2 where it cannot be read; its last line "
+                  "names each check not made.")   # A-2
+ARCHIVE_RUNS_SAID = "the runs are as at the export: a run still sending counts more later"   # A-5 (F-9)
+
+
+def archive_about():
+    """Decisions 3, 9, 10: the fixed words of an archive - what it is and is not - the same in every archive."""
+    out = ["Raqib 2 - the export of a case", "",
+           "What this is: one archive of one case of one organisation, made by the console when asked, in memory, "
+           "given once and kept nowhere on the server. Its folder holds:"]
+    out += ["  %s - %s" % (name, said) for name, said in ARCHIVE_FILES]
+    out += ["", "What it does not hold:"] + ["- " + said for said in ARCHIVE_HOLDS_NOT]
+    out += ["", ARCHIVE_NOT_SIGNED, "", "A reader can check:"] + ["- " + said for said in ARCHIVE_CAN]
+    out += ["", "A reader cannot check:"] + ["- " + said for said in ARCHIVE_CANNOT]
+    out += ["", ARCHIVE_CHAIN_RULE, "", ARCHIVE_VERIFY, ""]
+    out += ["Collections (ADR-0021):"] + ["- " + said for said in COLLECT_ABOUT] + [""]
+    return "\n".join(out)
+
+
+def archive_chain_left_out(links, most):
+    return ("left out: the findings' chain over the case's range holds %d links, past its bound of %d" % (links, most))
+
+
+ARCHIVE_STATE = {"open": "the case is open: this archive is not final", "closed": "the case is closed: this archive is "
+                 "final"}
+ARCHIVE_RUN_NOT_KEPT = "not kept: the run was begun before the server kept runs' values"
+ARCHIVE_RUN_UNPROVEN = "not kept: a gap of the run came without its digest"
+ARCHIVE_LINE_DIGEST_ONLY = "only its digest came: the line is on the endpoint"
+ARCHIVE_CAN_SAID = "What a reader of an archive can check:"
+ARCHIVE_CANNOT_SAID = "What a reader of an archive cannot check:"
+
+
+# --- ADR-0018: general reports, with statistics; an organisation's own time (D-14, D-21, D-22) -----------------------
+TITLES["reports"] = "Reports"
+TITLES["provider-reports"] = "The provider's report"
+WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+REPORT_KINDS = {"sight": "The fleet's sight", "alarms": "Alarms kept", "endpoints": "Alarms by endpoint and by group",
+                "places": "Protected places", "acts": "The administrators' acts",
+                "cases": "Notices to persons, and cases"}
+REPORT_GRAINS = {"day": "by day", "week": "by week", "month": "by month", "period": "as one period"}
+PROVIDER_SPANS = {"day": "a day", "week": "a week", "month": "a month", "period": "a period"}
+REPORTS_INTRO = ("Reports of this organisation over a span of its own days - by day, by week, by month, or as one "
+                 "period - each a count of what the console keeps, with the sight of its time beside every count. A "
+                 "report is shown here, and can be taken as one file (comma-separated, UTF-8).")
+REPORTS_WHAT_NOT = ("What the console does not keep is not counted, and no report shows it: a rate by event or by line; "
+                    "endpoints heard on a day (a heartbeat is not kept); findings over a time the server was blind, an "
+                    "endpoint silent or the timer not passing; notices in a span; findings by the group an endpoint was "
+                    "in then; a list of the most that drops its tail in silence. Nothing is removed by age yet.")
+REPORTS_RECORDED = ("Opening a report and taking its file are each written in the administrators' record - who, the "
+                    "kind, the span, the rows - under the hour's bound of readings.")
+REPORT_NOT_SENT = ("Nothing is scheduled, mailed or sent: a report is made when it is asked here, and the console makes "
+                   "no call out for it.")
+REPORT_KEPT_STORED = ("Counted from what the console keeps: the lines that carry an alarm or break their chain, its own "
+                      "findings, each run's count, the record and the cases (D-12).")
+REPORT_OTHER_PAGES = ("Days, weeks and months are cut here by the organisation's own zone (Settings); every page of "
+                      "the organisation shows its times in that zone, each with its offset, but a time inside a kept "
+                      "line, which stands as it was written, in UTC. Every time is kept and sent in UTC, and so is "
+                      "every time of a report's file but its days, which are the zone's.")
+REPORT_PERSON = ("A report by endpoint or by program is knowledge of a person's doings (T-16): it is allowed, and it "
+                 "is written in the record.")
+REPORT_KIND = "Report"
+REPORT_GRAIN = "Cut"
+REPORT_FIRST = "First day"
+REPORT_LAST = "Last day"
+REPORT_DAYS_FORM = "YYYY-MM-DD, the organisation's own days, both taken"
+REPORT_SHOW = "Show"
+REPORT_FILE = "Take as a file"
+REPORT_GRAIN_WRONG = "Refused: a report is cut by day, by week, by month, or as one period."
+REPORT_KIND_WRONG = "Refused: a report is one of the six of the list."
+REPORT_SPAN_ORDER = "Refused: a span's last day comes on or after its first."
+
+
+def report_day_range(first, last):
+    """A-2 (F-10): a day out of the range a report can cut, said in words."""
+    return "Refused: a report cuts the days from %s to %s alone; a day before or after them is not taken." % (
+        first, last)
+
+
+REPORT_FAULT = ("The report could not be made: the store failed while it was read. Nothing of it is shown; the reading "
+                "is written in the record. Ask again; if it fails again, the server's log says the kind of the fault.")
+REPORT_DAY_WRONG = ("Refused: a day is given as YYYY-MM-DD, in ASCII digits, a real day of the calendar, with no space "
+                    "before or after it.")
+REPORT_ZONE_ODD = "Refused: the organisation's zone does not cut this span into days that follow one another."
+REPORT_ZONE_GONE = ("Refused: the zone this organisation's days are cut by is not one this server knows now; its "
+                    "administrator sets it again on the Settings page.")
+REPORT_SERVER_BUSY = ("Refused: the server is making as many reports as it makes at once; ask again in a moment.")
+
+
+def report_busy(each):
+    """A-6: an organisation's own makings, or the provider's, at their bound - judged by what it makes alone."""
+    return "Refused: %d reports of yours are being made at once, the most made at once; ask again in a moment." % each
+
+
+
+
+def report_span_long(days):
+    return "Refused: a span is at most %d days." % days
+
+
+def report_by_day_long(days):
+    return "Refused: by day a span is at most %d days; show it by week or by month." % days
+
+
+def report_span_said(first, last, grain, zone, week):
+    return "From %s to %s (both taken), %s, by the organisation's own days in the zone %s; its week begins on %s." % (
+        first, last, REPORT_GRAINS[grain], zone, WEEKDAY_NAMES[week])
+
+
+def report_past(what, most):
+    """Decision 3, A-3, A-8: a span past a bound measured on the indexes - refused in words, never counted in part; the
+    measure stopped at its bound, so the count is said as more than it."""
+    return ("Refused: the span holds more than %d %s, the bound a report counts; nothing of it was counted. Narrow "
+            "the span." % (most, {"lines": "kept lines", "findings": "of the server's own findings",
+                                  "record": "lines of the record"}[what]))
+
+
+def report_sight_past(most):
+    return ("Refused: the organisation holds more than %d endpoints, or the server's own findings of sight in the span "
+            "pass the bound read; nothing of it was counted." % most)
+
+
+def report_groups_past(most):
+    return ("Refused: more than %d kinds hold it in the span: the table is not shown rather than cut. Narrow the span."
+            % most)
+
+
+def report_others(count):
+    return "the others: %d more" % count
+
+
+REPORT_FROM = "From"
+REPORT_TO = "To (taken)"
+REPORT_SAID = "Said"
+REPORT_COUNTS = {"enrolled": "Endpoints enrolled", "gaps": "Gaps its agents said", "holes": "Holes of capture kept",
+                 "unwritten": "Findings not written (past their bound)", "breaks": "Breaks of a chain",
+                 "digests": "Lines that came as a digest alone", "alarms": "Alarms kept",
+                 "reaches": "Reaches of a protected place", "record": "Lines of the record",
+                 "made": "Cases made", "anew": "Cases made anew", "closed": "Cases closed", "exported": "Cases exported",
+                 "refused": "Exports refused"}
+REPORT_CASE_ACTS = (("made", "made"), ("anew", "made from"), ("closed", "closed"), ("exported", "exported"),
+                    ("refused", "refused"))
+REPORT_SIGHT_COLUMNS = ("Server blind (min, with the hold)", "Past the timer's pass (min)",
+                        "Endpoints silent for part", "Their silent minutes")
+REPORT_NOT_OVER = "not over"
+REPORT_NOT_BEGUN = "not begun"
+REPORT_BEFORE_MADE = "before the organisation was made"
+REPORT_BY_TIME = "By time"
+
+
+def report_clocks(hours, days):
+    return "the clocks changed: %g hours, not %d" % (hours, 24 * days)
+
+
+def report_none_unseen(seen):
+    """Decision 4: a row that counts nothing over a time not wholly seen - never nothing alone."""
+    parts = []
+    if seen["blind"]:
+        parts.append("the server blind for %d min" % seen["blind"])
+    if seen["past"]:
+        parts.append("%d min past the timer's last pass" % seen["past"])
+    if seen["silent"]:
+        parts.append("%d endpoint%s silent for %d min" % (seen["silent"], "" if seen["silent"] == 1 else "s",
+                                                           seen["silent_minutes"]))
+    return "none kept, not seen for so long: " + ", ".join(parts)
+
+
+def report_sight_said(seen):
+    return ("Over the span: the server blind for %d min (each absence with its hold), %d min past the timer's last "
+            "pass, %d endpoint%s silent for part of it, %d silent minutes in all." % (
+                seen["blind"], seen["past"], seen["silent"], "" if seen["silent"] == 1 else "s",
+                seen["silent_minutes"]))
+
+
+REPORT_NO_HEARTBEAT = ("A heartbeat is not kept (D-12): an endpoint not judged silent is not shown as heard; what is "
+                       "shown is what the server judged.")
+
+
+def report_blind_now(count, of):
+    return "Endpoints whose engine says it is blind to something, now (not of the span): %d of %d." % (count, of)
+
+
+REPORT_ALARMS = "Alarms kept"
+REPORT_ROW = "Row"   # A-5: a named row, or one of the console's own, kept apart
+REPORT_ROW_NAMED = "named as it came"
+REPORT_ROW_FIXED = "the console's own row"
+REPORT_BY_RULE = "By rule"
+REPORT_BY_LEVEL = "By level"
+REPORT_BY_TECHNIQUE = "By technique, as declared"
+REPORT_BY_PROGRAM = "By program"
+REPORT_TECHNIQUES_NOTE = ("A line that declares several techniques is counted under each: this table's total may pass "
+                          "the alarms'.")
+REPORT_BY_ENDPOINT = "By endpoint"
+REPORT_ENDPOINT = "Endpoint"
+REPORT_BY_GROUP = "By the group each endpoint is in now"
+REPORT_GROUP = "Group, now"
+REPORT_GROUP_NOW = ("The groups are as they are now: the group an endpoint was in at the time is not kept, so an "
+                    "endpoint moved since is counted under its group of now.")
+REPORT_REACHES = "Reaches"
+REPORT_REACHES_BY_ENDPOINT = "Reaches of a protected place, by endpoint"
+REPORT_REACHES_BY_RULE = "Reaches of a protected place, by rule"
+REPORT_PLACES_NOW = "Protected places by state, as each endpoint last said them"
+REPORT_PLACE_STATES = {"watched": "places watched", "not protected": "places not protected"}
+REPORT_ENDPOINTS_SAID = "endpoints that said"
+REPORT_ENDPOINTS_UNSAID = "endpoints that never said"
+REPORT_WHAT = "What"
+REPORT_COUNT = "Count"
+REPORT_AS_NOW = "As last said, now - not of the span."
+REPORT_PLACES_SAID = ("A place is counted by its state alone: no label leaves the endpoint's own words here (T-15). A "
+                      "reach is a kept line of the engine's rule of a protected place.")
+REPORT_ACTS_BY_KIND = "The administrators' acts by kind"
+REPORT_ACT_KIND = "Kind"
+REPORT_LINES = "Lines"
+REPORT_NOTICES_TITLE = "Notices to persons, as each endpoint last said them since its service began"
+REPORT_NOTICES = {"made": "notices made for a person", "policy": "findings not shown, by the policy's word",
+                  "nobody": "findings told to nobody: no person known"}
+REPORT_NOTICES_SAID = ("The notices are the totals each endpoint last said since its service began: they are not of "
+                       "this span, and an endpoint begun again counts from nought.")
+
+
+def report_chain(count, problems):
+    """Decision 2 (e): whether the record's chain over the span is whole."""
+    if not count:
+        return "The record holds no line in this span: there is no chain of it to check."
+    if problems is None:   # A-2: said, never a fault
+        return ("The record's chain over the span could NOT be checked whole: its lines pass what a report checks, or "
+                "the store failed in the check. Its %d lines are counted; their chain is not said whole." % count)
+    if not problems:
+        return "The record's chain over the span - its %d lines and their link to the line before them - is whole." % (
+            count)
+    return "The record's chain over the span is NOT whole: %d problem%s, the first: %s" % (
+        len(problems), "" if len(problems) == 1 else "s", problems[0])
+
+
+# Decision 2 (e): the one fixed table of the record's own words - each kind and the words its lines begin with, first
+# that fits; a line of no known form is other, never dropped. A test holds every line of the record's words to a kind.
+RECORD_OTHER = "other: of no known form"
+RECORD_KINDS = (
+    ("signing in and out", ("signed in", "signed out", "a sign-in: ", "first run: ")),
+    ("second factors", ("second factor", "a second factor could not be checked")),
+    ("accounts", ("account added: ", "account's sessions ended: ", "account marked break-glass: ",   # ADR-0022
+                  "account no more break-glass: ", "account unbound from its provider's subject: ",
+                  "account removed: ", "own password changed: ", "a role changed by an administrator: ")),   # ADR-0024
+    ("enrolment and machines", ("enrolment token ", "an enrolment token ", "the endpoint's bundle fetched",
+                                "the Windows endpoint's bundle fetched", "the script of the token ",
+                                "the script for Windows of the token ", "endpoint enrolled: ",
+                                "endpoint's credential withdrawn: ")),
+    ("groups, policies and an endpoint's group", ("group ", "policy of the group ", "endpoint ")),
+    ("the output", ("the output to the collector: ", "a trial event ", "an output to a private network's address ")),
+    ("the provider's operators", ("the provider's operator ", "the organisation was made by the provider's operator ",
+                                  "a first administrator's code made by ", "the first administrator's code withdrawn by ",
+                                  "the first administrator's code closed by ",   # ADR-0024 F-6
+                                  "the provider read ")),
+    ("readings: timelines, searches, cases and reports", ("opened the timeline of the endpoint ", "searched ",
+                                                         "opened the case ", "opened the report ",
+                                                         "took the report ", "was refused a reading: ",
+                                                         "was refused a timeline, a search or a case: ")),
+    ("cases", ("made the case ", "added to the case ", "noted in the case ", "closed the case ", "exported the case ",
+               "was refused an export of the case ",
+               "asked collection ", "the endpoint began to give collection ", "withdrew collection ",   # ADR-0021
+               "ended collection ")),
+    ("the organisation's own time", ("the organisation's own time set: ",)),
+    ("the installation's settings", ("the installation's settings", "a trust kept let go", "ALARM: ")),
+    ("reading tokens and their readings", ("made the reading token ", "ended the reading token ",   # ADR-0020
+                                           "a reading token ended by its date: ", "the reading token ")),
+    ("single sign-on", ("single sign-on", "a sign-in through the provider refused: ",   # ADR-0022
+                        "an account bound, for good, to its subject at the provider: ",
+                        "a role changed by the provider's claim: ", "no role by the provider's claim: ",
+                        "a fresh sign-in at the provider")),
+    ("the organisation's store at the machine", ("the organisation's store ",   # ADR-0023 decision 7, 8, E-5
+                                                 "the organisation's sealed fields ")),
+)
+RECORD_KIND_NAMES = tuple(name for name, _beginnings in RECORD_KINDS)
+
+READING_REPORT = "opened the report "
+READING_REPORT_FILE = "took the report "
+READING_REFUSED = "was refused a reading: "
+
+
+def record_reading_refused(most, until):
+    """A-7: the one line of an hour in which an account met the bound of the reading lines written for it."""
+    return READING_REFUSED + ("%d timelines, searches, cases and reports opened were written in the record for this "
+                              "account this hour, the most an hour holds; each is refused until %s" % (most, until))
+
+
+def reading_refused(most, until):
+    """A-7: the page's words of a reading refused at the bound of the record (T-7: a reading not recorded is worse
+    than one refused)."""
+    return ("Refused: %d timelines, searches, cases and reports of yours were written in the administrators' record "
+            "this hour, the most it takes of one account in an hour; a reading that is not recorded is not shown. Ask "
+            "again after %s (the server's clock)." % (most, until))
+
+
+def record_report(kind, span, rows, said=None, file=False):
+    """Decision 7: a report opened, or its file taken - who (the line's own), the kind, the span, the rows; never a
+    count of it."""
+    return (READING_REPORT_FILE if file else READING_REPORT) + "%s, %s: %s" % (
+        REPORT_KINDS.get(kind, kind) if kind != "provider" else PROVIDER_REPORT_TITLE, span,
+        said if said else "%d rows" % rows)
+
+
+PROVIDER_READ = "the provider read "
+
+
+def record_provider_read(operator, span):
+    """Decision 6 (T-7): one line a day, of each operator, in the customer's own record."""
+    return PROVIDER_READ + ("this organisation's counts, for its report across customers, by the provider's operator "
+                            "%s: %s (one line a day of each operator)" % (operator, span))
+
+
+READING_PROVIDER_MADE = "made the provider's report "   # A-6: an operator's readings, in the installation's record
+READING_PROVIDER_TAKEN = "took the provider's report "
+
+
+def provider_daily_unwritten(written, waiting):
+    """ADR-0019 A-10 (G-2), B-2 (Q-6): a fault partway through the lines a reading writes in each customer's record:
+    whether a customer's line of the day is written is read from that customer's own record when it is asked again."""
+    return ("The store failed while the line of this reading was written in each customer's own record: %d of %d were "
+            "written, and nothing of the report is shown. Ask again: each customer's own record says whether its line "
+            "of today is written, and the rest are written then, before the report is shown." % (written, waiting))
+
+
+def record_provider_report(span, read, others, file=False, said=None):
+    return (READING_PROVIDER_TAKEN if file else READING_PROVIDER_MADE) + (
+        "across customers: %s - %s" % (span, said if said else "%d customers read, each inside its own; %d more not read"
+                                       % (read, others)))
+
+
+def record_time_set(before, zone, week):
+    """A-11: the organisation's own time set - the zone and week before and after, since the change moves where a
+    day's alarms fall. before: {zone, week} as it was (UTC and Monday where none was set)."""
+    return ("the organisation's own time set: the zone %s, the week beginning on %s; before it the zone %s, the week "
+            "beginning on %s" % (zone, WEEKDAY_NAMES[week], before["zone"], WEEKDAY_NAMES[before["week"]]))
+
+
+def record_provider_time(before, zone, week):
+    return ("the provider's own time set: the zone %s, the week beginning on %s; before it the zone %s, the week "
+            "beginning on %s" % (zone, WEEKDAY_NAMES[week], before["zone"], WEEKDAY_NAMES[before["week"]]))
+
+
+ZONE_NOT_KNOWN = ("Refused: the zone is not one this server knows. A zone is given by its name in the common list of "
+                  "zones, as Asia/Muscat or Europe/London.")
+ZONE_NO_DATA = ("Refused: this server's system holds no data of time zones, so a zone other than UTC cannot be taken "
+                "here (on Debian and Ubuntu that data is the package tzdata).")
+WEEK_WRONG = "Refused: a week begins on one of the seven days."
+SETTINGS_TIME = "The organisation's own time (ADR-0018): the zone its reports' days are cut by, and its week's first day"
+SETTINGS_ZONE = "Zone (its name in the common list, as Asia/Muscat)"
+SETTINGS_WEEK = "A week begins on"
+SETTINGS_TIME_SET = "Set"
+SETTINGS_TIME_NOW = "Its time, now"
+TIME_SET = "The organisation's own time is set."
+
+
+def time_said(zone, week, at, by):
+    return "The zone %s; a week begins on %s%s." % (zone, WEEKDAY_NAMES[week], (
+        "; set at %s by %s" % (at, by)) if at else "; as none was given (UTC and Monday)")
+
+
+REPORT_CUSTOMER_UNREAD = "its counts could not be read"
+REPORT_LINE_UNWRITTEN = ("its counts were read, but the line of this reading could not be written in its own record: "
+                         "they are not shown (ADR-0023 C-1)")
+REPORT_CUSTOMER = "Customer"
+REPORT_SUFFIX = "Suffix"
+PROVIDER_COLUMNS = (("Endpoints enrolled",) + tuple("Alarms kept, %s" % level for level in
+                                                    ("high", "medium", "low", "info", "hole")) +
+                    ("Alarms whose level was not read", "Endpoints silent for part", "Their silent minutes",
+                     "Server blind (min, with the hold)", "Past the timer's pass (min)", "Gaps its agents said",
+                     "Breaks of a chain", "Cases made", "Cases exported", "Administrators' acts"))
+PROVIDER_TABLE = "Each customer, counts alone"
+PROVIDER_REPORT_TITLE = "The provider's report across customers"
+PROVIDER_REPORT_WHOSE = "the provider's, across its customers"
+PROVIDER_REPORT_SAID = ("One row for each customer, counts alone: no endpoint's name, no program, no rule's words, no "
+                        "line, no place, no person. Each customer is read inside its own, at most four at once; no read "
+                        "joins two customers (D-2, D-10). Each making is in the installation's record, and one line a "
+                        "day of each operator in the own record of each customer whose counts were read (ADR-0023 "
+                        "C-1).")
+def provider_read_apart(seconds_, at_once):
+    """ADR-0023 decision 6: where each customer's counts were read from, and how."""
+    return ("Each customer's store is its own (ADR-0023, D-10): each customer's counts are read from its own store, at "
+            "most %d at once, each by a deadline of %d seconds of its own; a customer not read in that time, not served "
+            "or of an older form is a row that says so, never left out and never a nought." % (at_once, seconds_))
+
+
+PROVIDER_READ_APART = provider_read_apart(10, 4)   # apart.REPORT_SECONDS, apart.AT_ONCE (a test holds them equal)
+
+
+def customer_not_reached(seconds_):
+    return "not reached in %d s: its store did not answer within its deadline (ADR-0023 decision 6)" % seconds_
+
+
+def customer_cut(seconds_, begun, what="page"):
+    """K-8 q-1: a customer not read because the bound on the whole page (or report) fell - never left out (rule 4)."""
+    return ("not read: the bound of %d s on the whole %s fell before its read %s (ADR-0023 K-8); nothing of it is "
+            "shown - ask again" % (seconds_, what, "ended" if begun else "began"))
+
+
+CUSTOMER_RUNNING = ("not read now: a read of it of this kind runs already, past its deadline or not yet ended - "
+                    "one at a time (ADR-0023 C-6)")
+CUSTOMER_CROWDED = ("not read now: eight reads of the installation's customers run past their deadline, and no "
+                    "other is begun until one ends (ADR-0023 C-6)")
+CUSTOMER_BUSY = ("its store is busy now: no connection came within its wait (ADR-0023 decision 5); nothing was read or "
+                 "done - ask again")
+LOG_CUSTOMER_UNREAD = "a customer's counts could not be read: a fault of the kind %s (its row says so)"
+LOG_PASS_LATE = ("ALARM: %d customer(s) whose timer's pass did not end within its deadline, or failed (ADR-0023 "
+                 "decision 6): each is a finding of the installation; the others were passed on time")
+PROVIDER_ONE_STORE = ("Each customer's store is its own (ADR-0023, D-10): the customers' counts are read from each "
+                      "one's store, one after another.")
+PROVIDER_REPORT_INTRO = ("Statistics across the customers, over a day, a week, a month or a period of the provider's "
+                         "own days.")
+PROVIDER_SPAN = "Span"
+PROVIDER_ON = "The day it holds (YYYY-MM-DD)"
+PROVIDER_TIME_TITLE = "The provider's own time"
+PROVIDER_TIME_SET = "The provider's own time is set."
+
+
+def report_customer_seen(c):
+    if not (c["blind"] or c["past"] or c["silent"]):
+        return ""
+    return report_none_unseen(c).replace("none kept, not seen for so long: ", "not wholly seen: ")
+
+
+def report_customers_others(count, shown, at_least=False):
+    """A-8: the customers past those shown, counted in the directory alone - said as at least where the count stopped
+    at its bound."""
+    return "%s%d more customers, not read in this report (the first %d by name are)" % (
+        "at least " if at_least else "", count, shown)
+
+
+FILE_REPORT = "Report"
+FILE_ORGANISATION = "Organisation"
+FILE_SPAN = "Span"
+FILE_ZONE = "Its days"
+FILE_MADE = "Made at (the server's clock, UTC)"
+FILE_BY = "By"
+FILE_SIGHT = "Sight"
+FILE_TIMER = "The server's timer"
+FILE_SAID = "Said"
+FILE_CELLS = "Cells"
+
+
+def file_zone(zone, week):
+    return ("cut by the zone %s, the week beginning on %s; what is kept, and every time of this file but its days, is "
+            "in the server's one time, UTC" % (zone, WEEKDAY_NAMES[week]))
+
+
+def file_cells(marked, replaced, mark):
+    return ("every cell is text; %d cell%s that would begin a formula %s given a leading %s; %d control or reordering "
+            "character%s replaced by U+FFFD" % (marked, "" if marked == 1 else "s", "was" if marked == 1 else "were",
+                                                mark, replaced, "" if replaced == 1 else "s"))
+REPORT_TABLE_NONE = "No row: none of it is kept in the span - read it beside the sight of its time, above."
+
+
+# --- ADR-0020 (P7.1): a program reads the console: reading tokens, and the reading API -----------------------------
+
+# decision 13: the one form of error - {"error": WORD, "say": WORDS} - each word with its status and its words, fixed
+READ_ERRORS = {
+    "value": (400, "A key of the body is not known, or a value does not fit its field: refused, and not said back."),
+    "query": (400, "The reading API takes nothing in an address's query: a token travels in the Authorization header "
+                   "and a filter in the body. Refused, and not said back."),
+    "seal": (400, "The next page's seal is not good here: of another token or organisation, past its hour, of another "
+                  "query, or made before the console's last start. Ask the list again from its first page."),
+    "too wide": (400, "The span is past what one answer counts: narrow it."),
+    "token": (401, "Refused: no reading token that is good was given."),
+    "kind": (403, "This token is not given this kind."),
+    "origin": (403, "Refused: a request that carries an Origin header is not taken. No page of a browser reads this "
+                    "API."),
+    "not held": (404, "Not held."),
+    "address": (404, "No address of the reading API: refused, and not said back."),
+    "method": (405, "Not a method this address takes."),
+    "slow": (408, "The body did not come whole within ten seconds: refused, and nothing was read."),   # A-4
+    "too large": (413, "The body is past 64 KiB: refused."),
+    "wait": (429, "Past a bound on asking: nothing was read. Ask again after the seconds Retry-After says."),
+    "busy": (503, "The server is busy: nothing was read. Ask again after the seconds Retry-After says."),
+    "unrecorded": (503, "The reading could not be written in the administrators' record, and a reading that is not "
+                        "recorded is not given: nothing was read. Ask again later."),
+    "failed": (500, "The store failed: nothing was read."),
+}
+
+# decision 12: what was not read, not seen or declared none, and a blind time - values of their own, never null,
+# nought or empty
+READ_NOT_READ = "not read from the line"
+READ_NOT_WRITTEN = "not written: what was read of this line is not held"
+READ_DECLARED_NONE = "declared none"
+READ_NO_ENDPOINT = "of no endpoint"
+READ_NEVER_HEARD = "never heard"
+READ_NONE = "none"
+READ_NOT_BLIND = "not a blind time"
+READ_NO_ALARM = "no alarm"
+READ_ALARM = "alarm"
+READ_BROKEN = "broken"
+READ_WHOLE = "whole"
+READ_NOT_KEPT = "not kept: begun before the server kept it"
+READ_JUDGED = "judged through all of it: no blind time and no time past the timer's last pass"
+READ_NOT_WHOLLY_SEEN = "not wholly seen: read the timer's word and the blind times beside it"
+READ_TIMER_PASSED = "the server's timer judged through the span"
+READ_NOT_EVENT = "not an event"
+
+
+def read_blind_bounded(most):
+    return "the blind times met their bound: the newest %d are given" % most
+READ_TIMER_NEVER = "not seen: the server's timer has not finished a pass of this organisation yet"
+READ_GROUP_NOT_KEPT = "a group not kept"
+READ_NOT_BOUNDED = "not bounded: every row of the span was read"
+READ_SILENT_OPEN = "silent from its time, and not heard again in the span"
+READ_SILENT_UNKNOWN = "silent from its time; whether it was heard again in the span is not known: the server's own " \
+                      "findings met their bound"
+READ_PLACE_SUMMARY = "a protected place was reached: its label is not given to a reading token (T-15)"
+READ_SAYS_NONE = "says it sees all it is asked to"
+READ_POLICY_STATES = {"held": "held", "behind": "behind", "refused": "refused", "none": "takes none", "lost": "lost"}
+
+
+def read_timer_past(passed):
+    return "not seen past %s: the server's timer's last whole pass of this organisation" % passed
+
+
+def read_bounded(read, reached):
+    """Decision 11: a list that met its bound says so and how far it read."""
+    return "met its bound: %d rows were read, back to %s (the server's clock); narrow the span to read the rest" % (
+        read, reached)
+
+
+def read_timeline_more(page):
+    return "more rows than a page of %d: the rest are on the next page" % page
+
+
+def read_who(name):
+    """Decision 16: who a reading's line of the record names - the token, never a person."""
+    return "the reading token %s" % name
+
+
+READ_SERVER = "the server's timer"
+
+
+def record_read_made(name, id, ends, kinds, quiet):
+    """Decision 1: a token made - its name, its id, its end, what it may read, its longest quiet; never the token."""
+    return "made the reading token %s (id %s): it ends %s, reads %s; %s" % (
+        name, id, ends, ", ".join(kinds), read_quiet_said(quiet))
+
+
+def read_hours_said(hours):
+    """A-6: the counts of a token's hours not yet in the record, each by its hour."""
+    if not hours:
+        return "no hour of its reading waits to be said"
+    return "; ".join("in the hour from %s it was asked %d times, gave %d rows and refused %d" % (
+        h["hour"], h["requests"], h["rows"], h["refusals"]) for h in hours)
+
+
+def record_read_ended(name, id, hours):
+    """Decision 5, A-6: a token ended by a person, with its hours not yet said - the hour now among them."""
+    return "ended the reading token %s (id %s): %s" % (name, id, read_hours_said(hours))
+
+
+def record_read_by_date(name, id, ends, hours):
+    return "a reading token ended by its date: %s (id %s), at %s: %s" % (name, id, ends, read_hours_said(hours))
+
+
+def record_read_hour(name, id, kind, hours):
+    """Decision 16, A-6: one line a token an hour, before the hour's first answer - the kind first read, and the counts
+    of its hours over and not yet said; never the rows, never the words searched for."""
+    return "the reading token %s (id %s) reads in this hour, first %s; %s" % (name, id, kind, read_hours_said(hours))
+
+
+def record_read_hours(name, id, hours):
+    """A-6: the timer's line of a token's hours over and not yet said - a reader that stopped has its last hour too."""
+    return "the reading token %s (id %s) read: %s" % (name, id, read_hours_said(hours))
+
+
+def read_quiet_said(quiet):
+    """Decision 15: the token's longest quiet, or the stated choice."""
+    if quiet is None:
+        return "no reader is expected at set times (the stated choice)"
+    return "reads at least every %d hours" % quiet
+
+
+def read_failed_detail(name, id, most):
+    """Decision 15: the finding of failures - never the secret, never an address."""
+    return ("a reading token of this organisation was tried with a secret not right more than %d times in an hour: %s "
+            "(id %s)" % (most, name, id))
+
+
+def read_quiet_detail(name, since, hours):
+    """Decision 15 (rule 4): the reader stopped reading."""
+    return ("the reader of the token %s stopped reading: it reads at least every %d hours, and read nothing since %s"
+            % (name, hours, since))
+
+
+FINDING_KINDS["reading token tried"] = "a reading token tried with a secret not right"
+FINDING_KINDS["collection answer to no request"] = "a part of a collection that answered no request held"   # ADR-0021
+FINDING_KINDS["reader stopped reading"] = "a reader stopped reading"
+LOG_READ_FAULT = "the reading API: a fault of the kind %s; its detail is not logged"
+LOG_READ_UNRECORDED = "the reading API: a reading's line of the record could not be written (%s): refused"
+LOG_READ_FAILED = "the reading API: a failure could not be counted in the store (%s)"
+LOG_READ_DUE = "the timer: the reading tokens' ends and quiets: a fault of the kind %s"
+
+# decision 18: the page in Settings
+SETTINGS_READ = "Reading tokens: a program reads the console"
+SETTINGS_READ_INTRO = ("A reading token lets a program of the organisation - a SIEM's puller, a script, a ticketing "
+                       "system - read the console by the API under /api/read/v1/ (README says each kind, its fields, "
+                       "its filters, its errors and its bounds). It reads, and does nothing else; it never opens a "
+                       "page; it is of this organisation alone. Making one asks your password again, and your code "
+                       "where your second factor is on. Every making, every end and one line an hour of each token's "
+                       "readings are written in the record.")
+SETTINGS_READ_NOT_YOURS = "Its administrators make and end them; you read them."
+SETTINGS_READ_NO_OPERATOR = ("The provider's operators make none, here or in any customer: a token would be a lasting "
+                             "door that no entry opened.")
+READ_FORM_NAME = "Its name (plain letters, digits, space, dot, hyphen, underline; 1 to 64)"
+READ_FORM_DAYS = "It ends after this many days"
+READ_FORM_KINDS = "What it may read"
+READ_FORM_QUIET = "It reads at least every this many hours"
+READ_FORM_UNSET = "Or: no reader is expected at set times (said here ever after)"
+READ_FORM_MAKE = "Make the token"
+READ_FORM_END = "End it now"
+READ_SHOWN_ONCE = ("The token, shown this once and never again - keep it now where the program will read it. A token lost "
+                   "is ended and made anew:")
+READ_MADE = "Made. It is shown below this once."
+READ_ENDED_NOW = "Ended: it reads nothing from now on."
+READ_NAME_WRONG = "Refused: a name of plain characters, 1 to 64, is asked."
+READ_DAYS_WRONG = "Refused: it ends after 1 to 366 days."
+READ_KINDS_WRONG = "Refused: choose at least one kind it may read."
+READ_QUIET_WRONG = ("Refused: say how often its reader reads at least (1 to 8784 hours), or choose that no reader is "
+                    "expected at set times - one of them (rule 4: a reader that stops is said).")
+READ_TOO_MANY = "Refused: the organisation holds 20 live reading tokens, the most; end one first."
+READ_NAME_HELD = "Refused: a live reading token of the organisation holds that name."
+READ_NOT_HELD = "No such token that is not ended."
+READ_OPERATOR_REFUSED = "Refused: the provider's operators make no reading token."
+READ_COLUMNS = ("Name", "Id", "Made by", "Made", "Ends", "Reads", "Its reader", "Last used", "Its last hour",
+                "Failures this hour", "State")
+READ_NONE_HELD = "No reading token is live, or ended in the last 90 days."
+READ_STATES = {"live": "LIVE", "ended": "ENDED", "past": "PAST ITS END", "copy": "ENDED BY A COPY",
+               "date": "ENDED BY ITS DATE"}
+READ_UNUSED = "not used for 30 days"
+READ_NEVER_USED = "never used"
+
+
+def read_hour_said(hour):
+    if hour is None:
+        return "no reading yet"
+    return "from %s: %d asked, %d rows, %d refused" % (hour["hour"], hour["requests"], hour["rows"], hour["refusals"])
+
+
+# ADR-0020 A-8: a value not held, by its field's own word - listed here and in README; an empty list says none itself
+READ_UNSAID = {
+    "next": "no next page: the list is whole",
+    "closed": "not closed",
+    "closer": "not closed",
+    "held": "it said no policy it holds",
+    "engine": "its engine's version not said",
+    "jump": "no jump of its clock among the rows judged",
+    "heard": "not a silence: no time last heard",
+    "silent_as_it_began": "not silent as the span began",
+    "others": "no other rows",
+    "note": "no note",
+    "refused": "not refused",
+    "timer": "the server's timer judged through the span",
+    "jumps_not_judged": "every run's last time on this page is carried by its seal: none let go",   # ADR-0020 B-2
+    "proof": "not yet judged: the collection is in hand",   # ADR-0021 A-3
+    "alarms_unchecked": "not yet looked at: the collection is in hand",   # ADR-0022 A-17
+}
+
+
+def read_jumps_dropped(count, most):
+    """ADR-0020 B-2 (Q-3): runs the timeline's seal let go past its bound - a jump across the page's edge is not judged
+    for them."""
+    return ("%d run(s) let go by the seal's bound of %d runs: a jump of their clock across this page's edge is NOT "
+            "judged for them" % (count, most))
+
+
+def read_jump_after(held):
+    """A-9: a clock's jump across a page's edge - the next line of its run, on the page before, runs back from this
+    one (its time there)."""
+    return "the next line of its run, on the page before, runs back to %s: the endpoint's clock jumped" % held
+
+
+def read_more_tokens(shown):
+    """A-9 (F-10): the Settings page lists at most so many tokens."""
+    return "More tokens are held than the %d listed here (live, or ended in the last 90 days)." % shown
+
+
+# ADR-0021 (P8.1): the collection on request. Decision 13: the fixed words of what was not given, each a value of its
+# own, never empty and never "nothing happened"; decision 7: a proof's three words; decision 8: what it does not prove
+COLLECT_BOUND_SAID = {"lines": "the collection's lines", "bytes": "the collection's bytes of lines",
+                      "digests": "the digests after the lines", "case": "the case's bytes (kept and collected lines "
+                      "together)", "part": "a part's bytes: a line longer than a part"}
+COLLECT_PROOF = {"proved": "proved - these are the lines the server counted at these places",
+                 "does not agree": "does not agree - these are not the lines the server counted at these places",
+                 "not proved": "not proved - no mark or snapshot was reached within the bound of digests, or the "
+                               "lines were not given whole"}
+COLLECT_RESIDUAL = (
+    "A proof says the lines are those the endpoint sent when they were counted - not that they are true.",
+    "An endpoint held by the one investigated, when the lines were written, gives a rightly chained record of what it "
+    "liked (T-5).",
+    "One held at the collection can refuse, say the file gone, or give lines not yet counted that prove nothing - each "
+    "said as such, never agreed.",
+    "A server that is taken can write any mark (T-9). The proof rests on SHA-256 and on a store not changed.")
+COLLECT_ABOUT = (
+    "A collection is the lines of the engine's events file one endpoint gave, over one span, for this case: the "
+    "endpoint's word, exactly as given.",
+    "Collected lines may hold paths that name people, and secrets the engine did not mask (O-7): nothing is masked.",
+    "The console folds from the value before through the lines and the digests after; equal to the server's value at "
+    "the mark: proved; not equal: does not agree; no mark or snapshot within the bound of digests: not proved.",
+    "Lines not counted when asked are given after the others and never proved.") + COLLECT_RESIDUAL
+COLLECT_STATE_SAID = {"waiting": "waiting: asked, not yet begun", "being given": "being given",
+                      "given whole": "given whole", "given in part": "given in part", "not given": "not given"}
+COLLECT_NOT_TAKING = "the endpoint's agent does not take collections"
+COLLECT_PERSON_TOLD = ("The person at the machine is told, before a line leaves: that the organisation collected this "
+                       "machine's watcher's lines, for which span, when asked and how many lines were given - for 30 "
+                       "days, whatever the policy shows; never the case, the reason or who asked.")
+COLLECT_ASK_SAID = ("Ask the endpoint for the lines of its engine's file over one span (at most 24 hours, ending no later "
+                    "than now, beginning no earlier than 30 days ago), for this case: an administrator's guarded act. "
+                    "The reason (8 to 500 characters) is kept as a note of the case; the record keeps its SHA-256 and "
+                    "length.")
+COLLECT_ASKED_DONE = "Asked: the collection waits for the endpoint's next beat."
+COLLECT_ASKED_ENDED = "Asked and ended at once: see its words below."
+COLLECT_WITHDRAWN_DONE = "Withdrawn."
+COLLECT_ENDED_ALREADY = "That collection has ended: nothing was withdrawn."
+COLLECT_NOT_HELD = "No such collection of this case."
+COLLECT_SPAN_WRONG = ("Refused: the span is its start and its end, each in the one written form of UTC (as "
+                      "2026-11-28T10:00:00.000Z) or with its own offset (as 2026-11-28T14:00:00+04:00), at most 24 "
+                      "hours long, ending no later than now and beginning no earlier than 30 days ago; nothing was "
+                      "asked.")
+COLLECT_REASON_WRONG = ("Refused: the reason is 8 to 500 characters, no control but a tab and a line's end, nothing that "
+                        "reorders what is read; nothing was asked.")
+COLLECT_ENDPOINT_WRONG = "Refused: no endpoint of that name in the organisation; nothing was asked."
+COLLECT_LINES_TITLE = "Collected lines"
+COLLECT_LINES_SAID = ("The endpoint's word, exactly as given, shown as text: never followed or rendered. They may hold "
+                      "paths that name people and secrets the engine did not mask.")
+COLLECT_TITLE = "Collections"
+COLLECT_SPAN = "Span (server's time)"
+COLLECT_COUNTS = "Lines given / not counted when asked / bytes / digests after"
+COLLECT_PROOF_TITLE = "Proof"
+COLLECT_IN_HAND = "not yet judged: the collection is in hand"
+COLLECT_WITHDRAW_DO = "Withdraw this collection"
+COLLECT_PLACE = "Place"
+COLLECT_TIME = "Engine's time"
+COLLECT_KIND = "Kind"
+COLLECT_COUNTED = "Counted when asked"
+COLLECT_LINE = "The line, as text"
+COLLECT_NOT_READ = "not read"
+COLLECT_WAS_COUNTED = "counted"
+COLLECT_NOT_COUNTED = "not counted when asked: never proved"
+COLLECT_ASK = "Collect from an endpoint"
+COLLECT_SINCE = "From"
+COLLECT_UNTIL = "To"
+COLLECT_REASON = "Reason"
+COLLECT_ASK_DO = "Ask the endpoint"
+COLLECT_NONE_YET = "No collection."
+
+
+def collect_bound(what, most):
+    """Decision 5: an asking past a bound, refused whole, in words that name it."""
+    return "Refused: past the bound of %s (%d); nothing was asked." % (what, most)
+
+
+def collect_said(entry):
+    """Decision 13: one word of what was not given, from the store's value of it - fixed words, its numbers and times
+    alone (never a line's bytes)."""
+    word = entry.get("word")
+    if word == "older":
+        return "the span begins before the file's first line (its first line's time: %s)" % entry.get("first")
+    if word == "gaps":
+        return "a gap inside the span: %d of the server's own gap findings of this endpoint fall in it" % entry["count"]
+    if word == "holes":
+        return "a gap inside the span: %d of the engine's holes are among the lines" % entry["count"]
+    if word == "silence":
+        return ("a silence inside the span: no engine heartbeat for longer than two of its beats, %d time(s); the "
+                "first from %s to %s" % (entry["count"], entry["from"], entry["to"]))
+    if word == "prev":
+        return "%d line(s) whose prev does not follow the line before it of its run" % entry["count"]
+    if word == "cut":
+        return "cut at a bound: %s" % COLLECT_BOUND_SAID.get(entry.get("bound"), "not named")
+    if word == "backlog":
+        return "%d line(s) not counted when asked: given after the others, never proved" % entry["count"]
+    if word == "file":
+        return "the file not there or not readable: %s" % entry.get("how")
+    if word == "refused":
+        return "refused by the agent: %s" % entry.get("refused")
+    if word == "fault":   # ADR-0023 C-12
+        return "the agent's own work failed (a fault of the kind %s): the collection ended there" % entry.get("kind")
+    if word == "empty":
+        return "no line in the span, and these were seen around it: the line before at %s, the line after at %s" % (
+            entry.get("before") or "none", entry.get("after") or "none")
+    if word in ("alarm missing",):
+        return "%d alarm line(s) the server holds of these places are not among the lines given" % entry["count"]
+    if word == "places":   # A-2
+        return ("given in part: of the places asked, %d given as digests alone and %d not given" % (
+            entry["digests"], entry["not_given"]))
+    if word == "long":   # A-5
+        return "%d line(s) too long to read, the first at place %d: passed over and counted" % (
+            entry["count"], entry["place"])
+    if word == "alarms unchecked":   # A-4
+        return "the alarm lines the server holds of these places were NOT checked: %s" % "; ".join(
+            COLLECT_UNCHECKED.get(why, "not said") for why in entry.get("why") or ["bound"])
+    return COLLECT_FIXED[word]
+
+
+COLLECT_UNCHECKED = {"places": "places of the span were given as digests alone or not given",
+                     "cut": "the lines were cut at a bound",
+                     "before places": "lines of this run were kept before the server kept their places",
+                     "no lines": "no line was given", "bound": "more than the bound",
+                     "clock": "the endpoint's clock chose the places: alarm lines of the span outside them were not "
+                              "looked for",   # ADR-0022 A-20 (G-5)
+                     "stopped": "the collection was stopped before its end was judged"}
+
+
+def collect_unchecked(why):
+    """ADR-0022 A-17: the word beside a collection's proof - its alarm lines not checked, and why - or None."""
+    if why is None:
+        return None
+    return "the alarm lines the server holds of these places were NOT checked: %s" % "; ".join(
+        COLLECT_UNCHECKED.get(w, "not said") for w in why)
+
+
+COLLECT_FIXED = {
+    "fold": "a fold that does not agree: these are not the lines the server counted at these places",
+    "clock": "chosen by the endpoint's clock: no mark of the server reaches the span's start",
+    "run": "the run asked is not the run the agent reads now",
+    "withdrawn": "withdrawn",
+    "closed": "the case closed",
+    "unanswered": "not answered by its end",
+    "not taking": COLLECT_NOT_TAKING,
+    "no run": "the endpoint has sent no line of the engine's file: there is no run to collect from",
+    "digests": "not proved: no mark or snapshot within the bound of digests, or the lines not given whole",
+    "copy": "ended by a copy of the store, not answered",
+    "before": "the value before does not agree with the server's mark at the first place given",   # A-2
+    "nothing": "ended by the endpoint giving nothing and saying nothing",   # A-9
+    "stopped taking": "the endpoint stopped taking collections: not one beat said it for 24 hours"}   # A-12
+
+
+def record_collection(kind, name, row):
+    """Decision 4: a collection's line of the record - who (the line's own), the case, the endpoint, the span, the
+    bounds and the reason's SHA-256 and length at the asking; counts and digests at its answer and its end - never a
+    line's content, never the reason's text."""
+    head = "collection %d of the case %d (%s), of the endpoint %s, over %s to %s" % (
+        row["number"], row["case_number"], name, row["endpoint"], row["since"], row["until"])
+    if kind == "collection asked":
+        return ("asked %s; within %d lines, %d bytes of lines, %d digests after; the reason's SHA-256 %s, %d "
+                "characters (its text the case's note %d)" % (head, row["bounds"]["lines"], row["bounds"]["bytes"],
+                                                              row["bounds"]["digests"], row["reason_digest"],
+                                                              row["reason_size"], row.get("note", 0)))
+    if kind == "collection answered":
+        return "the endpoint began to give %s" % head
+    return "%s %s: %s; %d lines, %d bytes, %d not counted when asked, %d digests after; the fold %s; its proof: %s" % (
+        "withdrew" if kind == "collection withdrawn" else "ended", head, row["state"], row["lines"], row["size"],
+        row["backlog_lines"], row["digests"], row["fold"] or "none", row["proof"] or "none")
+
+
+# --- ADR-0022: single sign-on by OpenID Connect ----------------------------------------------------------------------
+
+TITLES["sign-in-local"] = "Sign in by password"
+TITLES["sign-in-lead"] = "Sign in"
+TITLES["sign-in-back"] = "Sign in"
+TITLES["sign-in-refused"] = "Sign in"
+CONTINUE = "Continue"
+SIGN_IN_NAME_FIRST = "Your name, as name@suffix: the console tells you next how you sign in"
+SIGN_IN_NAME_FIRST_PLAIN = "Your name: the console tells you next how you sign in"
+SIGN_IN_LOCAL_SAYS = ("Sign in by your password and, where it is on, your code. Where your organisation signs in "
+                      "through its own sign-in service, only its break-glass administrators sign in here.")
+SIGN_IN_LEAD = ("Your organisation signs in through its own provider. You are taken there now; if nothing happens, "
+                "follow the link.")
+SIGN_IN_LEAD_LINK = "Go to your organisation's sign-in"
+SIGN_IN_LEAD_ADDRESS = "Its address:"
+SIGN_IN_BACK = "Your organisation's sign-in vouched for you. Go on to the console."
+SIGN_IN_BACK_LINK = "Go on"
+SIGN_IN_BY_PASSWORD = "Sign in by password instead (break-glass administrators)"
+SSO_ROAD_REFUSED = "That sign-in could not be completed. Begin again from the sign-in page."
+SSO_NO_ROLE = ("Your organisation's sign-in vouched for you; this console gives you no role here; ask its "
+               "administrator.")
+SSO_STORE_FAILED = ("Your organisation's sign-in vouched for you, but this console's store failed before the act could "
+                    "be let through. Try the act again; where it fails again, tell your administrator.")
+SSO_STORE_NOT_KNOWN = ("Your organisation's sign-in vouched for you, but this console's store failed as it was "
+                       "written, and it is not known what of it was taken: your role here may have changed - or, "
+                       "where your organisation gives you none for this console, your sessions here may have been "
+                       "ended. Your page and the record show it. Try the act again; where the console asks you to sign "
+                       "in, your sessions were ended.")   # both: ADR-0024 D-8; the sessions: E-7
+SSO_FRESH_STORE_FAILED = ("This console's store failed before your organisation's sign-in was judged here: the act was "
+                          "not let through, and nothing of your account was changed. Try the act again; where it fails "
+                          "again, tell your administrator.")   # ADR-0024 E-5
+SSO_NO_ACCOUNT = ("Your organisation's sign-in vouched for you; this console holds no account for you; ask its "
+                  "administrator.")
+SSO_KEYS_WAIT = ("Your organisation's sign-in sent a token signed by a key the console does not hold yet, and it "
+                 "fetched the provider's keys a short while ago; try again in five minutes.")
+SSO_NOT_REACHED = "The console could not reach your organisation's sign-in to complete it; try again later."
+SSO_PROVIDER_SAID = {
+    "access_denied": "your organisation's sign-in refused it",
+    "login_required": "your organisation's sign-in asks you to sign in there first",
+    "interaction_required": "your organisation's sign-in asks something of you first",
+    "consent_required": "your organisation's sign-in asks your consent first",
+    "account_selection_required": "your organisation's sign-in asks you to choose an account",
+    "temporarily_unavailable": "your organisation's sign-in is not available now",
+    "server_error": "your organisation's sign-in failed on its side",
+    "invalid_request": "your organisation's sign-in found the request not right",
+    "unauthorized_client": "your organisation's sign-in does not let this console ask",
+    "invalid_scope": "your organisation's sign-in did not take the scopes asked",
+    "unsupported_response_type": "your organisation's sign-in does not offer the code flow",
+    "other": "your organisation's sign-in answered with an error"}
+
+
+def sso_provider_said(word):
+    """Decision 6: the provider's error by its code alone, in the console's fixed words; never its description."""
+    return "The sign-in did not complete: %s." % SSO_PROVIDER_SAID[word]
+
+
+SIGN_OUT_SAYS = ("Signed out of the console. Where you came by your organisation's sign-in, you are still signed in "
+                 "there: signing out of the console does not sign you out of your provider.")
+SSO_FRESH_SAYS = ("You came by your organisation's sign-in: an act that asks your password asks instead that you "
+                  "sign in at your provider again first. Confirm first, then do the act within five minutes; what you "
+                  "typed is not carried across the provider.")
+SSO_FRESH_DONE = "Confirmed at your organisation's sign-in: the act may be done once within five minutes."
+SSO_FRESH_NEEDED = ("This act asks that you confirm at your organisation's sign-in first (the link above), then do it "
+                    "within five minutes; nothing was changed.")
+SSO_FRESH_OLD = ("Your organisation's sign-in did not ask you to sign in again (it sent no time of sign-in, or an "
+                 "older one): the act is refused; a break-glass administrator can do it.")
+SSO_ISSUER_WRONG = "The issuer: an https address with no query, user or fragment."
+SSO_CLIENT_WRONG = "The client id: printable characters, no space, at most 200."
+SSO_SECRET_WRONG = "The client secret: printable characters, no space, 8 to 256 (it is never shown back)."
+SSO_CLAIM_WRONG = "A claim: a name, or a path of at most three plain parts joined by dots."
+SSO_SCOPE_WRONG = "The scope more: one word of plain characters, not openid, profile, email or offline_access."
+SSO_ROLES_WRONG = ("The role table: one row a line - the role (administrator, analyst or auditor), a space, then the "
+                   "value, each value once, at most 100 rows.")
+SSO_ADDRESS_WRONG = "an address that is not https, or not of plain characters"
+SSO_FOUND_ISSUER = "The discovery document's issuer is not the issuer set, byte for byte: refused."
+SSO_FOUND_ALGORITHMS = "The provider offers neither RS256 nor ES256 for its ID tokens: refused."
+SSO_FOUND_PKCE = "The provider does not offer PKCE with S256: refused."
+SSO_FOUND_AUTH = "The provider offers neither client_secret_basic nor client_secret_post: refused."
+
+
+def sso_found_missing(name):
+    return "The discovery document names no %s: refused." % name
+
+
+def sso_found_wrong(name):
+    return "The discovery document's %s is not an https address of plain characters: refused." % name
+
+
+SSO_CALL_SAID = {"no connection": "no connection", "TLS not trusted": "TLS not trusted", "timed out": "timed out",
+                 "not JSON": "not JSON", "too large": "too large", "refused by status": "refused by status",
+                 "address refused": "the address refused", "busy": "too many calls at once; try again"}
+
+
+def sso_call_failed(kind, status=None, said=None):
+    """Decision 7: a call of the road failed - its kind from the fixed list, the status number with it; an address
+    refused by the rule's own words."""
+    text = SSO_CALL_SAID[kind]
+    if status is not None:
+        text += " (%d)" % status
+    if said:
+        text += ": " + said
+    return "The call to the provider failed: %s." % text
+
+
+FINDING_KINDS["sign-in provider changed"] = "the organisation's sign-in provider: turned on, or changed"   # ADR-0022
+FINDING_KINDS["sign-in provider silent"] = ("the organisation's sign-in provider did not answer the daily fetch, in a "
+                                            "row")   # ADR-0022 B-2 (Q-9): a silence, never a change
+FINDING_KINDS["signed in without the provider"] = "a break-glass sign-in while single sign-on is on"
+FINDING_KINDS["provider's sign-in refused"] = "a sign-in by the organisation's provider refused, as an alarm"
+
+
+SIGN_OUT_NOTE = ("Signing out of the console does not sign you out of your organisation's own sign-in, where you came "
+                 "by it: sign out there too.")
+SIGN_IN_AGAIN = "Back to the sign-in page"
+SSO_WHO = "the organisation's sign-in"   # who a record line of the road says, before an account is known
+SSO_TITLE = "Single sign-on"
+SSO_INTRO = ("Your organisation's own OpenID Connect provider, so that its people sign in through it (the code flow "
+             "with PKCE; the console a confidential client). An account is made first on the Accounts page, marked "
+             "to come by the provider; while it is on, only break-glass administrators sign in by password. Each "
+             "change is a guarded act and a line of the record; turning it on and a change of its issuer are also a "
+             "finding with an alarm, which leaves by the output.")
+SSO_NOT_MEASURED = ("Not measured: no real provider (Microsoft Entra ID, Okta, Keycloak, Google, AD FS, Auth0 or any "
+                    "other) and no real browser has been measured with this console; what was measured is a stand-in "
+                    "provider of the tests' own on the loopback. Most likely to differ: the shape of the groups claim, "
+                    "whether a fresh sign-in is honoured, when keys turn over, clock skew, whether iss is sent back, "
+                    "and trailing slashes in an issuer.")
+SSO_STATE = "Single sign-on"
+SSO_ISSUER = "Issuer"
+SSO_CLIENT = "Client id"
+SSO_SECRET = "Client secret (asked again at a change of the issuer, the trust or an address; never shown)"
+SSO_SECRET_AT = "Client secret set"
+SSO_AUTHORIZATION = "Authorization address"
+SSO_TOKEN = "Token address"
+SSO_KEYS = "Keys address"
+SSO_CLAIMS = "Claims and scopes"
+SSO_ROLES = "Role table"
+SSO_ROLES_NONE = "none: every account keeps the role its administrator gave it"
+SSO_CONFIRMED = "Addresses confirmed"
+SSO_NOT_CONFIRMED = "not yet (to be confirmed anew)"
+SSO_DIFFERS = "The provider's addresses changed"
+SSO_BREAK_GLASS = "Break-glass administrators"
+SSO_TRUST = "Trust (empty: the system's store; or your authority's certificates, PEM)"
+SSO_NAME_CLAIM = "The claim that names a person"
+SSO_GROUP_CLAIM = "The claim that carries roles (empty: none)"
+SSO_SCOPES = "Scopes"
+SSO_SCOPE_MORE = "one more"
+SSO_ENABLED = "On"
+SSO_DISCOVER = "Fetch the provider's addresses"
+SSO_SET = "Set"
+SSO_ROLES_TABLE = "Role table: one row a line - the role, a space, the value (compared exactly)"
+SSO_ROLES_SET = "Set the role table"
+SSO_FOUND_SAYS = ("The provider's discovery document names these addresses. Read them; Set below, with the client "
+                  "secret, keeps them as confirmed by you - the document itself is not kept.")
+SSO_PRIVATE_ALLOWED = "Its sign-in provider at a private network's address"
+SSO_NO_KEY = ("The console was started without the server's key (raqib2 server run --factor-key FILE): the client "
+              "secret cannot be sealed, so single sign-on cannot be set here.")
+SSO_NO_ORIGIN = ("The console has no https address of its own (--origin, or the installation's address): the "
+                 "provider's return could not be named, so single sign-on cannot be turned on here.")
+SSO_SECRET_AGAIN = ("Enter the client secret again: a change of the issuer, the trust or an address the console "
+                    "calls sends the secret only where it was entered for; nothing was changed.")
+SSO_BREAK_GLASS_NEEDED = ("Single sign-on is on only with at least one break-glass administrator (a password and a "
+                          "confirmed second factor, marked on the Accounts page); nothing was changed.")
+SSO_DISCOVER_FIRST = ("Fetch the provider's addresses first, read them, then Set with them: nothing was changed.")
+SSO_CONFIRM_STALE = ("The addresses shown are older than fifteen minutes, or were set already: fetch them again; "
+                     "nothing was changed.")
+SSO_FETCHES_SPENT = "Ten fetches of the provider's addresses an hour: try again later; nothing was fetched."
+SSO_OFF_BY_GLASS = ("While single sign-on is on, it is turned off, and its issuer changed, by a break-glass "
+                    "administrator in a session made at the password page since it was turned on - never by a person "
+                    "who came by the provider, a session opened before, or an entered operator; nothing was changed.")
+SSO_SET_DONE = "Single sign-on is set, and the act is in the record."
+SSO_ROLES_DONE = "The role table is set, and the act is in the record."
+SSO_PRIVATE_SET = "The setting of a private network's address for the sign-in provider is made, in both records."
+SSO_SECRET_NEEDED = "Single sign-on is first set with its client secret; nothing was changed."
+
+
+def sso_claims(name_claim, group_claim, scopes):
+    return "a person named by %s; roles from %s; scopes %s" % (name_claim, group_claim or "no claim", scopes)
+
+
+def sso_found_record(issuer, found):
+    return ("single sign-on: the discovery document of %s fetched; it names the authorization address %s, the token "
+            "address %s and the keys address %s" % (issuer, found["authorization"], found["token"], found["keys"]))
+
+
+def sso_fetch_failed_record(issuer, said):
+    return "single sign-on: the discovery document of %s not taken: %s" % (issuer, said)
+
+
+def record_sso(changes):
+    """Decision 2: a change of the setting, one line of the record - never the secret."""
+    return "single sign-on set: " + "; ".join(changes)
+
+
+LOG_RETURN_FAULT = "the sign-in provider's return: a fault of the kind %s; its detail is not logged; the one answer given"
+
+
+def sso_alarm(changes, issuer):
+    """Decision 2, Amendment A-13: every change that can change who gets in - the finding's words (T-7)."""
+    said = []
+    if changes.get("off"):   # ADR-0023 A-21 (G-2): turned off - every local password works again
+        said.append("single sign-on turned off, its issuer %s: every local password signs in again" % issuer)
+    if changes["on"]:
+        said.append("single sign-on turned on, its issuer %s" % issuer)
+    if changes["issuer"] is not None:
+        said.append("the sign-in provider's issuer changed from %s to %s" % (changes["issuer"], issuer))
+    if changes["changed"]:
+        said.append("changed: %s" % ", ".join(changes["changed"]))
+    added, changed, removed = changes["roles"]
+    for word, values in (("added", added), ("changed", changed), ("taken out", removed)):
+        if values:
+            said.append("rows of the role table %s: %s" % (word, ", ".join(values)))
+    return "single sign-on, a change of who gets in: " + "; ".join(said)
+
+
+def sso_differs(changes):
+    """Decision 4: what the timer's daily fetch found changed, not taken."""
+    return ("the provider's discovery document names other addresses than those confirmed (%s): not taken; the "
+            "confirmed ones serve on until an administrator confirms anew, with the secret" % "; ".join(changes))
+
+
+SSO_REFUSED_SAID = {"form": "the token's form", "algorithm": "the token's algorithm", "header": "the token's header",
+                    "key id": "the token names no key", "key unknown": "the token's key is not held",
+                    "key": "the provider's key", "signature": "the token's signature", "issuer": "the token's issuer",
+                    "audience": "the token's audience", "party": "the token's authorized party",
+                    "expired": "the token ended", "not yet": "the token not yet good",
+                    "issued": "the token's time of issue", "nonce": "the token's nonce", "subject": "the token's sub",
+                    "auth time": "the token's time of sign-in", "state": "the return's state",
+                    "iss": "the return's iss", "code": "the return's code", "no account": "no account for that name",
+                    "no role": "no role matched", "moved": "the roles claim sent elsewhere",
+                    "bound elsewhere": "the name of an account bound to another sub",
+                    "fresh": "a fresh sign-in not honoured", "unsealed": "the secret not opened by the server's key",
+                    "not reached": "the provider not reached", "provider error": "the provider's error",   # A-15
+                    "email not verified": "the name claim email not vouched for (email_verified)",   # A-8
+                    "bound at once": "two first sign-ins of one name at once"}   # A-9
+
+
+def record_sso_refused(kind, detail=None):
+    """Decision 9: a refusal of the road, by its kind - never the token, the code, the state or a description."""
+    return "a sign-in through the provider refused: %s%s" % (SSO_REFUSED_SAID[kind], ": " + detail if detail else "")
+
+
+def record_sso_signed_in(provider_name):
+    return "signed in through the provider, as %s" % provider_name
+
+
+def record_sso_bound(name, iss):
+    return "an account bound, for good, to its subject at the provider: %s, at %s" % (name, iss)
+
+
+def record_role_changed(name, before, role):
+    return "a role changed by the provider's claim: %s, %s to %s" % (name, before, role)
+
+
+def record_no_role(name, moved):
+    return "no role by the provider's claim: %s - the provider vouched for it and %s; its sessions ended" % (
+        name, "the roles claim was sent elsewhere" if moved else "no row of the role table matched")
+
+
+def sso_local_alarm(name):
+    return ("a sign-in: the break-glass administrator %s gave its password while single sign-on is on (its code is "
+            "asked next)" % name)
+
+
+
+def sso_bound_elsewhere(name):
+    return ("a sign-in through the provider named the account %s, which is bound to another subject: refused (a name "
+            "reassigned at the provider never inherits an account)" % name)
+
+
+def record_fresh(act):
+    return "a fresh sign-in at the provider, for one act on the page %s, within five minutes" % act
+
+
+def record_sessions_ended(name):
+    return "account's sessions ended: %s" % name
+
+
+def record_way(name, way):
+    return "account %s: %s" % ("marked break-glass" if way == "break-glass" else "no more break-glass", name)
+
+
+def record_provider_account(name, role, provider_name):
+    return "account added: %s, %s, coming by the provider as %s" % (name, role, provider_name)
+
+
+def record_sso_private(allowed, operator):
+    return "the provider's operator %s %s a private network's address for this organisation's sign-in provider" % (
+        operator, "allowed" if allowed else "refused")
+
+
+def record_sso_private_customer(name, allowed):
+    return "a private network's address for %s's sign-in provider %s" % (name, "allowed" if allowed else "refused")
+
+
+ACCOUNT_WAY = "Signs in"
+WAYS_SAID = {"local": "by password", "break-glass": "by password: break-glass", "provider": "by the provider"}
+
+
+def way_said(way, provider_name=None, bound=None):
+    if way != "provider":
+        return WAYS_SAID[way or "local"]
+    return "%s as %s%s" % (WAYS_SAID["provider"], provider_name, "" if bound else " (not yet bound)")
+
+
+END_SESSIONS = "End its sessions"
+SESSIONS_ENDED = "Its sessions are ended, and the act is in the record."
+ADD_PROVIDER_ACCOUNT = "Add an account that comes by the provider"
+ADD_PROVIDER_SAYS = ("The provider's name for the person is the value of the name claim (it may hold @). At its first "
+                     "sign-in the account is bound to the provider's subject for good; no password opens it.")
+PROVIDER_NAME = "The provider's name for the person"
+ACCOUNT_PROVIDER_ADDED = "The account is added; it signs in through the provider."
+ACCOUNT_PROVIDER_HELD = "An account of that name, or of that provider's name, is held already; nothing was changed."
+BREAK_GLASS_MARK = "Break-glass"
+BREAK_GLASS_SAYS = ("A break-glass account is an administrator with a password and a confirmed second factor: the way "
+                    "in without the provider, at most three. Each of its sign-ins while single sign-on is on is an "
+                    "alarm.")
+BREAK_GLASS_ON = "Break-glass"
+BREAK_GLASS_SET = "Set"
+BREAK_GLASS_DONE = "The mark is set, and the act is in the record."
+BREAK_GLASS_REFUSED = ("Refused: a break-glass account is an administrator with a confirmed second factor, at most "
+                       "three, and while single sign-on is on the last is kept; nothing was changed.")
+LOG_SSO_DAILY = "single sign-on: the daily fetch of a provider's addresses: a fault of the kind %s; tried again tomorrow"
+
+
+def sso_roles_said(rows):
+    """Decision 13: the role table set, as the record says it."""
+    return "the role table: %s" % ("; ".join("%s %s" % (role, value) for value, role in rows) or "no row")
+SSO_OPENID = "openid (always)"
+
+
+# --- ADR-0022 Amendment A (P9.1b) ------------------------------------------------------------------------------------
+
+FINDING_KINDS["administrator bound to the provider"] = "an administrator's account bound to the provider's subject"
+SSO_NAME_CLAIM_NEEDED = ("The claim that names a person: name one - there is no default. It must be one the provider "
+                         "vouches for and a person cannot change; nothing was changed.")
+SSO_NAME_CLAIM_SAYS = ("Name a claim the provider vouches for and a person cannot change (where it is email, the "
+                       "token's email_verified must be true): an account made first is bound to the first token whose "
+                       "claim names it.")
+ACCOUNT_UNBOUND = "The account is unbound from its provider's subject; its next sign-in binds it again."
+SSO_FRESH_LINK = "Confirm this act at your organisation's sign-in"
+SSO_CHECKED = "The provider's addresses last fetched"
+SSO_CHECK_NONE = "not yet fetched by the server's timer"
+SSO_SAID = (
+    "No hourly re-check: a person taken out at the provider keeps a session to its end, eight hours at most - taken "
+    "under D-17, not on the careful side, the commander's to overrule.",
+    "A shared client secret, not private_key_jwt: taken the same way.",
+    "Turning single sign-on on ends every session of the organisation but the one that did it; turning it off, or "
+    "changing its issuer, ends every session a provider made, and no other.",
+    "Turned off at the server's own machine, for one organisation: raqib2 server sso-off (a record line and a "
+    "finding with an alarm).",
+    "After a change of the issuer, an account stays bound to the old one and is refused until an administrator "
+    "unbinds it on the Accounts page, one account at a time.",
+    "A token whose header holds no kid is refused, and a claim is named by a plain path: a real provider may differ.")
+
+
+def sso_bound_at_once(name):
+    return "two first sign-ins through the provider named the account %s at once: the second refused" % name
+
+
+def sso_admin_bound(name):
+    """Amendment A-8: an administrator's first binding - the account named, never its subject."""
+    return "the administrator's account %s was bound to its subject at the provider at its first sign-in" % name
+
+
+def record_unbound(name):
+    return "account unbound from its provider's subject: %s" % name
+
+
+def sso_fetch_failed_line(said):
+    """Amendment A-11: the daily fetch failed - a line of the organisation's own record, in fixed words."""
+    return "single sign-on: the daily fetch of the provider's addresses failed: %s" % said
+
+
+def sso_check_alarm(n):
+    return ("single sign-on: the provider's discovery could not be fetched %d times in a row by the server's daily "
+            "fetch; the confirmed addresses serve on, unchecked" % n)
+
+
+def record_sso_off(name):
+    return "single sign-on turned off for %s (raqib2 server sso-off)" % name
+
+
+def sso_off_alarm(name):
+    return ("single sign-on of %s was turned off by the server's own command; every session its provider made is "
+            "ended" % name)
+UNBIND = "Unbind from the provider's subject"
+UNBIND_SAYS = ("After a change of the issuer an account stays bound to the old one and is refused; unbind it here, one "
+               "account at a time: its next sign-in through the provider binds it again (an administrator's is an "
+               "alarm).")
+
+
+# --- ADR-0024 (P11.1): the accounts in full - one's own password, a role changed, an account removed ---------------
+TITLES["password"] = "Your password"
+PASSWORD_NAV = "Password"   # ADR-0029 A-3: in the person's menu; the page's head stays its own
+PASSWORD_INTRO = ("Change your own password: give the one you have (and your code, where your second factor is on) "
+                  "and the new one twice.")
+PASSWORD_ENDS = "Every other session of your account is ended; this one is kept."   # ADR-0029 C-2: in sight
+NEW_PASSWORD = "The new password"
+NEW_AGAIN = "The new password again"
+PASSWORD_CHANGE = "Change the password"
+PASSWORD_CHANGED = ("Your password is changed, every other session of your account is ended, and the act is in the "
+                    "record.")
+PASSWORD_SAME = "The new password is the one you have; nothing was changed."
+PASSWORD_BY_PROVIDER = ("Your account comes by your organisation's sign-in: it holds no password anyone knows, and "
+                        "none is changed here; nothing was changed.")
+
+
+def record_password_changed(name, ended):
+    return "own password changed: %s; %d other session(s) of it ended" % (name, ended)
+
+
+CHANGE_ROLE = "Change another account's role"
+CHANGE_ROLE_SAYS = ("Every session of the account is ended with the change: a role lowered holds at once, and a role "
+                    "raised begins at its next sign-in. An account that comes by the provider takes its role there.")
+ROLE_SET = "Change the role"
+ROLE_CHANGED = "The role is changed, every session of the account is ended, and the act is in the record."
+ROLE_SAME = "The account holds that role already; nothing was changed."
+ROLE_SELF = "Your own role is changed by another administrator, never by you; nothing was changed."
+ROLE_BY_PROVIDER = ("That account comes by the provider, and its role is not changed here: where a roles claim is "
+                    "named on the Settings page, its role follows the role table at each of its sign-ins; where none "
+                    "is named, the way is to remove the account and make it again. Nothing was changed.")   # A-8
+LAST_ADMINISTRATOR = ("Refused: the organisation would hold no administrator that holds a password (one that signs "
+                      "in here, not by the provider); nothing was changed.")   # ADR-0024 A-4
+ACCOUNT_NAME_FORM = "No account's name is empty or longer than 200 bytes; nothing was changed."   # A-1
+ACCOUNT_ACT_FAILED = ("The organisation's store failed at the act, and whether it was done is not known here: the "
+                      "accounts' page and the record show whether it was. Look there before asking again; the server's "
+                      "journal says the kind of the failure.")   # A-1, B-4: a failure, never said as nothing changed
+LOG_ACCOUNT_ACT_FAILED = ("the organisation's store failed at an account's role or its removal (%s): whether it was "
+                          "done is not known here - the accounts' page and the record show whether it was; the act "
+                          "was answered in words that say so (ADR-0024 A-1, C-5)")
+STORE_ACT_NOT_KNOWN = ("The store failed as this act was written, and it is not known whether it was done: this page "
+                       "and the record show whether it was. Look there before asking again.")   # C-5
+LOG_EARLIER_NOT_ENDED = ("a sign-in through the provider stands, but the browser's earlier session could not be ended "
+                         "(%s): the browser holds it no more, and it ends by its own time (ADR-0024 C-2)")
+LOG_COUNTS_NOT_PASSED = ("a sign-in through the provider stands, but what its start and its return counted could not "
+                         "be taken back (%s): each count ends by itself (ADR-0024 C-2)")
+LOG_SIGN_IN_EARLIER_NOT_ENDED = ("a sign-in on the console's own pages stands, but the browser's earlier session could "
+                                 "not be ended (%s): the browser holds it no more, and it ends by its own time "
+                                 "(ADR-0024 E-4)")
+LOG_SIGN_IN_COUNTS_NOT_PASSED = ("a sign-in on the console's own pages stands, but what it counted could not be taken "
+                                 "back (%s): each count ends by itself (ADR-0024 D-6)")
+LOG_SIGN_IN_NOT_KNOWN = ("a sign-in through the provider was refused: the organisation's store failed at the commit "
+                         "of its one write (%s), and it is not known whether that was taken - the account may be bound "
+                         "and the record hold the sign-in's line, though the browser was given no session; the next "
+                         "sign-in finds it (ADR-0024 D-5)")
+LOG_FRESH_FAILED = ("a fresh sign-in through the provider was not completed: the organisation's store failed (%s); it "
+                    "was answered as the store's failure (ADR-0024 D-8)")
+LOG_NO_FACTOR_KEY = ("a code of a second factor could not be judged: this console was started without the server's "
+                     "key that seals second factors (raqib2 server run --factor-key FILE); until it is given no such "
+                     "code is taken here, but a spare code. Said once for the life of this console (ADR-0024 D-4)")
+
+
+def record_role_set(name, before, role, ended):
+    return "a role changed by an administrator: %s, %s to %s; %d session(s) of it ended" % (name, before, role, ended)
+
+
+REMOVE_ACCOUNT = "Remove another account"
+REMOVE_ACCOUNT_SAYS = ("Its sessions, its second factor, its way and its tie to the provider go with it, and the "
+                       "enrolment tokens it made that are not used up are withdrawn. The record keeps every line, and "
+                       "its name stays wherever it made something. The name may be made again later, as a new account.")
+NAME_AGAIN = "Its name, typed again"
+READING_END = "End the reading tokens it made"
+REMOVE_SELF = "Your own account is removed by another administrator, never by you; nothing was changed."
+REMOVE_NAME_DIFFERS = "The name typed again is not the same; nothing was changed."
+
+
+def removed_said(said):
+    """Decisions 5, 6: a removal's answer - what ended with it, and how many reading tokens of its making stay live."""
+    text = ("The account is removed: %d session(s), %d enrolment token(s) and %d reading token(s) of its making ended "
+            "with it, and the act is in the record." % (said["sessions"], said["enrolment"], said["reading"]))
+    if said["reading_live"]:
+        text += (" %d reading token(s) it made stay live: they are ended on the Settings page." %
+                 said["reading_live"])
+    return text
+
+
+def record_account_removed(name, said):
+    """Decisions 5, 6 and Amendment A-7: the removal's line - beside the counts, each reading token it ended named by
+    the name and id its page shows (said["ended"]: [(name, id)]), never its value."""
+    ended = said.get("ended") or ()
+    return ("account removed: %s, %s, signing in %s; %d session(s) ended; %d enrolment token(s) and %d reading "
+            "token(s) of its making ended; %d reading token(s) of its making left live%s" % (
+                name, said["role"], WAYS_SAID[said["way"]], said["sessions"], said["enrolment"], said["reading"],
+                said["reading_live"], "; the reading token(s) ended: %s" % ", ".join(
+                    "%s (id %s)" % (token, id_) for token, id_ in ended) if ended else ""))
+
+
+# --- the glossary (ADR-0029 A-8) ------------------------------------------------------------------------------
+GLOSSARY_PLACES = "The places"
+GLOSSARY_STATES = "The states"
+GLOSSARY_PLAIN = "Plain word"
+GLOSSARY_EXACT = "Exact word"
+GLOSSARY_MEANING = "What it means"
+
+
+def _sentence(said, which=0):
+    """One sentence of words a page holds, as they stand there."""
+    return said.split(". ")[which].rstrip(".") + "."
+
+
+def glossary_places(kinds):
+    """A-1: each place renamed - its plain name, the design's own, and what its page says it is."""
+    return ((TITLES["fleet"], "Fleet", FLEET_INTRO), (TITLES["findings"], "Findings", findings_intro(kinds)),
+            (TITLES["enrolment"], "Enrolment", _sentence(ENROLMENT_INTRO)),
+            (TITLES["groups"], "Groups", _sentence(GROUPS_INTRO, 1)),
+            (TITLES["output"], "Output; Output to Splunk", _sentence(OUTPUT_INTRO)),
+            (TITLES["record"], "Record", _sentence(RECORD_INTRO)))
+
+
+# A-9: what each state means, in the words the pages hold (beside each, whose they are)
+MEANINGS = {
+    "active": "It was heard within three of its own beats.",                                  # fleet_heard
+    "silent": "It was not heard for more than three of its own beats.",                       # FLEET_INTRO
+    "never": FLEET_EMPTY,
+    "break": "A line of it does not follow the last line held of its run.",                   # BREAKS
+    "whole": "The chain of its entries, and their link to the entry before them, is whole.",  # record_whole
+    "alarm": "It carries an alarm - the engine's findings and holes in its capture alike.",   # findings_intro
+    # what an endpoint said of its policy: POLICY_STATES_SAID, POLICY_LOST
+    "held": "What it said it judges with is the word of its group's policy.",
+    "behind": "What it said it judges with is another word than its group's policy.",
+    "refused": "Its engine refused its group's policy and holds the one before.",
+    "none": "Its agent says nothing of policies.",
+    "lost": _sentence(POLICY_LOST)}
+# A-7: which of the three marks each state stands with: seen, not seen, or an alarm
+MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", "never": "unseen",
+         "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
+         "refused": "alarm"}
+GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN)

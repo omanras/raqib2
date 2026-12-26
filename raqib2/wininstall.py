@@ -25,10 +25,17 @@ part way, an interrupt included (D-4) - what was made is removed and that is sai
    named by the copy's whole path (D-1: whoever may write that file decides which console is trusted); or `--later`;
    `--system-store` said;
 7. the service started and its state read until running or START_BOUND seconds; where it is not, the number the
-   manager holds with its words and the service's text file, bounded, are said BEFORE anything is undone (D-3).
-uninstall: refused where it runs from the installed copy (D-9); the service, where it is ours, stopped; no process of
-ours left (its own pid excluded; a process it could not read counted and said; one left is a refusal and nothing is
-removed); only then the service removed (nothing of a service of the name without our mark is touched) and the code's
+   manager holds with its words and the service's text file, bounded, are said BEFORE anything is undone (D-3);
+8. (ADR-0015 C-3) the start at sign-in: one value, RUN_NAME, under the machine's own Run key (HKEY_LOCAL_MACHINE\
+   RUN_KEY), its command whole and quoted - the bundle's own interpreter without a console window (pythonw.exe) and
+   the bundle's app, then `status --keep` - written as a text (REG_SZ) and read back as written; a value of that name
+   there before is refused, never replaced. `--no-autostart` leaves it out, said. A person can end the command, and
+   nothing brings it back before the next sign-in: said.
+uninstall: refused where it runs from the installed copy (D-9); the service, where it is ours, stopped; the start at
+sign-in taken away (ADR-0015 C-3) - the value RUN_NAME, only where its command is this install's own, else left and
+said - or said not there, read again after; no process of ours left (its own pid excluded; a process it could not
+read counted and said; one left is a refusal and nothing is removed - a person's status command among them, said as
+such); only then the service removed (nothing of a service of the name without our mark is touched) and the code's
 folder - only where it is a folder, not a link, and holds the install's mark; the state left, and said - with
 `--purge` removed too, only where it is judged ours as D-7 judges. Every call of the system is a seam (Machine)."""
 
@@ -63,6 +70,10 @@ ALREADY_EXISTS = winservice.ALREADY_EXISTS   # 183
 ENROL_WAIT = 120                # seconds the installed agent's enrolment is given
 SAID_MOST = 2000
 OWNERS = ("SY", "BA", winlist.SYSTEM_SID, winlist.ADMINISTRATORS_SID)   # D-7: the state's owners, alone
+RUN_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"   # ADR-0015 C-3: the machine's own, under HKEY_LOCAL_MACHINE
+RUN_NAME = "Raqib2Status"       # C-3: the value that starts `raqib2 status --keep` at each person's sign-in
+RUN_SAID = "HKEY_LOCAL_MACHINE\\%s" % RUN_KEY
+WINDOWLESS = "pythonw.exe"      # C-3: the bundle's own interpreter without a console window
 
 
 class Machine:
@@ -117,6 +128,9 @@ class Machine:
     def command(self, code, state):
         return winsvc.command_for(code, state)
 
+    def status(self, code):
+        return status_command(code)   # ADR-0015 C-3
+
     def bundle(self):
         """The unpacked bundle this runs from: the folder above the folder of our code."""
         return os.path.dirname(agent.CODE)
@@ -129,6 +143,31 @@ class Machine:
 
     def make_closed(self, path):
         return winservice.System().make_closed(path, winservice.MADE_WITH)
+
+    def run_value(self, name):
+        """ADR-0015 C-3: (data, type) of a value under the machine's own Run key as the system holds it (its 64-bit
+        view), read by the standard library's winreg; None where the value is not there."""
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, RUN_KEY, 0,
+                                winreg.KEY_QUERY_VALUE | winreg.KEY_WOW64_64KEY) as handle:
+                return winreg.QueryValueEx(handle, name)
+        except FileNotFoundError:
+            return None
+
+    def run_value_set(self, name, data):
+        """C-3: the value written as a text (REG_SZ), never one that refers to the environment."""
+        import winreg
+        with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, RUN_KEY, 0,
+                                winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as handle:
+            winreg.SetValueEx(handle, name, 0, winreg.REG_SZ, data)
+
+    def run_value_removed(self, name):
+        """C-3: the value taken away; FileNotFoundError where it is not there."""
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, RUN_KEY, 0,
+                            winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as handle:
+            winreg.DeleteValue(handle, name)
 
     def services(self):
         return winsvc.Services()
@@ -182,6 +221,93 @@ class Machine:
 
 class Fault(Exception):
     """A refusal, in words."""
+
+
+def status_command(code):
+    """ADR-0015 C-3: (the command of the start at sign-in, None) - the bundle's own interpreter without a console
+    window and the bundle's app under the code's folder `code`, each quoted, then `status --keep` - or (None, the
+    refusal's words) where a path is not plain (winsvc.drive_path, as the service's command is judged)."""
+    python, app = ntpath.join(code, "python", WINDOWLESS), ntpath.join(code, "app")
+    for path in (python, app):
+        if winsvc.drive_path(path) != path:
+            return None, ("%r is not a whole path of a drive free of a double quote, a percent sign, the characters the"
+                          " system keeps, a part ending in a space or a dot, and any character that is not printable:"
+                          " the start at sign-in is refused" % path[:300])
+    return '"%s" "%s" status --keep' % (python, app), None
+
+
+def run_value_ours(got, command):
+    """C-3: whether a value read under the Run key is this install's own - a text (REG_SZ) whose data is the command
+    whole, as written."""
+    return isinstance(got, tuple) and len(got) == 2 and got == (command, REG_SZ)
+
+
+def run_value_said(got):
+    """C-3: a value read, in words, bounded (its data whole where it is a text)."""
+    if got is None:
+        return "not there"
+    data, kind = got if isinstance(got, tuple) and len(got) == 2 else (got, None)
+    return "%s (type %s)" % (bounded(repr(data), 600), kind)
+
+
+def autostart_free(m):
+    """P4.6b (ADR-0015 D-4): a value of the name there before is refused, never replaced - known before anything is
+    made, and again just before the value is written."""
+    got = m.run_value(RUN_NAME)
+    if got is not None:
+        raise Fault("a value named %s is there already under %s (%s): uninstall first, or, where it is not ours, "
+                    "nothing of it is touched" % (RUN_NAME, RUN_SAID, run_value_said(got)))
+
+
+def autostart_written(m, code, command, say, made=None):
+    """C-3: the value written, read back as written; Fault where it is there before, or not read back so. D-4: its
+    undo put in made only once this run has written it, so that an undo takes only what its own run wrote."""
+    autostart_free(m)
+    m.run_value_set(RUN_NAME, command)
+    if made is not None:
+        made.append(("the start at sign-in %s" % RUN_NAME, lambda: removed_value(m, command)))
+    got = m.run_value(RUN_NAME)
+    if not run_value_ours(got, command):
+        raise Fault("the start at sign-in, %s under %s, read back, is not as written: %s" % (
+            RUN_NAME, RUN_SAID, run_value_said(got)))
+    say("8. the start at sign-in: the value %s under %s, read back as written: %s - it starts `raqib2 status --keep` "
+        "as each person who signs in, with no console window (its icon in the person's tray where the session has "
+        "one); a person can end it, and nothing brings it back before their next sign-in; --no-autostart leaves it "
+        "out" % (RUN_NAME, RUN_SAID, command))
+
+
+def autostart_removed(m, command):
+    """C-3: the uninstall's taking away of the value - only where its command is this install's own: words."""
+    return autostart_taken(m, command)[0]
+
+
+# ADR-0016 A-11 (P4.6b G-6): what the uninstall's own step found of the value, as its refusal says it
+START_FOUND = {"taken": "the start at sign-in is gone: nothing starts the command again",
+               "absent": "no start at sign-in of ours was there to take away",
+               "not ours": "the start at sign-in that is there is NOT this install's, and was left: it may start a "
+                           "command again at the next sign-in"}
+
+
+def autostart_taken(m, command):
+    """C-3, G-6: (words, what was found - "taken", "absent" or "not ours") of the uninstall's taking away of the value,
+    only where its command is this install's own."""
+    got = m.run_value(RUN_NAME)
+    if got is None:
+        return "the start at sign-in, %s under %s: not there (nothing to take away)" % (RUN_NAME, RUN_SAID), "absent"
+    if not run_value_ours(got, command):
+        return ("the start at sign-in, %s under %s, is NOT this install's (its command is %s): it is left as it is" % (
+            RUN_NAME, RUN_SAID, run_value_said(got))), "not ours"
+    try:
+        m.run_value_removed(RUN_NAME)
+    except FileNotFoundError:
+        pass
+    again = m.run_value(RUN_NAME)
+    if again is not None:
+        raise Fault("the start at sign-in, %s under %s, was NOT taken away: read again, it is %s" % (
+            RUN_NAME, RUN_SAID, run_value_said(again)))
+    return ("the start at sign-in, %s under %s: taken away, and read again: not there - nothing starts `raqib2 status "
+            "--keep` at the next sign-in; a status command a person runs now goes on until it is ended or its person "
+            "signs out" % (RUN_NAME, RUN_SAID)), "taken"
 
 
 def digest(path):
@@ -541,12 +667,21 @@ def install(args, m=None, say=print):
             command, why = m.command(code, state)
             if command is None:
                 raise Fault(why)
+            status, why = m.status(code) if not getattr(args, "no_autostart", False) else (None, None)
+            if why is not None:
+                raise Fault(why)
             if os.path.lexists(code):
                 raise Fault("%s is there already: uninstall first (`agent uninstall`)" % code)
             services = m.services()
             if services.read() is not None:
                 raise Fault("a service named %s is there already: uninstall first, or, where it is not ours, "
                             "nothing of it is touched" % winsvc.NAME)
+            if status is not None:   # P4.6b (ADR-0015 D-4): what can be known is refused before anything is made
+                autostart_free(m)
+                if "python/%s" % WINDOWLESS not in listed(m.bundle()):
+                    raise Fault("the bundle's python\\%s, the interpreter without a console window, is not in its %s: "
+                                "the start at sign-in cannot be written (--no-autostart leaves it out)" % (
+                                    WINDOWLESS, SUMS))
             got = m.make_closed(state)
             if got == 0:
                 state_made = True
@@ -609,6 +744,14 @@ def install(args, m=None, say=print):
                     say(line)
                 raise Fault("the service was not read as running")
             say("7. the service started and read: %s" % winsvc.summary(got))
+            if getattr(args, "no_autostart", False):   # ADR-0015 C-3: the installer's choice in this number
+                say("8. the start at sign-in: left out (--no-autostart): nothing starts `raqib2 status --keep` at "
+                    "sign-in; a person may run it: %s" % m.status(code)[0])
+            else:
+                if not os.path.isfile(os.path.join(code, "python", WINDOWLESS)):
+                    raise Fault("the bundle's python\\%s, the interpreter without a console window, is not in the "
+                                "code copied: the start at sign-in cannot be written" % WINDOWLESS)
+                autostart_written(m, code, status, say, made)
         except (Fault, agent.Fault, winsvc.Fault, OSError, ValueError) as exc:
             say("refused: %s" % (exc if isinstance(exc, (Fault, agent.Fault, winsvc.Fault)) else "%s (%s)" % (
                 exc, type(exc).__name__)))
@@ -632,6 +775,20 @@ def removed_file(path):
     except OSError as exc:
         return type(exc).__name__
     return None
+
+
+def removed_value(m, command):
+    """C-3: the install's undo of the start at sign-in - only where the value is the one written."""
+    got = m.run_value(RUN_NAME)
+    if got is None:
+        return None
+    if not run_value_ours(got, command):
+        return "it is not the one written: left"
+    try:
+        m.run_value_removed(RUN_NAME)
+    except OSError as exc:
+        return type(exc).__name__
+    return None if m.run_value(RUN_NAME) is None else "read again, it is there"
 
 
 def removed_service(services):
@@ -712,6 +869,14 @@ def uninstall(args, m=None, say=print):
             say("2. the service %s: stopped" % winsvc.NAME)
         for line in watch_left(state, args.purge):   # I-2: what a watch that could not close may leave, said
             say("2. " + line)
+        status, why = m.status(code)   # ADR-0015 C-3: the start at sign-in taken away, before the processes
+        if status is not None:
+            words, found = autostart_taken(m, status)
+            found = START_FOUND[found]
+        else:
+            words = "the start at sign-in is not looked at: %s" % why
+            found = "the start at sign-in was NOT looked at (%s): it may start the command again" % why
+        say("2. " + words)
         waited, left, unread = 0, [], 0
         while True:
             try:
@@ -723,8 +888,13 @@ def uninstall(args, m=None, say=print):
             m.pause(1)
             waited += 1
         if left:
-            raise Fault("processes of ours still run (%s): nothing more is removed" % ", ".join(
-                "pid %d" % pid for pid, _path in left))
+            windowless = [pid for pid, path in left if ntpath.basename(path).lower() == WINDOWLESS]
+            raise Fault("processes of ours still run (%s): nothing more is removed%s" % (", ".join(
+                "pid %d" % pid for pid, _path in left), "" if not windowless else (
+                "; %s run the interpreter without a console window - a person's status command (`raqib2 status "
+                "--keep`). The service is left stopped, and %s. To finish: that person ends it from its icon's menu, "
+                "or signs out; then run uninstall again. This uninstall ends nothing in a person's session (ADR-0015 "
+                "D-13)" % (", ".join("pid %d" % pid for pid in windowless), found))))
         say("3. no process of ours is left running%s" % (
             " (%d processes could not be read by this one, and are not counted)" % unread if unread else ""))
         if got is not None:

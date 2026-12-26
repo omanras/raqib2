@@ -1,18 +1,17 @@
 {% extends "base.html" %}
 {% macro guard() %}
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
 {% endmacro %}
 {% macro shown(f) %}
 <dl class="facts">
 <dt>{{ w.INSTALLATION_NAMES }}</dt><dd>{{ f.names | join(", ") }}</dd>
 <dt>{{ w.INSTALLATION_FINGERPRINT }}</dt><dd class="mono">{{ f.fingerprint }}</dd>
-<dt>{{ w.INSTALLATION_NOT_AFTER }}</dt><dd class="time">{{ f.not_after }}</dd>
+<dt>{{ w.INSTALLATION_NOT_AFTER }}</dt><dd class="time">{{ f.not_after|when }}</dd>
 <dt>{{ w.INSTALLATION_KIND }}</dt><dd>{{ f.kind }}</dd>
 </dl>
 {% endmacro %}
 {% block body %}
-<p class="aside">{{ w.INSTALLATION_INTRO }}</p>
 <p class="aside">{% if whose == "provider" %}{{ w.INSTALLATION_WHOSE_PROVIDER }}{% else %}{{ w.INSTALLATION_WHOSE_ORGANISATION }}{% endif %}{% if not may %} {{ w.INSTALLATION_READ_ONLY }}{% endif %}</p>
 {% if fell %}<div class="notice alarm" role="alert">{% if whose == "provider" %}{{ w.INSTALLATION_START_FELL_RECORD }}{% else %}{{ w.INSTALLATION_START_FELL }}{% endif %}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if rules %}<div class="notice calm">{{ w.INSTALLATION_START_RULES }}<ul>{% for line in rules %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
@@ -32,9 +31,10 @@
 <dt>{{ w.TRUST_HANDED }}</dt><dd>{% if way %}{{ w.trust_now(way, trust is none) }}{% else %}{{ w.TRUST_SELF_NONE }}{% endif %}</dd>
 </dl>
 <p class="aside">{% if handed %}{{ w.TRUSTS_HANDED }}{% else %}{{ w.TRUSTS_HANDED_NONE }}{% endif %}</p>
-{% if handed %}<ul class="handed">{% for h in handed %}<li>{{ w.TRUST_WAYS[h.way] }} - {{ h.since }}{% if h.marks %} - <span class="mono">{{ h.marks | join(", ") }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if handed %}<ul class="handed">{% for h in handed %}<li>{{ w.TRUST_WAYS[h.way] }} - {{ h.since|when(w.HANDED_UNIT) }}{% if h.marks %} - <span class="mono">{{ h.marks | join(", ") }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
 <p class="aside">{{ w.TRUST_SAID }}</p>
 </div>
+<p class="aside">{{ w.INSTALLATION_LOCKS }}</p>
 {% if may and state and confirm %}
 <section class="card">
 <h2>{{ w.CONFIRM_GO }}</h2>
@@ -136,13 +136,13 @@
 <table class="accounts kept">
 <thead><tr><th scope="col">{{ w.TRUST_KEPT_STOOD }}</th><th scope="col">{{ w.TRUST_KEPT_SINCE }}</th></tr></thead>
 <tbody>
-{% for k in kept %}<tr><td>{{ w.trust_kept_shown(k.way, k.marks) }}{% if k.in_force %} <span class="quiet">({{ w.TRUST_IN_FORCE_MARK }})</span>{% endif %}</td><td class="time">{{ k.since }}</td></tr>{% endfor %}
+{% for k in kept %}<tr><td>{{ w.trust_kept_shown(k.way, k.marks) }}{% if k.in_force %} <span class="quiet">({{ w.TRUST_IN_FORCE_MARK }})</span>{% endif %}</td><td class="time">{{ k.since|when(w.HANDED_UNIT) }}</td></tr>{% endfor %}
 </tbody>
 </table>
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="letgo">
-<label>{{ w.TRUSTS_KEPT }}<select name="kept">{% for k in kept %}{% if not k.in_force %}<option value="{{ k.id }}">{{ w.trust_kept_shown(k.way, k.marks) }} - {{ k.since }}</option>{% endif %}{% endfor %}</select></label>
+<label>{{ w.TRUSTS_KEPT }}<select name="kept">{% for k in kept %}{% if not k.in_force %}<option value="{{ k.id }}">{{ w.trust_kept_shown(k.way, k.marks) }} - {{ k.since|when(w.HANDED_UNIT) }}</option>{% endif %}{% endfor %}</select></label>
 {{ guard() }}
 <button type="submit">{{ w.TRUST_LET_GO_DO }}</button>
 </form>
@@ -163,4 +163,7 @@
 {% endif %}
 <p class="aside">{{ w.INSTALLATION_SHELL_WAY }}</p>
 <p class="aside">{{ w.INSTALLATION_MEASURED }}</p>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.INSTALLATION_INTRO }}</p>
 {% endblock %}

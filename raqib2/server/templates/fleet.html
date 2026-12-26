@@ -4,8 +4,6 @@
 {% if timer %}
 <p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
 {% endif %}
-<p class="aside">{{ w.FLEET_INTRO }}</p>
-<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
 {% if not alarms.endpoints %}
 <p class="notice alarm" role="alert"><span class="state state-never">{{ w.STATES.never }}</span> {{ w.FLEET_EMPTY }}</p>
 {% elif alarms.silent %}
@@ -17,13 +15,12 @@
 <p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.fleet_unwatched(unwatched, alarms.endpoints) }}</p>
 {% endif %}
 {% if apart %}<p class="notice calm">{{ w.fleet_apart(apart) }}</p>{% endif %}
-{% if alarms.endpoints %}<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>{% endif %}
 {% if alarms.broken %}
 <p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.fleet_broken(alarms.broken, alarms.endpoints) }}</p>
 {% endif %}
 <form method="get" action="/fleet" class="search">
 <label>{{ w.SEARCH_LABEL }} <input name="q" type="search" maxlength="200" value="{{ q }}"></label>
-<button type="submit">{{ w.SEARCH }}</button>{% if q %} <a href="/fleet">{{ w.SEARCH_ALL }}</a>{% endif %}
+<button type="submit">{{ w.FLEET_FIND }}</button>{% if q %} <a href="/fleet">{{ w.SEARCH_ALL }}</a>{% endif %}
 </form>
 {% if q %}
 <p class="notice calm" role="status">{% if rows %}{{ w.search_found(rows|length, q, more) }}{% else %}{{ w.SEARCH_NONE }}{% endif %}</p>
@@ -42,7 +39,7 @@
 <td class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
 <td class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</td>
 <td class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
-<td class="time">{% if r.state == "silent" %}{{ w.silent_since(r.heard) }}{% else %}{{ r.heard }}{% endif %}</td>
+<td class="time">{% if r.state == "silent" %}{{ told(w.silent_since, r.heard|kept) }}{% else %}{{ r.heard|when }}{% endif %}</td>
 <td class="num">{{ r.since }}</td>
 <td class="num">{{ r.beat }}</td>
 <td>{% if r.breaks %}<span class="state state-break">{{ w.STATES["break"] }}</span> {{ r.breaks }}{% else %}<span class="state state-whole">{{ w.STATES.whole }}</span>{% endif %}</td>
@@ -57,4 +54,9 @@
 </table>
 {% endif %}
 {% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.FLEET_INTRO }}</p>
+<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
+{% if alarms.endpoints %}<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>{% endif %}
 {% endblock %}

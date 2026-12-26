@@ -396,8 +396,9 @@ def one(tmp_path, clock, authority, monkeypatch):
     tests' authority, which this server's own store - as the tests stand it in - holds."""
     monkeypatch.setattr(installation, "anchors_of_server", lambda: [authority.cert])
     s = store.make(fx.sqlite_url(tmp_path))
-    code = "a-made-up-one-time-code-of-the-tests"
-    s.tenant_add(store.new_tenant_id(), "Alpha organisation", web.now(), code=store.digest_of(code))
+    code, tenant = "a-made-up-one-time-code-of-the-tests", store.new_tenant_id()
+    s.tenant_add(tenant, "Alpha organisation", web.now(), code=store.digest_of(code))
+    code = tenant + "." + code   # ADR-0023 decision 2: TENANT.CODE
     served = Made(issuer=authority)
     application = console(tmp_path, s, served)
     c = page_of(application)
@@ -799,7 +800,7 @@ def free_port():
         return probe.getsockname()[1]
 
 
-def handshake(port, authority, bound=5):
+def handshake(port, authority, bound=fx.HUNG):
     """The certificate a new connection to the console is served: its SHA-256, verified by the tests' authority
     (the certificate the test itself made) and by the address. None where it does not answer."""
     trusted = ssl.create_default_context(cadata=authority.pem().decode("ascii"))
@@ -817,6 +818,7 @@ def hashlib_of(der):
 
 
 def until(test, bound, what):
+    bound = max(bound, fx.HUNG)   # S-1: a wait for an event of a real process; its number ends a hang alone
     end = time.monotonic() + bound
     while time.monotonic() < end:
         got = test()
@@ -866,8 +868,8 @@ def made_store(url, monkeypatch):
 def signed_in(port, authority):
     trusted = ssl.create_default_context(cadata=authority.pem().decode("ascii"))
     c = httpx.Client(base_url="https://127.0.0.1:%d" % port, verify=trusted, timeout=30)
-    page = c.get("/sign-in")
-    got = c.post("/sign-in", data={"form": form_of(page), "name": "alpha-admin", "password": PASSWORD})
+    page = c.get("/sign-in/local")   # ADR-0022: the password page, the same in every installation
+    got = c.post("/sign-in/local", data={"form": form_of(page), "name": "alpha-admin", "password": PASSWORD})
     assert got.status_code == 303, got.text[:300]
     return c
 

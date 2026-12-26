@@ -73,9 +73,7 @@ def form_of(page):
 
 
 def sign_in(c, organisation, name):
-    page = c.get("/sign-in")
-    got = c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % (name, store.suffix_of(organisation)),
-                                   "password": PASSWORD})
+    got = fx.signed_in(c, "%s@%s" % (name, store.suffix_of(organisation)), PASSWORD)   # ADR-0022: the name first
     assert got.status_code == 303, got.text
     return c
 
@@ -86,12 +84,12 @@ def add_account(s, tenant, name, role):
                   ("provider", words.record_account_added(name, role)))
 
 
-def console_of(url_, organisation="Alpha organisation", admin="alpha-admin"):
+def console_of(url_, organisation="Alpha organisation", admin="alpha-admin", state=None):
     s = store.make(url_)
     tenant = store.new_tenant_id()
     s.tenant_add(tenant, organisation, web.now())
     add_account(s, tenant, admin, "administrator")
-    application = web.app(s)
+    application = web.app(s, state=state)
     return s, tenant, application, sign_in(page_client(application), organisation, admin)
 
 
@@ -280,9 +278,9 @@ def test_the_timer_walks_tenant_by_tenant_by_the_installation_s_method_alone(alp
         s.tenant_add(other, "Organisation %d" % i, clock())
         s.endpoint_heard(other, "ep-%d.example" % i, "0.17.0", "p", [], clock(), beat=10)
     asked = []
-    method = store.Store.timer_tenants
+    method = store.Stores.timer_tenants   # ADR-0023: the installation's walk, over its directory
     monkeypatch.setattr(store, "BATCH", 2)
-    monkeypatch.setattr(store.Store, "timer_tenants", lambda self, **k: asked.append(k) or method(self, **k))
+    monkeypatch.setattr(store.Stores, "timer_tenants", lambda self, **k: asked.append(k) or method(self, **k))
     clock.t += 31
     assert api.Timer(s).tick() == 3 and len(asked) == 3 and asked[0]["after"] is None   # 4 tenants, 2 a batch
     assert asked[1]["after"] < asked[2]["after"]
@@ -419,7 +417,7 @@ def test_a_name_enrolled_is_refused_until_an_administrator_withdraws_its_credent
     page = c.get("/endpoint?name=alpha-laptop.example")
     done = c.post("/endpoint?name=alpha-laptop.example", data={"form": form_of(page)})
     assert done.status_code == 200 and words.CREDENTIAL_WITHDRAWN in done.text
-    assert words.credential_withdrawn_at(clock()) in done.text
+    assert fx.told(words.credential_withdrawn_at, clock()) in done.text
     assert words.record_credential_withdrawn("alpha-laptop.example") in [r["what"] for r in s.record(tenant)]
     write(events, clock, "alpha-run")
     assert one.run(once=True) == 3
@@ -638,18 +636,29 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     with open(os.path.join(ROOT, "raqib2", "server", "api.py"), encoding="ascii") as handle:
         tree = ast.parse(handle.read())
     methods = {n for n, v in vars(store.Store).items() if callable(v) and not n.startswith("_")}
+    alone = {n for n, v in vars(store.Stores).items() if callable(v) and not n.startswith("_")} - methods
+    ours = []   # ADR-0024 F-9 (T-6): the calls of what the installation's own class alone has
     found = []
     for function in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
         for node in ast.walk(function):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in methods:
                 found.append((function.name, ast.unparse(node.func.value), node.func.attr,
                               ast.unparse(node.args[0]) if node.args else None))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in alone and (
+                    ast.unparse(node.func.value) == "self.store"):
+                ours.append((function.name, node.func.attr))
+    assert set(ours) == {("stores_tick", m) for m in ("sweep", "removed_let_go", "recheck", "owed_write",
+                                                      "codes_stood")} | {   # E-1: the timer's look at open codes
+        ("passed_said", "customer"), ("passed_said", "finding"), ("passed_said", "finding_ended"),
+        ("unpassed_held", "installation_findings")}, ours
     assert found and {owner for _f, owner, _m, _a in found} == {"self.store"}
     for function, _owner, method, first in found:
         if method in store.INSTALLATION:
             assert (function, method) in {("refused", "attempt"), ("tick", "timer_tenants"),
-                                        ("tick", "operator_factor_pending_clear")}   # ADR-0008 A-5, (function, method)
-        elif function in ("bind", "enrol", "tick", "bundle_of", "script_of", "fetch"):   # ADR-0007: bound by a token
+                                        ("tick", "operator_factor_pending_clear"),   # ADR-0008 A-5
+                                        ("stores_tick", "installation_record_add"),   # ADR-0023
+                                        ("passed_said", "installation_record_add")}, (function, method)   # decision 6
+        elif function in ("bind", "enrol", "tick", "tenant_pass", "bundle_of", "script_of", "fetch"):   # ADR-0007
             assert first == "tenant", (function, method)
         else:
             assert first == "seat.tenant", (function, method, first)
@@ -672,9 +681,17 @@ def test_the_api_binds_in_one_function_the_timer_alone_walks_tenants_and_neither
     # ours: nothing of the engine or of the server
     ours = [(n.module, [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)
             and (n.module or "").startswith("raqib")]
-    assert ours == [("raqib2", ["winlist", "winnet"])]   # and the reading of Windows' adapters (ADR-0010 dec. 7)
+    # Windows' adapters (ADR-0010 dec. 7); ADR-0021: the collection's own, of stdlib; ADR-0028 D-2: the one
+    # bound of a call's connection, of io and socket alone, which reads no clock
+    assert ours == [("raqib2", ["collection", "onebound", "winlist", "winnet"])]
+    with open(os.path.join(ROOT, "raqib2", "onebound.py"), encoding="ascii") as handle:
+        bound = ast.parse(handle.read())
+    assert [[a.name for a in n.names] for n in ast.walk(bound) if isinstance(n, ast.Import)] == [
+        ["io"], ["socket"]]
+    assert not [n for n in ast.walk(bound) if isinstance(n, ast.Attribute) and n.attr in (
+        "now", "time", "monotonic", "sleep", "perf_counter")]
     others = []
-    for name in ("winlist.py", "winnet.py"):
+    for name in ("winlist.py", "winnet.py", "onebound.py"):
         with open(os.path.join(ROOT, "raqib2", name), encoding="ascii") as handle:
             others.append(ast.parse(handle.read()))
         assert not [n for n in ast.walk(others[-1]) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith(

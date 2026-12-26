@@ -14,6 +14,14 @@ from raqib2.server import api, policy as console_policy, store, web, words
 from test_ingest import PASSWORD, clock, console_of, enrolled, form_of, make_token, raw, url  # noqa: F401
 from test_policy import escaped, group_page, said
 from test_policy_places import CONFIRM, in_force, last_act
+import test_ingest  # noqa: E402
+import server_fixtures as fx  # noqa: E402
+
+
+def console_of(url_, *args, **kwargs):  # noqa: F811 - ADR-0023 K-8 q-2: on a database server a policy is judged in
+    """the installation's own folder, the state's: the console is given one there, as install-server.sh gives it."""
+    return test_ingest.console_of(url_, *args, state=fx.state_of(url_), **kwargs)
+
 
 SINCE = "2026-12-03T10:00:00.000Z"
 
@@ -118,7 +126,7 @@ def test_the_beat_s_three_counts_are_kept_and_shown_the_last_a_line_of_its_own_a
         assert escaped(words.NOTICES_UNSAID) in page and "notices-made" not in page and "road-said" not in page
         heard(s, tenant, "told.example", notices={"made": 3, "policy": 1, "nobody": 2, "since": SINCE})
         page = c.get("/endpoint?name=told.example").text
-        assert escaped(words.notices_made(3, SINCE)) in page and escaped(words.notices_policy(1)) in page
+        assert fx.told(words.notices_made, 3, SINCE) in page and escaped(words.notices_policy(1)) in page
         assert 'class="notices-nobody notice alarm" role="alert">%s' % escaped(words.notices_nobody(2)) in page
         assert escaped(words.ROAD_UNSAID) in page and escaped(words.NOTICES_BEFORE_UNSAID) in page
         heard(s, tenant, "told.example")   # a beat that says nothing of them keeps the last

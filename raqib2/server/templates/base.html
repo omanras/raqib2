@@ -11,25 +11,33 @@
 <div class="frame">
 <nav class="side" aria-label="{{ w.PLACES }}">
 <div class="product">{{ w.PRODUCT }}</div>
-<ul class="places">
 {% if seat.tenant %}
-{% for key, label in w.NAV %}
-<li><a href="/{{ key }}"{% if key == place %} class="here" aria-current="page"{% endif %}>{{ label }}</a></li>
+{% for group, keys in w.NAV %}
+<section class="group">
+<h2>{{ group }}</h2>
+<ul class="places">
+{% for key in keys %}
+<li><a href="/{{ key }}"{% if key == place %} class="here" aria-current="page"{% endif %}>{{ w.TITLES[key] }}</a></li>
+{% endfor %}
+</ul>
+</section>
 {% endfor %}
 {% endif %}
 {% if seat.operator %}
+<section class="group">
+<h2>{{ w.PROVIDER_NAV }}</h2>
+<ul class="places">
 <li><a href="/provider"{% if place == "provider" %} class="here" aria-current="page"{% endif %}>{{ w.PROVIDER_NAV }}</a></li>
+<li><a href="/provider/reports"{% if place == "provider-reports" %} class="here" aria-current="page"{% endif %}>{{ w.TITLES["provider-reports"] }}</a></li>
 <li><a href="/installation"{% if place == "installation" %} class="here" aria-current="page"{% endif %}>{{ w.INSTALLATION_NAV }}</a></li>
-{% endif %}
-<li><a href="/second-factor"{% if place == "second-factor" %} class="here" aria-current="page"{% endif %}>{{ w.FACTOR_NAV }}</a></li>
 </ul>
-<form method="post" action="/sign-out" class="out">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<button type="submit">{{ w.SIGN_OUT }}</button>
-</form>
+</section>
+{% endif %}
 </nav>
 <div class="main">
 {% if unopened %}<div class="notice alarm" role="alert">{{ w.FACTOR_KEYS_UNOPENED }}</div>{% endif %}
+{% if key_missing %}<div class="notice alarm" role="alert">{{ key_missing }}</div>{% endif %}
+{% if own_findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(own_findings|length) }}<ul>{% for f in own_findings %}<li>{{ f }}</li>{% endfor %}</ul></div>{% endif %}
 {% if seat.operator and seat.tenant %}
 <div class="notice alarm entered" role="status">{{ w.entered(seat.organisation, w.ROLES[seat.role], seat.operator) }}
 <form method="post" action="/provider" class="out">
@@ -39,21 +47,61 @@
 </form>
 </div>
 {% endif %}
+{% if seat.provider and fresh %}<div class="notice calm" role="status">{{ w.SSO_FRESH_SAYS }}{% for act in fresh %} <a href="/sign-in/oidc/start?fresh={{ act }}">{{ w.SSO_FRESH_LINK }}: <code>{{ act }}</code></a>{% endfor %}</div>{% endif %}
+{% set zone = zone_mark() %}
 <header class="top">
+<div class="head">
 {% if seat.tenant %}
 <span class="org"><span class="label">{{ w.ORGANISATION }}</span> <strong>{{ seat.organisation }}</strong></span>
 {% else %}
 <span class="org"><strong>{{ w.PROVIDER_NAV }}</strong></span>
 {% endif %}
-<span class="who"><span class="label">{{ w.SIGNED_IN_AS }}</span> <strong>{{ seat.account }}</strong>{% if seat.role %} <span class="role">{{ w.ROLES[seat.role] }}</span>{% endif %}</span>
-<span class="clock"><span class="label">{{ w.SERVER_TIME }}</span> <time>{{ at }}</time></span>
+<h1 id="title">{{ title }}</h1>
+</div>
+<span class="clock"><span class="label">{{ w.SERVER_TIME }}</span> {{ at|when }}</span>
+<span class="zone{% if zone.unread %} unseen{% endif %}">{{ zone.said }}</span>
+<details class="person">
+<summary><strong>{{ seat.account }}</strong>{% if seat.role %} <span class="role">{{ w.ROLES[seat.role] }}</span>{% endif %}</summary>
+<div class="menu">
+<span class="label">{{ w.SIGNED_IN_AS }}</span>
+<ul class="places">
+{% if seat.tenant and not seat.operator and not seat.provider %}
+<li><a href="/password"{% if place == "password" %} class="here" aria-current="page"{% endif %}>{{ w.PASSWORD_NAV }}</a></li>
+{% endif %}
+<li><a href="/second-factor"{% if place == "second-factor" %} class="here" aria-current="page"{% endif %}>{{ w.FACTOR_NAV }}</a></li>
+<li><a href="/glossary"{% if place == "glossary" %} class="here" aria-current="page"{% endif %}>{{ w.TITLES["glossary"] }}</a></li>
+</ul>
+<form method="post" action="/sign-out" class="out">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<button type="submit">{{ w.SIGN_OUT }}</button>
+</form>
+</div>
+</details>
 </header>
-<main>
-<h1>{{ title }}</h1>
+{% if zone.unread %}
+<div class="notice unseen beneath" role="note"><span class="mark unseen" aria-hidden="true"></span> <span class="zones">{{ zones_said() }}</span></div>
+{% endif %}
+{% if strip is not none %}
+<nav class="strip" aria-label="{{ w.STRIP }}">
+{% for state, mark, count, said in strip %}
+<a href="/fleet" class="item {{ mark }}{% if not count %} nought{% endif %}"><span class="mark {{ mark }}" title="{{ w.STATES[state] }}"></span> {{ said }}</a>
+{% else %}
+<a href="/fleet" class="item unseen"><span class="mark unseen" aria-hidden="true"></span> {{ w.STRIP_UNREAD }}</a>
+{% endfor %}
+</nav>
+{% endif %}
+<main aria-labelledby="title">
 {% if message %}
 <p class="notice {{ tone }}" role="status">{{ message }}</p>
 {% endif %}
 {% block body %}{% endblock %}
+<details class="about-page">
+<summary>{{ w.ABOUT_PAGE }}</summary>
+{% block about %}{% endblock %}
+{% if not zone.unread %}
+<p class="zones" role="note">{{ zones_said() }}</p>
+{% endif %}
+</details>
 </main>
 </div>
 </div>

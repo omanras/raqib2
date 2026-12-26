@@ -1,8 +1,8 @@
 """ADR-0006 A-3 and B-3: the engine's own tests are run by the gate as their own run, from engine/, where the working
 tree - what git tracks and what it does not - differs from main under engine/, in pyproject.toml or in tools/gate.py,
 or where main is not found; otherwise it says they were not run and why. The count deselected is held to the ids
-engine/LEFT names, the engine's skips to the count the gate holds, and the files not brought are said; this
-repository's own tests still refuse a skip."""
+engine/LEFT names, the engine's skips to the count the gate holds, and the files not brought are said; a
+skip of this repository's own tests is refused still, but one taken by ADR-0028 A-1, and said."""
 
 import os
 import subprocess
@@ -108,6 +108,22 @@ def test_our_own_skip_is_still_refused_whatever_the_engine_s_run(tmp_path, syste
     result = (run(tmp_path, "5 passed, 2 deselected in 1.00s\n", ours=ours, system=system) if system == "linux" else
               not_made_elsewhere(tmp_path, system, ours=ours))
     assert not result.ok and "1 skipped" in result.detail and "a test that did not run" in result.detail
+
+
+@pytest.mark.parametrize("system", SYSTEMS)
+@pytest.mark.parametrize("holds", [False, True])
+def test_our_own_skip_for_what_the_machine_lacks_is_taken_and_said_beside_the_engine_s_run(
+        tmp_path, monkeypatch, system, holds):
+    """ADR-0028 A-1: taken, and carried through the engine's own run with its line; the engine's skips are never
+    counted among ours, and where the gate's own look finds the thing here the run is red."""
+    monkeypatch.setattr(gate, "SKIPS", (("a made-up lack", lambda: holds),))
+    ours = (0, ".s\nSKIPPED [1] tests/test_a.py:3: a made-up lack\n1 passed, 1 skipped in 0.1s\n")
+    result = (run(tmp_path, "5 passed, 3 skipped, 2 deselected in 1.00s\n", ours=ours, system=system)
+              if system == "linux" else not_made_elsewhere(tmp_path, system, ours=ours))
+    assert result.ok is not holds
+    assert result.skips == (None if holds else gate.SKIPPED_TAKEN % (1, "1 - a made-up lack"))
+    if holds:
+        assert "not every test passed - 1 skipped; a test that did not run" in result.detail
 
 
 def test_the_gate_says_the_engine_s_line_before_the_lines_of_what_it_does_not_see(make_tree, green_kwargs):

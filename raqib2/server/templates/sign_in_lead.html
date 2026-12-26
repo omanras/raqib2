@@ -1,0 +1,7 @@
+{% extends "door.html" %}
+{% block head %}<meta http-equiv="refresh" content="0; url={{ start }}">{% endblock %}
+{% block body %}
+<p class="aside">{{ w.SIGN_IN_LEAD }}</p>
+<p><a href="{{ start }}">{{ w.SIGN_IN_LEAD_LINK }}</a></p>
+<p class="aside">{{ w.SIGN_IN_LEAD_ADDRESS }} <code>{{ address }}</code></p>
+{% endblock %}

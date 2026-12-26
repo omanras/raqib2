@@ -29,7 +29,9 @@ class Machine:
         self.admin_, self.machine_, self.system_, self.enrol = admin, machine, system, enrol
         self.top, self.made, self.runs, self.procs, self.unread, self.shown = str(tmp / "bundle"), [], [], [], 0, None
         self.on_run, self.code_ = None, None
-        for rel, data in (("python/python.exe", b"MZ"), ("python/python313._pth", b"python313.zip\n.\n"),
+        self.run_values, self.run_calls = {}, []   # ADR-0015 C-3: the machine's Run key, as the system holds it
+        for rel, data in (("python/python.exe", b"MZ"), ("python/pythonw.exe", b"MZ"),
+                          ("python/python313._pth", b"python313.zip\n.\n"),
                           ("app/__main__.py", b"# entry\n"), ("app/raqib2/agent.py", b"# agent\n"),
                           ("README", b"readme\n")):
             path = os.path.join(self.top, *rel.split("/"))
@@ -71,6 +73,27 @@ class Machine:
 
     def command(self, code, state):
         return winsvc.command_for(self.shown or "C:\\Program Files\\Raqib2", STATE_WINDOWS)
+
+    def status(self, code):   # ADR-0015 C-3: the command as the machine's own folders make it
+        return wininstall.status_command(self.shown or "C:\\Program Files\\Raqib2")
+
+    def run_value(self, name):
+        self.run_calls.append(("read", name))
+        return self.run_values.get(name)
+
+    def run_value_set(self, name, data):
+        self.run_calls.append(("set", name))
+        if getattr(self, "set_differs", None) is not None:
+            data = self.set_differs
+        self.run_values[name] = (data, wininstall.REG_SZ)
+
+    def run_value_removed(self, name):
+        self.run_calls.append(("remove", name))
+        if getattr(self, "remove_fails", False):
+            return
+        if name not in self.run_values:
+            raise FileNotFoundError(name)
+        del self.run_values[name]
 
     def bundle(self):
         return self.top
@@ -124,14 +147,14 @@ def test_install_later_says_each_step_in_order_and_runs_the_service(monkeypatch,
     program, state = places(m)
     assert code == 0, said
     assert [line.split(" ", 1)[0] for line in said] == ["1.", "2.", "3.", "4.", "5.", "5.", "5.", "5.", "5.", "6.",
-                                                        "7.", "installed:"]
+                                                        "7.", "8.", "installed:"]
     assert said[1] == ("2. the places: the code %s (made); the state %s, made with its list closed (the system and "
                        "administrators alone) in the one call that made it" % (program, state))
-    assert said[2] == ("3. the code: 4 files of the bundle's python/ and app/ copied under %s, each held to its "
+    assert said[2] == ("3. the code: 5 files of the bundle's python/ and app/ copied under %s, each held to its "
                        "SHA256SUMS before and after; 1 files there that the bundle's list does not name are not "
                        "copied; the install's mark written (raqib2-install.txt)" % program)
     assert said[3] == ("4. the code judged whole from its new place, as the service will - the system and "
-                       "administrators alone: 7 things, none that another may write")
+                       "administrators alone: 8 things, none that another may write")
     assert said[9].startswith("6. the enrolment: not made (--later)") and "--events " in said[9]
     assert said[10] == ("7. the service started and read: running (pid 4242), a process of its own, automatic, the "
                         "account LocalSystem, ours yes")
@@ -139,7 +162,7 @@ def test_install_later_says_each_step_in_order_and_runs_the_service(monkeypatch,
     copied = sorted(os.path.relpath(os.path.join(b, n), program).replace(os.sep, "/") for b, _f, ns in
                     os.walk(program) for n in ns)
     assert copied == sorted(["app/__main__.py", "app/raqib2/agent.py", "python/python.exe", "python/python313._pth",
-                             "raqib2-install.txt"])
+                             "python/pythonw.exe", "raqib2-install.txt"])
     with open(os.path.join(program, "raqib2-install.txt"), encoding="ascii") as handle:
         assert handle.read().startswith("raqib2-agent/1 Raqib2Agent installed by raqib2 ")
     assert m.manager.service["command"] == COMMAND and m.manager.service["state"] == winsvc.RUNNING
@@ -288,7 +311,11 @@ def test_at_the_first_step_that_fails_what_was_made_is_removed_and_said(step, mo
         lists[os.path.join(program, "app", "raqib2", "agent.py")] = USERS_MODIFY
     else:
         m.manager.differ["account"] = "NT AUTHORITY\\LocalService"
-    code, said = install(m, "--later")
+    if step == "the list not ASCII":   # P4.6b (D-4): with the start at sign-in it is read before anything is made
+        code, said = install(m, "--later")
+        assert code == 2 and said[-2] == "refused: the bundle's SHA256SUMS holds a byte that is not ASCII"
+        assert m.made == [] and not os.path.lexists(program) and not [l for l in said if l.startswith("undone")]
+    code, said = install(m, "--later", *(["--no-autostart"] if step == "the list not ASCII" else []))
     assert code == 2 and said[-1] == "not installed"
     refused = [line for line in said if line.startswith("refused: ")]
     assert len(refused) == 1 and refused[0].startswith({
@@ -364,6 +391,9 @@ def test_uninstall_stops_waits_then_removes_the_service_and_the_code_and_leaves_
     assert code == 0 and said == [
         "1. the system: Windows, x64, run by an administrator", "2. the service Raqib2Agent: stopped",
         "2. the engine's watch left nothing of the protected places: its feed kept no state",   # ADR-0014 I-2
+        "2. the start at sign-in, Raqib2Status under %s: taken away, and read again: not there - nothing starts `raqib2 "
+        "status --keep` at the next sign-in; a status command a person runs now goes on until it is ended or its "
+        "person signs out" % wininstall.RUN_SAID,
         "3. no process of ours is left running (3 processes could not be read by this one, and are not counted)",
         "4. the service Raqib2Agent: stopped",
         "4. the service Raqib2Agent: removed, and asked again: not there (1060)",
@@ -373,8 +403,9 @@ def test_uninstall_stops_waits_then_removes_the_service_and_the_code_and_leaves_
     assert [call[1] for call in m.manager.calls][-2:] == ["stop", "delete"] and os.path.isdir(state)
     m.unread = 0
     code, said = uninstall(m, "--purge")
-    assert code == 0 and said[1:6] == [
+    assert code == 0 and said[1:7] == [
         "2. the engine's watch left nothing of the protected places: its feed kept no state",
+        "2. the start at sign-in, Raqib2Status under %s: not there (nothing to take away)" % wininstall.RUN_SAID,
         "3. no process of ours is left running", "4. the service Raqib2Agent: not there (1060)",
         "5. the code's folder %s: not there" % program, "6. the state's folder %s: removed (--purge)" % state]
     assert not os.path.lexists(state)
@@ -533,3 +564,145 @@ def test_i2_uninstall_says_each_place_whose_entry_a_watch_that_could_not_close_m
     with open(os.path.join(host, service.WINDOWS_STATE_NAME), "w", encoding="ascii") as out:
         out.write("{")
     assert "is NOT known" in wininstall.watch_left(state, False)[0]
+
+
+STATUS = '"C:\\Program Files\\Raqib2\\python\\pythonw.exe" "C:\\Program Files\\Raqib2\\app" status --keep'
+
+
+def test_c3_the_install_writes_the_start_at_sign_in_whole_and_quoted_and_the_uninstall_takes_it_away(monkeypatch,
+                                                                                                    tmp_path):
+    """ADR-0015 C-3: one value under the machine's own Run key, its command whole and quoted, naming the bundle's own
+    interpreter without a console window and the bundle's app; read back as written; said. The uninstall takes it
+    away and reads it again; one not there is said so. The value as the system holds it is read by the rig (C-5)."""
+    windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    code, said = install(m, "--later")
+    assert code == 0, said
+    assert wininstall.status_command("C:\\Program Files\\Raqib2") == (STATUS, None)
+    assert m.run_values == {"Raqib2Status": (STATUS, wininstall.REG_SZ)}
+    assert wininstall.RUN_SAID == "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+    (line,) = [l for l in said if l.startswith("8. ")]
+    assert line.startswith("8. the start at sign-in: the value Raqib2Status under %s, read back as written: %s - " % (
+        wininstall.RUN_SAID, STATUS))
+    for words in ("with no console window", "a person can end it, and nothing brings it back before their next "
+                  "sign-in", "--no-autostart leaves it out"):
+        assert words in line, words
+    assert cli.parser().parse_args(STATUS.split('" ', 2)[2].split()).keep   # `app status --keep`: the app's words
+    code, said = uninstall(m)
+    assert code == 0 and m.run_values == {} and m.run_calls[-2:] == [("remove", "Raqib2Status"),
+                                                                     ("read", "Raqib2Status")]
+    assert [l for l in said if "the start at sign-in" in l][0].endswith(
+        ": taken away, and read again: not there - nothing starts `raqib2 status --keep` at the next sign-in; a status "
+        "command a person runs now goes on until it is ended or its person signs out")
+
+
+def test_c3_no_autostart_writes_no_value_and_says_so(monkeypatch, tmp_path):
+    windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    code, said = install(m, "--later", "--no-autostart")
+    assert code == 0 and m.run_values == {} and ("set", "Raqib2Status") not in m.run_calls
+    assert ("8. the start at sign-in: left out (--no-autostart): nothing starts `raqib2 status --keep` at sign-in; a "
+            "person may run it: %s" % STATUS) in said
+
+
+@pytest.mark.parametrize("how, words", [
+    ("there before", "a value named Raqib2Status is there already under"),
+    ("not as written", "read back, is not as written"),
+    ("no windowless", "python\\pythonw.exe, the interpreter without a console window, is not in its SHA256SUMS"),
+    ("not plain", "the start at sign-in is refused")])
+def test_c3_a_value_there_before_or_not_read_back_as_written_is_refused_and_everything_undone(how, words, monkeypatch,
+                                                                                             tmp_path):
+    windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    program, state = places(m)
+    if how == "there before":
+        m.run_values["Raqib2Status"] = ("someone else's command", wininstall.REG_SZ)
+    elif how == "not as written":
+        m.set_differs = "%SystemRoot%\\elsewhere.exe"
+    elif how == "no windowless":
+        os.unlink(os.path.join(m.top, "python", "pythonw.exe"))
+        bundle.write_sums(m.top)
+    else:
+        m.status = lambda code: wininstall.status_command("C:\\Program Files%PATH%\\Raqib2")
+    code, said = install(m, "--later")
+    assert code == 2 and said[-1] == "not installed"
+    assert words in [l for l in said if l.startswith("refused: ")][0], said
+    assert not os.path.lexists(program) and not os.path.lexists(state) and m.manager.service is None
+    if how in ("there before", "no windowless"):   # P4.6b (D-4): refused before anything is made
+        assert m.made == [] and m.manager.calls == [] and not [l for l in said if l.startswith("undone")]
+    if how == "there before":
+        assert m.run_values == {"Raqib2Status": ("someone else's command", wininstall.REG_SZ)}   # never replaced
+    elif how == "not as written":
+        assert m.run_values == {"Raqib2Status": ("%SystemRoot%\\elsewhere.exe", wininstall.REG_SZ)}   # not the one
+        assert "undone: the start at sign-in Raqib2Status: NOT removed (it is not the one written: left)" in said
+    else:
+        assert m.run_values == {}
+
+
+def test_c3_the_uninstall_leaves_a_value_not_its_own_and_says_one_it_could_not_take_away(monkeypatch, tmp_path):
+    lists = windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    program, state = places(m)
+    assert install(m, "--later")[0] == 0
+    lists[state] = CLOSED
+    m.run_values["Raqib2Status"] = ("C:\\elsewhere\\other.exe", wininstall.REG_SZ)
+    code, said = uninstall(m)
+    assert code == 0 and m.run_values == {"Raqib2Status": ("C:\\elsewhere\\other.exe", wininstall.REG_SZ)}
+    assert [l for l in said if "the start at sign-in" in l] == [
+        "2. the start at sign-in, Raqib2Status under %s, is NOT this install's (its command is %s): it is left as it is"
+        % (wininstall.RUN_SAID, wininstall.run_value_said(m.run_values["Raqib2Status"]))]
+    m2 = Machine(tmp_path / "two" if os.mkdir(str(tmp_path / "two")) is None else None)
+    assert install(m2, "--later")[0] == 0
+    m2.remove_fails = True
+    code, said = uninstall(m2)
+    assert code == 2 and "the start at sign-in, Raqib2Status under %s, was NOT taken away" % wininstall.RUN_SAID in \
+        said[-2]
+
+
+def test_c3_a_person_s_status_command_left_running_is_named_in_the_refusal(monkeypatch, tmp_path):
+    windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    program, state = places(m)
+    assert install(m, "--later")[0] == 0
+    m.procs = [(88, os.path.join(program, "python", "pythonw.exe"))]
+    code, said = uninstall(m)
+    assert code == 2 and said[-2] == (
+        "refused: processes of ours still run (pid 88): nothing more is removed; pid 88 run the interpreter without a "
+        "console window - a person's status command (`raqib2 status --keep`). The service is left stopped, and the "
+        "start at sign-in is gone: nothing starts the command again. To finish: that person ends it from its icon's "
+        "menu, or signs out; then run uninstall again. This uninstall ends nothing in a person's session (ADR-0015 "
+        "D-13)")
+    assert m.run_values == {}   # the start at sign-in was taken away before: nothing starts it again
+    # ADR-0016 A-11 (P4.6b G-6): the refusal says what its own step found - not there, or not this install's
+    code, said = uninstall(m)
+    assert code == 2 and "The service is left stopped, and %s." % wininstall.START_FOUND["absent"] in said[-2]
+    m.run_values["Raqib2Status"] = ("C:\\elsewhere\\other.exe", wininstall.REG_SZ)
+    code, said = uninstall(m)
+    assert code == 2 and "The service is left stopped, and %s." % wininstall.START_FOUND["not ours"] in said[-2]
+    assert "is gone" not in said[-2] and m.run_values["Raqib2Status"][0] == "C:\\elsewhere\\other.exe"
+
+
+def test_p46b_d4_a_value_byte_equal_to_its_own_there_before_is_refused_and_never_taken_away_by_an_undo(monkeypatch,
+                                                                                                    tmp_path):
+    """ADR-0015 D-4: an undo takes away only what its own run wrote; a value that appears after the first look, just
+    before it is written, is refused there and left."""
+    windows_seams(monkeypatch)
+    m = Machine(tmp_path)
+    program, state = places(m)
+    m.run_values["Raqib2Status"] = (STATUS, wininstall.REG_SZ)   # the very command, written by another hand
+    code, said = install(m, "--later")
+    assert code == 2 and m.run_values == {"Raqib2Status": (STATUS, wininstall.REG_SZ)} and m.made == []
+    assert ("set", "Raqib2Status") not in m.run_calls and ("remove", "Raqib2Status") not in m.run_calls
+    m2 = Machine(tmp_path / "two" if os.mkdir(str(tmp_path / "two")) is None else None)
+    looks = []
+
+    def run_value(name):   # not there at the first look; there (another's) just before it is written
+        looks.append(name)
+        return None if len(looks) == 1 else (STATUS, wininstall.REG_SZ)
+    m2.run_value = run_value
+    m2.run_value_set = lambda name, data: pytest.fail("never written over a value there")
+    m2.run_value_removed = lambda name: pytest.fail("an undo never takes what its run did not write")
+    code, said = install(m2, "--later")
+    assert code == 2 and len(looks) == 2 and "a value named Raqib2Status is there already" in [
+        l for l in said if l.startswith("refused: ")][0]
+    assert not [l for l in said if "start at sign-in" in l and l.startswith("undone")]

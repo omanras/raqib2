@@ -8,6 +8,7 @@ import base64
 import os
 import re
 
+import server_fixtures as fx
 from raqib2 import cli
 from raqib2.server import api, copy, store, web, words
 from test_server_web import (FACTOR_KEY, PAGES, PASSWORD, add_account, client, clock, escaped,  # noqa: F401
@@ -15,7 +16,7 @@ from test_server_web import (FACTOR_KEY, PAGES, PASSWORD, add_account, client, c
 
 KEY = re.compile(r'<code class="made">([A-Z2-7]{32})</code>')
 SPARE = re.compile(r"<li><code>([0-9a-f]{16})</code></li>")
-MADE = re.compile(r'<code class="made">([A-Za-z0-9_-]{30,})</code>')
+MADE = re.compile(r'<code class="made">([A-Za-z0-9_.-]{30,})</code>')   # ADR-0023: TENANT.CODE
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 
 
@@ -29,8 +30,7 @@ def wrong_code(key):
 
 
 def typed(c, name, password=PASSWORD):
-    page = c.get("/sign-in")
-    return c.post("/sign-in", data={"form": form_of(page), "name": name, "password": password})
+    return fx.signed_in(c, name, password)   # ADR-0022: the name first, then the password page
 
 
 def give_code(c, code):
@@ -111,9 +111,10 @@ def test_a_person_signs_in_by_name_at_suffix_and_every_failure_is_one_answer_by_
         assert "name@suffix" in client(application).get("/sign-in").text   # several: the suffix is spoken of
         calls, kinds = [], []
         for name in ("tenant_signing", "attempt", "account", "operator"):
-            method = getattr(store.Store, name)
-            monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
-                self, *a, **k))
+            for cls in [c for c in (store.Store, store.Directory) if name in vars(c)]:   # ADR-0023: as held
+                method = vars(cls)[name]
+                monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+                    self, *a, **k))
         real = web.password_digest
         monkeypatch.setattr(web, "password_digest", lambda p, salt, kind=None: kinds.append(kind) or real(p, salt, kind))
         seen = []
@@ -121,9 +122,9 @@ def test_a_person_signs_in_by_name_at_suffix_and_every_failure_is_one_answer_by_
                                   "alpha-admin@gamma", "alpha-admin@provider", "alpha-admin@Not A Suffix!",
                                   "beta-admin@beta")):
             c = client(application, **source(10 + n))
-            form = form_of(c.get("/sign-in"))
+            form = form_of(c.get("/sign-in/local"))
             calls.clear()
-            refused = c.post("/sign-in", data={"form": form, "name": name, "password": PASSWORD if n < 6 else
+            refused = c.post("/sign-in/local", data={"form": form, "name": name, "password": PASSWORD if n < 6 else
                                                "not the password at all"})
             assert refused.status_code == 403 and NOTICE.search(refused.text).group(1) == words.SIGN_IN_REFUSED, name
             seen.append(["account" if m == "operator" else m for m in calls])   # the directory read in its place
@@ -507,13 +508,13 @@ def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(ur
         s.operator_session_add(old, "op-one", "a-form-value-of-the-test", "2026-01-01T00:00:00.000Z",
                                "2025-12-01T00:00:00.000Z", "2025-12-01T00:00:00.000Z")
         s.operator_enter_one(old, "op-one", alpha, "auditor", None, web.now(), who, "entered alpha", whats)
-        real = store.Store.operator_leave
+        real = store.Stores.operator_leave   # ADR-0023: the router's, across the directory and the store
 
         def failing(*_a, **_k):
             raise store.Conflict("busy (a test)")
-        monkeypatch.setattr(store.Store, "operator_leave", failing)
+        monkeypatch.setattr(store.Stores, "operator_leave", failing)
         assert p["app"].console.lapse(web.now()) == 0   # C-3: logged, and the rest goes on
-        monkeypatch.setattr(store.Store, "operator_leave", real)
+        monkeypatch.setattr(store.Stores, "operator_leave", real)
         assert p["app"].console.lapse(web.now()) == 1 and s.operator_session(old) is None
         assert [r["what"] for r in s.record(alpha)][-1] == web.Console.left_words("op-one", True)["auditor"]
         # ADR-0008 D-1: a lapse is judged in the write that ends it - a session used since it was read lapsed is
@@ -542,7 +543,8 @@ def test_a_leaving_and_an_entry_are_each_one_write_and_one_customer_at_a_time(ur
             assert copy.copy(url, target, say=said.append) == copy.AGREE, said
             with store.open(target) as t:
                 assert [r["what"] for r in t.record(beta)][-1] == words.record_left_copied("op-one", "auditor")
-            assert "1 sessions of the provider's operators were entered" in said[-1]
+            assert "1 sessions of the provider's operators were entered" in said[-2]   # before the statistics (A-11)
+            assert said[-1] == "copy: the target was asked to read its statistics"
     finally:
         s.close()
 

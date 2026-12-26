@@ -4,7 +4,6 @@
 {% if timer %}
 <p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
 {% endif %}
-<p class="aside">{{ w.findings_intro(kinds) }}</p>
 <h2>{{ w.SERVER_FINDINGS }}</h2>
 <p class="aside">{{ w.server_findings_count(count.findings, count.alarms) }}</p>
 {% if server %}
@@ -20,4 +19,9 @@
 <p class="notice calm">{{ w.FINDINGS_NONE }}</p>
 {% endif %}
 <p class="pager">{% if paged %}<a href="/findings">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.findings_intro(kinds) }}</p>
+<p class="aside">{{ w.READ_NOT_RECORDED }}</p>
+<p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 {% endblock %}

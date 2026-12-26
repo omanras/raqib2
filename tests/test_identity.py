@@ -272,7 +272,7 @@ def test_the_address_a_request_went_out_from_is_the_request_s_own_never_another_
                 break
             body += more
         if first:
-            second_done.wait(10)   # bounded: the first is answered once the second was
+            second_done.wait(fx.HUNG)   # bounded: the first is answered once the second was
         end.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
         end.shutdown(socket.SHUT_WR)
         end.close()
@@ -291,19 +291,20 @@ def test_the_address_a_request_went_out_from_is_the_request_s_own_never_another_
     read = {}
 
     def one(port):
-        read[port] = (send("POST", "http://127.0.0.1:%d/api/v1/beat" % port, {}, b"{}", seconds=20), send.local)
+        read[port] = (send("POST", "http://127.0.0.1:%d/api/v1/beat" % port, {}, b"{}", seconds=fx.HUNG),
+                      send.local)
         if port == 8442:
             second_done.set()
     first = threading.Thread(target=one, args=(8441,))
     first.start()
     try:
-        assert first_made.wait(10)   # the first's connection made before the second request begins
+        assert first_made.wait(fx.HUNG)   # the first's connection made before the second request begins
         second = threading.Thread(target=one, args=(8442,))
         second.start()
-        second.join(20)
+        second.join(fx.HUNG)
     finally:
         second_done.set()
-        first.join(20)
+        first.join(fx.HUNG)
     assert not first.is_alive() and not second.is_alive()
     assert read == {8441: ((200, b"{}"), "192.0.2.41"), 8442: ((200, b"{}"), "192.0.2.42")}
     assert send.local is None   # this thread sent none
@@ -423,6 +424,7 @@ def test_the_fleet_shows_and_finds_a_machine_by_what_it_says_within_the_tenant_a
         page = c.get("/fleet", params={"q": q})
         assert names_on(page) == found, q
         assert (words.SEARCH_NONE in page.text) == (not found)
+    assert words.SEARCH_NONE == "No endpoint of this organisation is found by that."   # ADR-0016 A-3: its own words
     assert [e["name"] for e in s.endpoints(beta, search="alpha")] == []
     assert [e["name"] for e in s.endpoints(beta, search="198.51.100.8")] == ["beta-1.example"]
 
@@ -437,6 +439,7 @@ def test_the_endpoint_s_page_shows_all_it_says_under_two_headings(alpha):
                  words.NOT_READ_SAID, "the interface wg0: no hardware address is given by the system", words.NOT_READ,
                  words.DEVICE, words.NOT_KNOWN):
         assert text in page
+    assert words.NOT_READ == "not read" and ">not read<" in page   # ADR-0016 A-3: the page's own word, as it was
     assert page.index(words.IDENTITY) < page.index("alpha-host.example") < page.index(words.HEARD_FROM)
     s.endpoint_heard(tenant, "alpha-3.example", "0.19.0", "p", [], web.now())
     page = html.unescape(c.get("/endpoint", params={"name": "alpha-3.example"}).text)
@@ -504,7 +507,7 @@ def test_identity_findings_have_a_bound_of_their_own_apart_from_the_gaps(alpha):
 
 
 def test_a_second_tenant_neither_reads_nor_changes_the_first_s_identity_nor_its_tokens(url):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         first, second = store.new_tenant_id(), store.new_tenant_id()
         s.tenant_add(first, "Alpha organisation", fx.at(0))
         s.tenant_add(second, "Beta organisation", fx.at(0))

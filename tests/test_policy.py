@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import types
 
 import pytest
 from starlette.testclient import TestClient
@@ -20,6 +21,13 @@ from raqib2.server import api, output, policy, store, web, words
 from test_ingest import (PASSWORD, SERVER, add_account, alpha, clock, console_of, enrolled,  # noqa: F401
                          fast_digests, form_of, make_token, page_client, sign_in, url, write)
 from test_server_provider import act as provider_act, provider_installation
+import test_ingest  # noqa: E402
+
+
+def console_of(url_, *args, **kwargs):  # noqa: F811 - ADR-0023 K-8 q-2: on a database server a policy is judged in
+    """the installation's own folder, the state's: the console is given one there, as install-server.sh gives it."""
+    return test_ingest.console_of(url_, *args, state=fx.state_of(url_), **kwargs)
+
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
@@ -63,21 +71,22 @@ def in_force(s, tenant, gid=store.ALL):
 # --- E1, decision 1: the store's schema 4, from 3 without loss; groups on a page, guarded --------------------------
 
 def test_the_schema_moves_from_3_to_4_without_loss_and_every_endpoint_is_then_in_all(url, tmp_path):
-    with store.open_empty(url) as s:
+    with store.open(url) as s:
         a = fx.fill(s, tmp_path)
         s.output_set(a["tenant"], fx.output_settings(), fx.at(50), (a["who"], "alpha act output"))
         before = fx.everything(s, a["tenant"])
-    made = store._engine(url)
+    made = store._engine(fx.stores_of(url)[0])
     with made.begin() as c:   # the store as version 3 left it: none of version 4's tables, and its number
         for table in (store.PLACES_SAID, store.POLICY_SAID, store.POLICIES, store.MEMBERS, store.GROUPS):
             table.drop(c)   # and version 5's (ADR-0014 E-4): the steps run one after the other
         c.execute(store.update(store.SCHEMA).values(version=3, copying=None))
     made.dispose()
     assert set(fx.held_tables(url)) & {"raqib2_groups", "raqib2_members", "raqib2_policies"} == set()
-    with pytest.raises(store.StoreError, match="older than this store's"):
-        store.open_source(url)
+    with store.open_source(url) as s:   # ADR-0023: its customer not served
+        assert set(s.not_served().values()) == {"older"}
+    fx.moved(url)   # ADR-0017 A-1: the one road
     with store.open(url) as s:
-        assert s.version == store.VERSION == 6
+        assert s.version == store.VERSION == 13
         assert fx.everything(s, a["tenant"]) == before   # nothing held changed or lost
         (everyone,) = s.group_list(a["tenant"])
         assert (everyone["id"], everyone["name"], everyone["endpoints"], everyone["word"]) == (
@@ -366,17 +375,48 @@ def test_the_engine_judges_in_a_child_of_the_server_s_own_python_in_a_folder_clo
 
 
 SLOW = ("import os, sys, time; open('slow', 'w').write(str(os.getpid())); sys.stdout.flush(); "
-        "time.sleep(30)")   # a child that does not answer within its bound (ended by the server, bounded)
+        "time.sleep(600)")   # a child that does not answer within its bound (ended by the server, bounded)
 
 
-def test_a_judging_past_its_bound_is_ended_its_folder_removed_and_one_runs_at_a_time(tmp_path):
+def bounded_child(monkeypatch, clock):
+    """ADR-0023 T-1: the judging's child is a real one, and its wait's bound is of the test's own clock: once the child
+    is seen to run, all of that bound passes there. Returns the children made."""
+    made = []
+
+    class Child(policy.subprocess.Popen):
+        over = False
+
+        def wait(self, timeout=None):
+            if self.over or timeout is None:
+                return super().wait(fx.HUNG)
+            fx.until(lambda: os.path.exists(os.path.join(self.home, "slow")), "the child's beginning")
+            clock.moved(timeout)
+            raise policy.subprocess.TimeoutExpired(self.args, timeout)
+
+        def kill(self):
+            self.over = True
+            super().kill()
+
+    def begun(*args, **kwargs):
+        made.append(Child(*args, **kwargs))
+        made[-1].home = kwargs["cwd"]
+        return made[-1]
+    monkeypatch.setattr(policy, "subprocess", types.SimpleNamespace(**dict(vars(policy.subprocess), Popen=begun)))
+    return made
+
+
+def test_a_judging_past_its_bound_is_ended_its_folder_removed_and_one_runs_at_a_time(tmp_path, monkeypatch):
     base = tmp_path / "judging"
     base.mkdir()
     judge = policy.Judge(seconds=1, base=str(base), command=lambda folders: [sys.executable, "-I", "-c", SLOW])
-    begun = time.monotonic()
-    with pytest.raises(policy.Ended) as told:
-        judge(policy.switched(policy.empty(), "NET-TOOL", "off"))
-    assert told.value.lines == [words.policy_bound(1)] and time.monotonic() - begun < 1 + policy.KILL_SECONDS + 5
+    clock_ = fx.OwnClock()
+    with monkeypatch.context() as m:
+        made = bounded_child(m, clock_)
+        with pytest.raises(policy.Ended) as told:
+            judge(policy.switched(policy.empty(), "NET-TOOL", "off"))
+    assert told.value.lines == [words.policy_bound(1)]
+    assert clock_.at == 1 and len(made) == 1 and made[0].poll() is not None   # T-1: waited for its bound, no more, and
+    #                                                                           ended there by the server
     assert os.listdir(str(base)) == []   # its folder removed by the server
     assert judge.lock.acquire(blocking=False)   # it holds nothing after
     with pytest.raises(policy.Busy) as busy:   # one at a time: a change that finds one running refused at once

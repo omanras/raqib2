@@ -62,6 +62,7 @@ from cryptography.x509.oid import NameOID
 from cryptography.x509.verification import DNSName, IPAddress, PolicyBuilder, Store, VerificationError
 
 from raqib2.server import words
+from raqib2.server.shown import Kept, Told
 
 FOLDER = "console"                 # decision 4: the closed folder, in the state's folder
 SETTINGS = "settings.json"
@@ -118,6 +119,11 @@ def _judged(path, folder):
         raise Refused(words.installation_not_ours(path, "not the service's user's own"))
     if os.name != "nt" and st.st_mode & 0o077:
         raise Refused(words.installation_not_ours(path, "open to others (mode %o)" % (st.st_mode & 0o777)))
+
+
+def judged_folder(path):
+    """K-8 q-2: a folder of the closed folder (the policies' judging), judged as the closed folder is."""
+    _judged(path, True)
 
 
 def closed(state, make=False):
@@ -484,6 +490,12 @@ def public_key(cert):
         raise Refused(words.pair_not_read("its public key", type(exc).__name__)) from None
 
 
+def stamped(moment):
+    """ADR-0025 A-1: a certificate's time in its written form, to the second - in a refusal's words shown on the page in
+    the page's zone; as text (at the machine) as before."""
+    return Kept(moment.strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+
 def judged(chain_pem, key, at):
     """Decision 3, by cryptography: the chain (PEM, the server's certificate first) and its key (a key object), at the
     time at (seconds). Returns what is shown of it: {names, fingerprint, self_issued, not_after, kind, chain};
@@ -501,9 +513,9 @@ def judged(chain_pem, key, at):
     now = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
     for place, cert in enumerate(chain, 1):
         if cert.not_valid_before_utc > now:
-            raise Refused(words.pair_not_yet(place, cert.not_valid_before_utc.strftime("%Y-%m-%dT%H:%M:%SZ")))
+            raise Refused(Told(words.pair_not_yet, place, stamped(cert.not_valid_before_utc)))
         if cert.not_valid_after_utc < now + datetime.timedelta(seconds=DAY):
-            raise Refused(words.pair_ends(place, cert.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ")))
+            raise Refused(Told(words.pair_ends, place, stamped(cert.not_valid_after_utc)))
     names = names_read(leaf)
     if not names:
         raise Refused(words.PAIR_NO_NAMES)
@@ -711,7 +723,7 @@ def authority_read(data, at):
         if constraints is None or not constraints.ca:
             raise Refused(words.authority_not_one(place))
         if cert.not_valid_before_utc > now or cert.not_valid_after_utc < now:
-            raise Refused(words.authority_not_now(place, cert.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ")))
+            raise Refused(Told(words.authority_not_now, place, stamped(cert.not_valid_after_utc)))
         public_key(cert)
     return certs, chain_pem(certs).decode("ascii")
 
@@ -730,8 +742,11 @@ def fingerprints(pem):
 
 
 def entry_shown(handed):
-    """A-2: what the page shows of a trust handed - its way, since when, and its certificates' fingerprints."""
-    return {"way": handed["way"], "since": handed["since"], "marks": [f[:16] for f in fingerprints(handed["pem"])]}
+    """A-2: what the page shows of a trust handed - its way, since when, and its certificates' fingerprints. ADR-0025
+    B-3: since None where what is kept is no time but the word of the unit's own certificate (words.HANDED_UNIT, which
+    the page then says as it is): never marked as a time not read."""
+    since = handed["since"] if handed["since"] != words.HANDED_UNIT else None
+    return {"way": handed["way"], "since": since, "marks": [f[:16] for f in fingerprints(handed["pem"])]}
 
 
 def subject_of(name):

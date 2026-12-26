@@ -7,12 +7,16 @@ per check, `ok` or `FAIL`, with the file and line of each offence under a FAIL; 
 not see; then `GATE: GREEN` (exit 0) or `GATE: RED` (exit 1). A check that cannot run, or that raises, is that
 check failed and never a pass; the other checks still run.
 
-Usage: python tools/gate.py [ROOT]      (ROOT is the tree this file is in, unless another is given)
+Usage: python tools/gate.py [ROOT] [--part K/N]
+ROOT is the tree this file is in, unless another is given. --part K/N (ADR-0028 B-1): the tests' run is the K-th
+of N parts of the test files, a fixed share of them by their sorted names, and check (f)'s line says so; the
+other checks run whole. Told no part, the gate runs every test file.
 """
 
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -24,6 +28,7 @@ import subprocess
 import sys
 import sysconfig
 import urllib.parse
+import zoneinfo
 from collections import Counter, namedtuple
 
 HANDOFF = "HANDOFF.md"
@@ -74,11 +79,14 @@ ENGINE_NOT_CHECKED = (
 )
 UNSEEN_LINES = tuple("not seen: " + what for what in NOT_SEEN[:-1]) + (ENGINE_NOT_CHECKED,)
 # ADR-0005 A-9: the tests that need a POSIX shell and its signals are collected on Linux alone; ADR-0001 D-6: so are
-# the server's tests of a fact of POSIX (a file's mode) and the agent's judging of its files by their POSIX owner and
-# modes. Elsewhere the gate says so in a line of its own (tests/conftest.py reads
-# LINUX_ALONE).
+# the server's tests of a fact of POSIX (a file's mode, the lock of the console's judging folder and that
+# folder's mode; ADR-0028 C-2, E-1: the customers' stores', of a mode, a file removed while it is held open and
+# its lock, a path under a file, a link's own text), the service's of its road (a socket of a path) and the
+# agent's judging of its files by their POSIX owner and modes. Elsewhere the gate says so in a line of its own
+# (tests/conftest.py reads LINUX_ALONE).
 LINUX_ALONE = ("tests/test_service.py", "tests/test_install_linux.py", "tests/test_bundle.py",
-               "tests/test_server_posix.py", "tests/test_agent_posix.py", "tests/test_installation.py")
+               "tests/test_server_posix.py", "tests/test_stores_posix.py", "tests/test_agent_posix.py",
+               "tests/test_installation.py")
 
 
 def linux_alone_line(system=None):
@@ -86,9 +94,16 @@ def linux_alone_line(system=None):
     system = sys.platform if system is None else system
     if system.startswith("linux"):
         return None
-    return ("not seen: the tests that need a POSIX shell and its signals, the server's tests of a fact of POSIX (a "
-            "file's mode) and the agent's judging of its files by their POSIX owner and modes (%s) - collected on "
-            "Linux alone (ADR-0005 A-9, ADR-0001 D-6), not run on %s"
+    return ("not seen: the tests that need a POSIX shell and its signals, or a socket of a path (the "
+            "service's road to the person), the server's tests of a fact of POSIX (a file's mode, the lock of "
+            "the console's judging folder and that folder's mode; of the key folder and the customers' stores, "
+            "a mode judged, a file removed while it is held open and its lock, a path under a file, a link's "
+            "own text - fifteen tests, moved whole but for one, of which one case of two is, so that what else "
+            "each holds is not seen either: each "
+            "customer's own store and own key, a key missing or another, an export whole and with nothing of "
+            "another customer, a store made already read through a link, an init and an adding whose place "
+            "another run took) and the agent's judging of its files by their POSIX owner and modes (%s) - "
+            "collected on Linux alone (ADR-0005 A-9, ADR-0001 D-6, ADR-0028 C-2, D-4, E-1), not run on %s"
             % (", ".join(LINUX_ALONE), system))
 
 # ADR-0014 I-1: a test of this repository that can only run as root (the engine's watch of a protected place holds
@@ -107,6 +122,34 @@ def root_alone_line(system=None, euid=None):
     return ("not seen: the tests that need root on Linux (%s) - collected as root on "
             "Linux alone (ADR-0014 I-1, ADR-0015 decision 9), not run by this run's user on %s; the workflow runs "
             "each as root on GitHub's Linux in a step of its own" % (", ".join(ROOT_ALONE), system))
+
+
+# ADR-0028 A-1: a skip of this repository's own tests is taken only by one of these reasons - word for word what
+# tests/needs.py gives - and only where the gate's own look, never the test's word, finds that this machine
+# lacks the thing the reason names. Any other skip is red.
+def holds_zones(built=None):
+    """Whether this machine holds data of time zones: what this Python finds, or - whatever PYTHONTZPATH says -
+    a zone's file in a folder this Python was built to look in."""
+    built = sysconfig.get_config_var("TZPATH") if built is None else built
+    folders = [folder for folder in (built or "").split(os.pathsep) if folder]
+    return bool(zoneinfo.available_timezones()) or any(
+        os.path.isfile(os.path.join(folder, "Etc", "UTC")) for folder in folders)
+
+
+def holds_owners():
+    """Whether this system gives a user a number, by which a file's owner is told."""
+    return os.name == "posix" or hasattr(os, "geteuid")
+
+
+SKIPS = (
+    ("a zone by its name: this machine holds no data of time zones (ADR-0028 decision 2)", holds_zones),
+    ("a file's owner by its number: this system gives a user none (ADR-0028 decision 3)", holds_owners),
+)
+SKIPPED_NONE = "this repository's own tests skipped for what this machine lacks (ADR-0028 A-1): none"
+SKIPPED_TAKEN = ("not seen: %d of this repository's own tests, skipped for what this machine lacks, as the "
+                 "gate's own look finds it (ADR-0028 A-1): %s")
+# pytest's line of a skip (-rs): how many, the file and its line, and the reason whole
+SKIPPED_RE = re.compile(r"SKIPPED \[([0-9]+)\] [^:]+(?::[0-9]+)?: (.*)")
 
 OPENSSL = "/usr/bin/openssl"   # ADR-0005 C-8: the system's own, which install-server.sh --self-signed takes
 
@@ -132,7 +175,7 @@ ALLOWANCE = "engine/ALLOWED"
 KIND_RE = re.compile(r": '.*'\Z")
 
 # ADR-0006 A-3: the engine's own tests, run as their own run from engine/ where the tracked tree differs from MAIN
-# under engine/; the skips of that run alone are counted and said, never those of this repository's own tests.
+# under engine/; the skips of that run are counted and said; this repository's own are judged by SKIPS.
 MAIN = "main"
 ENGINE_RUN_NONE = "not seen: the engine's own tests - this tree holds no engine/tests/"
 ENGINE_RUN_LINUX_ALONE = ("not seen: the engine's own tests (engine/tests/) - not run: they are made on Linux alone "
@@ -201,7 +244,7 @@ KEY_LINE_RES = (
 OUTCOME_RE = re.compile(r"([0-9]+) ([a-z]+)")
 NOT_OUTCOMES = ("passed", "warning", "warnings")
 
-Result = namedtuple("Result", "ok title detail offences unseen", defaults=((), None))
+Result = namedtuple("Result", "ok title detail offences unseen skips", defaults=((), None, None))
 Words = namedtuple("Words", "repository commit version")
 
 
@@ -660,16 +703,52 @@ ERRORS_LINES, ERRORS_WIDTH = 120, 240   # ADR-0010 H-3: the lines of pytest's er
 TIMEOUT_MARK = "Timeout ("   # the first words of what faulthandler writes when a test waits past its bound
 THREAD = re.compile(r"(Current thread|Thread) 0x[0-9a-fA-F]+")   # the head of one thread's stack in that dump
 TEST_FRAMES = ("pytest_pyfunc_call", "_pytest", "runtestprotocol")   # frames of the thread that runs a test
-RUN_MINUTES = 30   # ADR-0011 A-8: a run of pytest the gate ends past this (the slowest seen: under twelve minutes)
+RUN_MINUTES = 60   # ADR-0011 A-8, ADR-0023 I-9: a run of pytest the gate ends past this (slowest seen: past thirty)
+PART_MINUTES = 40   # ADR-0028 B-1: the same bound of a run told a part, shorter than the sixty of its job
 RUN_ENDED = -999   # the exit the gate gives a run it ended at its bound
 DATABASES = "RAQIB2_TEST_DATABASES"   # A-8: the tests' databases, whose address is never printed
 DATABASES_WORD = "(the tests' databases)"
 
 
-def _ran(command, cwd, env):
-    """A-8: a run of pytest, ended by the gate past RUN_MINUTES: (exit, standard output, error stream)."""
+# ADR-0028 B-1: the tests in parts. The files are those pytest collects by their names (its own two patterns)
+# under tests/, but those tests/conftest.py keeps out on this system (LINUX_ALONE, ROOT_ALONE), which the gate
+# says in lines of their own; each part takes every N-th of them by their sorted names, so that the parts share
+# no file and are together the whole.
+PART_RE = re.compile(r"([1-9][0-9]?)/([1-9][0-9]?)")
+PART_WORDS = "--part K/N: the K-th of N parts, K from 1 to N, N at most 99"
+
+
+def part_of(text):
+    """(K, N) of the words K/N; ValueError where they name no part."""
+    found = PART_RE.fullmatch(text)
+    if found is None or int(found.group(1)) > int(found.group(2)):
+        raise ValueError("the part told is not one (%s)" % PART_WORDS)
+    return int(found.group(1)), int(found.group(2))
+
+
+def test_files(root, system=None, euid=None):
+    """B-1: the test files a run told no part collects on this system, sorted by their names (a path as git
+    writes it)."""
+    left = set(LINUX_ALONE if linux_alone_line(system) is not None else ()) | set(
+        ROOT_ALONE if root_alone_line(system, euid) is not None else ())
+    found = []
+    for folder, folders, names in os.walk(os.path.join(root, "tests")):
+        folders[:] = [name for name in folders if name != "__pycache__" and not name.startswith(".")]
+        place = os.path.relpath(folder, root).replace(os.sep, "/")
+        found += [place + "/" + name for name in names if name.endswith(".py") and (
+            name.startswith("test_") or name.endswith("_test.py"))]
+    return sorted(set(found) - left)
+
+
+def part_files(files, part):
+    """B-1: the files of one part (K, N) of a sorted list of them."""
+    return files[part[0] - 1::part[1]]
+
+
+def _ran(command, cwd, env, minutes=RUN_MINUTES):
+    """A-8: a run of pytest, ended by the gate past its minutes: (exit, standard output, error stream)."""
     try:
-        done = subprocess.run(command, cwd=cwd, capture_output=True, env=env, timeout=RUN_MINUTES * 60)
+        done = subprocess.run(command, cwd=cwd, capture_output=True, env=env, timeout=minutes * 60)
     except subprocess.TimeoutExpired as exc:
         return (RUN_ENDED, (exc.stdout or b"").decode("utf-8", "replace"),
                 (exc.stderr or b"").decode("utf-8", "replace"))
@@ -704,13 +783,17 @@ def masked(line):
     return line
 
 
-def run_pytest(root):
-    """The tests' run (A-4): no PYTEST_ADDOPTS or PYTEST_PLUGINS, no bytecode written; its standard output, and
-    its error stream kept beside it (ADR-0010 H-3)."""
+def run_pytest(root, files=(), minutes=RUN_MINUTES):
+    """The tests' run (A-4): no PYTEST_ADDOPTS or PYTEST_PLUGINS, no bytecode written; its standard output,
+    each failure, error and skip named at its end (-rfEs; ADR-0028 A-1), and its error stream kept beside it
+    (ADR-0010 H-3). ADR-0028 B-2: not -q, so that a line is begun for each file with its name, and a mark for
+    each test that ended follows it: what a run the gate ended is read by (stood). B-1: files, a part's own;
+    none, all."""
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
-    return _ran([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], root, env)
+    return _ran([sys.executable, "-m", "pytest", "-rfEs", "-p", "no:cacheprovider"] + list(files), root, env,
+                minutes)
 
 
 def error_lines(errors):
@@ -752,7 +835,7 @@ def read_left(root):
 
 def engine_command(root):
     """A-3: the engine's own run, from engine/; a test engine/LEFT names by its id is deselected."""
-    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"]
+    command = [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "tests"]   # B-2: a line a file
     for name, _why in read_left(root):
         if "::" in name:
             command += ["--deselect", "engine/" + name]   # an id is read from the rootdir, the tree's root
@@ -798,28 +881,102 @@ def _summary(output):
     return lines, summary, OUTCOME_RE.findall(summary.partition(" in ")[0])
 
 
-def _our_tests(root, runner, pytest_found):
+# ADR-0028 B-2: pytest's own lines of how far it is - how many tests it collected (and chose, where some were
+# deselected), and a file's line: its name, a mark for each test that ended, and how much of the whole is done;
+# a long file's marks go on on lines with no name
+COLLECTED_RE = re.compile(r"collected ([0-9]+) items?(?:.* ([0-9]+) selected)?.*")
+FILE_RE = re.compile(r"(?:(\S+\.py)(?: |\Z))?([.FEsxX]*)(?: *\[ *[0-9]+%\])?")
+
+
+def stood(output):
+    """B-2: where a run the gate ended stood, in words, from its own output: how many tests had ended, of how
+    many collected where it says that, and the last file it names. (A test that ended and whose clearing up then
+    failed has two marks, and is counted twice.)"""
+    collected, ended, last = None, 0, None
+    for line in output.splitlines():
+        found = COLLECTED_RE.fullmatch(line.strip())
+        if found:
+            collected = found.group(2) or found.group(1)
+            continue
+        if collected is not None and line.startswith("==="):
+            break   # the tests had all ended: the report of the run begins
+        found = FILE_RE.fullmatch(line.rstrip())
+        if found:
+            last = found.group(1) or last
+            ended += len(found.group(2))
+    whole = ", of %s collected" % collected if collected is not None else " (of how many is not said)"
+    return "%d tests had ended%s; %s" % (ended, whole, "the last file its output names is %s" % last.replace(
+        "\\", "/") if last else "its output names no file")
+
+
+def judged_skips(lines, skipped):
+    """ADR-0028 A-1: the skips of this repository's own run, judged - (the line that says their count by reason,
+    the offences: none where each skip is taken). lines: pytest's output; skipped: the count its last line says,
+    which the skips it names with their reasons must come to."""
+    looks, taken, offences, named = dict(SKIPS), Counter(), [], 0
+    for line in lines:
+        found = SKIPPED_RE.fullmatch(line)
+        if not found:
+            continue
+        number, reason = int(found.group(1)), found.group(2)
+        named += number
+        if reason not in looks:
+            offences.append("%s - not one of the gate's fixed reasons (ADR-0028 A-1)" % masked(line))
+        elif looks[reason]():
+            offences.append("%s - the gate's own look finds that this machine holds it (ADR-0028 A-1)"
+                            % masked(line))
+        else:
+            taken[reason] += number
+    if named != skipped:
+        offences.append("%d skipped, and %d named with a reason (ADR-0028 A-1)" % (skipped, named))
+    if not skipped and not named:
+        return SKIPPED_NONE, ()
+    by_reason = "; ".join("%d - %s" % (taken[reason], reason) for reason, _look in SKIPS if taken[reason])
+    return SKIPPED_TAKEN % (sum(taken.values()), by_reason) if taken else None, tuple(offences)
+
+
+def _our_tests(root, runner, pytest_found, part=None):
+    """This repository's own run: all of it, or a part (ADR-0028 B-1), which its line says, green or not."""
+    if part is None:
+        return _tests_run(root, runner, pytest_found)
+    files = test_files(root)
+    mine = part_files(files, part)
+    if not mine:   # never a run given no file: pytest would take it for the whole
+        result = Result(False, TITLE_F, "no test file is of this part")
+    else:
+        result = _tests_run(root, runner, pytest_found, mine)
+    said = "part %d of %d, %d of the %d test files collected on this system (ADR-0028 B-1)" % (
+        part + (len(mine), len(files)))
+    return result._replace(detail="%s: %s" % (said, result.detail))
+
+
+def _tests_run(root, runner, pytest_found, files=None):
     if pytest_found is None:
         pytest_found = importlib.util.find_spec("pytest") is not None
     if not pytest_found:
         return Result(False, TITLE_F, "pytest is not installed for this Python: the tests cannot run here")
-    ran = (runner or run_pytest)(root)
+    minutes = RUN_MINUTES if files is None else PART_MINUTES
+    ran = (runner or run_pytest)(root) if files is None else (runner or run_pytest)(root, files, minutes)
     code, output = ran[0], ran[1]
     lines, summary, counts = _summary(output)
     passed = sum(int(number) for number, word in counts if word == "passed")
-    others = ["%s %s" % (number, word) for number, word in counts if word not in NOT_OUTCOMES]
-    offences = tuple(masked(line) for line in lines if line.startswith(("FAILED ", "ERROR ")))
+    skips, refused = judged_skips(lines, sum(int(number) for number, word in counts if word == "skipped"))
+    aside = NOT_OUTCOMES + (() if refused or not passed else ("skipped",))   # A-1: every skip taken
+    others = ["%s %s" % (number, word) for number, word in counts if word not in aside]
+    offences = tuple(masked(line) for line in lines if line.startswith(("FAILED ", "ERROR "))) + refused
     summary = masked(summary)
-    if not (code == 0 and passed > 0 and not others):   # H-3: what names a test that waited reaches the log
+    green = code == 0 and passed > 0 and not others and not refused
+    if not green:   # H-3: what names a test that waited reaches the log
         offences += error_lines(ran[2] if len(ran) > 2 else "")
-    if code == RUN_ENDED:   # A-8: the run itself has a bound of time
+    if code == RUN_ENDED:   # A-8: the run itself has a bound of time; ADR-0028 B-2: and says where it stood
         return Result(False, TITLE_F, "the tests' run was ended by the gate at its bound of %d minutes: %s" % (
-            RUN_MINUTES, summary or "no summary"), offences)
-    if code == 0 and passed > 0 and not others:
-        return Result(True, TITLE_F, summary)
-    if others:
+            minutes, masked(stood(output))), offences)
+    if green:
+        return Result(True, TITLE_F, summary, skips=skips)
+    if others or refused:
         return Result(False, TITLE_F, "not every test passed - %s; a test that did not run is not a test that "
-                      "passed (pytest exit %d): %s" % (", ".join(others), code, summary), offences)
+                      "passed (pytest exit %d): %s" % (", ".join(others) or "its skips cannot be read", code,
+                                                       summary), offences, skips=skips)
     if code == 5:
         return Result(False, TITLE_F, "no test ran (%s)" % summary, offences)
     if code == 0:
@@ -828,10 +985,12 @@ def _our_tests(root, runner, pytest_found):
 
 
 def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differs=None, skips_most=None,
-                system=None):
-    """This repository's tests, which refuse a skip; then, where A-3 asks it, the engine's own run, whose skips
-    (tests of other systems) are counted and said in a line of what was not seen."""
-    ours = _our_tests(root, runner, pytest_found)
+                system=None, part=None):
+    """This repository's tests, whose skips are refused but those of a thing this machine lacks (ADR-0028 A-1);
+    then, where A-3 asks it, the engine's own run, whose skips (tests of other systems) are counted and said in
+    a line of what was not seen. part (ADR-0028 B-1): of this repository's tests alone; the engine's run is
+    made, or not, by its own rule whatever the part."""
+    ours = _our_tests(root, runner, pytest_found, part)
     if not os.path.isdir(os.path.join(root, "engine", "tests")):
         return ours._replace(unseen=ENGINE_RUN_NONE)
     left = read_left(root)
@@ -855,7 +1014,8 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     engine_ok = code == 0 and passed > 0 and not others
     detail = "%s; the engine's own run (engine/; %s): %s" % (ours.detail, why, summary)
     if code == RUN_ENDED:
-        detail += " - the engine's run was ended by the gate at its bound of %d minutes" % RUN_MINUTES
+        detail += " - the engine's run was ended by the gate at its bound of %d minutes: %s" % (
+            RUN_MINUTES, stood(output))
     elif not engine_ok:
         detail += " - the engine's run does not pass (pytest exit %d)" % code
     if deselected != ids:   # B-3: --deselect is a prefix; the count holds it to engine/LEFT's ids
@@ -869,7 +1029,7 @@ def check_tests(root, runner=None, pytest_found=None, engine_runner=None, differ
     if not engine_ok:   # A-8: the engine's run's error stream kept and printed as ours is
         offences += tuple("engine/tests: " + line for line in error_lines(ran[2] if len(ran) > 2 else ""))
     return Result(ours.ok and engine_ok, TITLE_F, detail, offences,
-                  ENGINE_SKIPPED % (skipped, skips_most, deselected, files))
+                  ENGINE_SKIPPED % (skipped, skips_most, deselected, files), ours.skips)
 
 
 # --- (g) ---------------------------------------------------------------------------------------------------------
@@ -940,8 +1100,10 @@ def _guarded(title, check, *args):
         return Result(False, title, "the check raised %s: %s" % (type(exc).__name__, exc))
 
 
-def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git", engine_runner=None, differs=None):
-    """Run every check on the tree at `root`; return the exit code and the lines to print."""
+def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git", engine_runner=None,
+         differs=None, part=None):
+    """Run every check on the tree at `root` - of the tests a part alone, where one is told; return the exit
+    code and the lines to print."""
     try:
         entries, tracked = list_tracked(root, git)
     except Exception as exc:
@@ -957,12 +1119,14 @@ def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git
                              (TITLE_D, check_keys)):
             results.append(_guarded(title, check, root, files, links))
     results.append(_guarded(TITLE_E, _engine, root, reader, words))
-    results.append(_guarded(TITLE_F, check_tests, root, runner, pytest_found, engine_runner, differs))
+    results.append(_guarded(TITLE_F, functools.partial(check_tests, part=part), root, runner, pytest_found,
+                            engine_runner, differs))
     results.append(tracked)
     lines = []
     for result in results:
         lines.append("%-4s %s: %s" % ("ok" if result.ok else "FAIL", result.title, result.detail))
         lines.extend("       " + offence for offence in result.offences)
+    lines += [result.skips for result in results if result.skips]   # ADR-0028 A-1: by reason, or none
     lines += [result.unseen for result in results if result.title == TITLE_F and result.unseen]   # A-3
     lines += list(UNSEEN_LINES)
     if openssl_line():
@@ -977,9 +1141,19 @@ def gate(root, reader=None, runner=None, pytest_found=None, words=None, git="git
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    part = None
+    if "--part" in argv:   # ADR-0028 B-1: a part that is none is red, and nothing is run in its place
+        at = argv.index("--part")
+        told = argv[at + 1:at + 2]
+        del argv[at:at + 2]
+        try:
+            part = part_of(told[0] if told else "")
+        except ValueError as exc:
+            print("FAIL %s\nGATE: RED" % exc)
+            return 1
     root = argv[0] if argv else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    code, lines = gate(root)
+    code, lines = gate(root, part=part)
     for line in lines:
         print(line.encode("ascii", "backslashreplace").decode("ascii"))
     return code

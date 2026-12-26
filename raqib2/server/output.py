@@ -13,6 +13,14 @@ Amendment C: a finding that speaks of the output is never sent by it, and the ev
 finding (C-1); an address the server's own system answers for and all of 0.0.0.0/8 are refused, an IPv6 address that
 carries an IPv4 one judged as both, and no default takes a private network's address (C-2); a blank event, its
 indexed fields and one event too large are the event's (C-4); the TLS handshake is within the one bound (C-5).
+
+ADR-0019: each output has a form - the present one (unchanged, byte for byte), OCSF 1.3.0 or CEF, made in forms.py -
+and a kind of destination: today's collector, which takes every form as its events, or a receiver of an HTTPS POST,
+lines of JSON or of CEF, its secret in a header (decision 7). Three streams leave, each in its own order, merged by
+the server's time: alarm lines, the server's findings, and the administrators' record (decision 6), each line keyed by
+its stream and order number (decision 8). A change of the output's destination is first sent, as its own record
+line, to the destination before, by one bounded call; then it takes effect, and where it was not taken an alarm of the
+server's says so (decision 6). Failure is ADR-0011's, unchanged, for both kinds and every form (decision 9).
 """
 
 import base64
@@ -29,7 +37,8 @@ import threading
 import time
 
 from raqib import event
-from raqib2.server import store, words
+from raqib2 import onebound
+from raqib2.server import forms, store, words
 
 SCHEME = "https://"   # decision 6: https alone
 PATH = "/services/collector/event"   # the collector's own path: the sender's, never the caller's
@@ -47,7 +56,13 @@ REFUSED_CODES = (5, 6, 12, 13, 15)   # A-1, C-4: a 400 for what an event is (no 
                                      # a blank event, its indexed fields); and a 413 (TOO_LARGE), sent one by one
 INDEX_CODE = 7             # a 400 for the index: the output's setting, never an event's
 TRUST_CERTIFICATES = 16    # decision 1: the certificates a trust given may hold at most
-SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial"}   # our names
+SOURCETYPES = {"alarm": "raqib2:alarm", "finding": "raqib2:finding", "trial": "raqib2:trial",   # our names
+               "record": "raqib2:record",   # ADR-0019 decision 6: the record's lines, in the present form
+               store.FORM_OCSF: "raqib2:ocsf", store.FORM_CEF: "raqib2:cef"}   # and every line of the new forms
+RECEIVER_EVENT_CODES = (400, 413, 422)   # ADR-0019 decision 7, A-3: a receiver's refusal of a line for its form
+#                                          (415 and every other refusal are the destination's: the output's failure)
+CONTENT_TYPES = {store.FORM_PRESENT: "application/x-ndjson", store.FORM_OCSF: "application/x-ndjson",
+                 store.FORM_CEF: "text/plain; charset=us-ascii"}   # decision 7: a receiver's lines, by form
 OWNER = "@output"          # A-5: a sealed token's owner beside its tenant - a name no account can have (no @)
 TOKEN = re.compile(r"[\x21-\x7e]{8,128}\Z")   # a collector's token as typed: printable ASCII, no space
 PEM = re.compile(r"-----BEGIN CERTIFICATE-----\n([A-Za-z0-9+/=\n]{1,8192}?)-----END CERTIFICATE-----")
@@ -175,6 +190,27 @@ def address_judged(typed, private_ok=False):
     return address
 
 
+def receiver_judged(typed, private_ok=False):
+    """ADR-0019 decision 7: a receiver's address as typed - https://receiver.example:8443/a/path - judged as a
+    collector's is (address_judged), with a path of plain characters (store.OUTPUT_PATH; "/" where none is typed) and
+    no query, name-and-password or fragment: (the address as the store keeps it, its path); else Refused."""
+    text = typed.strip() if isinstance(typed, str) else ""
+    if any(ch in text for ch in "?#@\\") or not text.isascii():
+        raise Refused(words.OUTPUT_RECEIVER_WRONG)
+    rest = text[8:] if text[:8].lower() == SCHEME else text
+    if "://" in rest:
+        raise Refused(words.OUTPUT_RECEIVER_WRONG)
+    slash = rest.find("/")
+    head, path = (rest, "/") if slash < 0 else (rest[:slash], rest[slash:])
+    if path != "/" and (len(path) > store.NAME or not store.OUTPUT_PATH.match(path)):
+        raise Refused(words.OUTPUT_RECEIVER_WRONG)
+    try:
+        return address_judged(head, private_ok), path
+    except Refused as exc:
+        said = words.OUTPUT_RECEIVER_WRONG if exc.args[0] == words.OUTPUT_ADDRESS_WRONG else exc.args[0]
+        raise Refused(said) from None
+
+
 def token_judged(typed):
     """Decision 2: a collector's token as typed (printable ASCII, no space, 8 to 128 characters); else Refused."""
     if not isinstance(typed, str) or not TOKEN.match(typed):
@@ -219,6 +255,37 @@ def trust_judged(typed):
 def plain(text, most=SAID_MOST):
     """Words of another's (a collector's) made plain: printable ASCII, bounded; anything else a question mark."""
     return "".join(ch if 32 <= ord(ch) < 127 else "?" for ch in str(text)[:most])
+
+
+JSON_ESCAPE = re.compile(r'\\(?:u([0-9A-Fa-f]{4})|(["\\/bfnrt]))')
+JSON_ESCAPED = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+
+def unescaped(text):
+    """ADR-0020 A-12 (G-5): words with JSON's escapes unmade - a secret said back with a character escaped is the
+    secret all the same."""
+    return JSON_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)) if m.group(1) else JSON_ESCAPED[m.group(2)], text)
+
+
+def unsaid(text, secret):
+    """ADR-0019 A-1: words of another's with a destination's secret taken out - each whole saying of it, and an end
+    that is a beginning of it (where the words were cut there, by a read's bound or by a cut of words). ADR-0020 A-12
+    (G-5): looked for as given and with JSON's escapes unmade; where it is found only so, the words are kept unmade."""
+    if not secret or text is None:
+        return text
+    if secret in unescaped(text) and unescaped(text) != text:   # ADR-0021 A-17 (G-3): both forms taken out together
+        text = unescaped(text)
+    text = text.replace(secret, words.OUTPUT_TOKEN_WORD)   # its words hold a space, which no secret holds
+    for k in range(min(len(secret) - 1, len(text)), 0, -1):
+        if text.endswith(secret[:k]):
+            return text[:-k]
+    return text
+
+
+def said_of(text, secret, most):
+    """ADR-0019 A-1: words of another's made plain and bounded, the secret taken out before the cut, and an end the
+    cut left that is a beginning of it taken out after: no whole or part of it at the cut, wherever it was said."""
+    return unsaid(plain(unsaid(str(text), secret), most), secret)
 
 
 def seconds_of(at):
@@ -272,7 +339,8 @@ def alarm_event(line_row, host, output_row):
         body["broken"], body["reason"] = line_row["broken"], line_row["reason"]
     own = body["line"].get("time") if isinstance(body["line"], dict) else None
     out = _framed(body, "alarm", host, output_row)
-    out["time"] = seconds_of(own if isinstance(own, str) and event.instant(own) else line_row["received"])
+    out["time"] = seconds_of(own if isinstance(own, str) and store.TIME_FORM.match(own) and event.instant(own)
+                             else line_row["received"])   # ADR-0019 A-5: the console's one form, ASCII digits alone
     return out
 
 
@@ -292,8 +360,47 @@ def finding_event(finding_row, host, output_row):
     return out
 
 
+def record_event(record_row, output_row):
+    """ADR-0019 decision 6: one line of the administrators' record in the present form - its order, when, who, what,
+    its digest and the digest before it; never its chained line, which names the store's own number of the
+    organisation."""
+    body = {"raqib2": "record", "seq": record_row["seq"], "at": record_row["at"], "who": record_row["who"],
+            "what": record_row["what"], "digest": record_row["digest"], "prev": record_row["prev"]}
+    out = _framed(body, "record", None, output_row)
+    out["time"] = seconds_of(record_row["at"])
+    return out
+
+
 def encoded(one):
     return json.dumps(one, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+
+
+STREAM_OF = {0: "alarm", 1: "finding", 2: "record"}   # which stream a line of a batch is of, by its place in it
+
+
+def made(which, row, host, output_row):
+    """ADR-0019: one line of a stream (which: 0 an alarm line or a break, 1 a finding of the server's own, 2 a line of
+    the record) in the output's form, for its kind of destination - (its bytes, its counts). The present form is
+    today's, unchanged; a collector takes OCSF's object or CEF's text as its event, framed as today's (its time, the
+    endpoint's host name, an index, a source and a source type where set); a receiver takes the line itself."""
+    form = output_row["form"]
+    if form == store.FORM_PRESENT:
+        one = (alarm_event(row, host, output_row) if which == 0 else finding_event(row, host, output_row)
+               if which == 1 else record_event(row, output_row))
+        return encoded(one), {}
+    if form == store.FORM_OCSF:
+        body, counts = (forms.ocsf_line(row, host) if which == 0 else forms.ocsf_finding(row, host) if which == 1
+                        else forms.ocsf_record(row))
+        seconds = body["time"] / 1000.0
+    else:
+        body, counts = (forms.cef_alarm(row, host) if which == 0 else forms.cef_finding(row, host) if which == 1
+                        else forms.cef_record(row))
+        seconds = seconds_of(forms.line_time(row) if which == 0 else row["at"])   # A-7: one framing time
+    if output_row["kind"] == store.KIND_RECEIVER:
+        return (encoded(body) if form == store.FORM_OCSF else body.encode("ascii")), counts
+    framed = _framed(body, form, host if which != 2 else None, output_row)
+    framed["time"] = seconds
+    return encoded(framed), counts
 
 
 # --- decision 6 and A-2, A-4: the connection -------------------------------------------------------------------------
@@ -327,53 +434,65 @@ def resolve(host, port, seconds):
     return list(dict.fromkeys(found["got"]))
 
 
+class TooLarge(ValueError):
+    """ADR-0022 decision 7: an answer past the bound its caller gave, where the caller asked for it whole: refused."""
+
+
 def https_post(host, port, context, path, body, headers, address=None, deadline=None):
-    """The one way out (A-2, A-4): one POST over TLS to the address judged (address), TLS checking the NAME (host:
-    the server's name and the Host header), within one deadline for the whole call - each operation's timeout the
-    time left, and a watchdog that shuts the socket at the deadline whatever the far side does. The answer is read
-    to ANSWER_MOST bytes. A redirect is an answer like any other: never followed. Returns (status, its bytes)."""
+    """The one way out (A-2, A-4): one POST over TLS to the address judged (address), TLS checking the NAME
+    (host: the server's name and the Host header), within one deadline for the whole call - each wait (the
+    connecting, the handshake, each write, each read) given what is left of it and no more (ADR-0028 D-7:
+    raqib2/onebound.py), and a watchdog that shuts the socket at the deadline: the bound holds whether or not
+    that wakes a wait. The answer is read to ANSWER_MOST bytes. A redirect is an answer like any other: never
+    followed. Returns (status, its bytes). ADR-0022 decision 7: https_call, with POST and ANSWER_MOST."""
+    return https_call(host, port, context, path, body, headers, address=address, deadline=deadline)
+
+
+def https_call(host, port, context, path, body, headers, address=None, deadline=None, method="POST",
+               most=ANSWER_MOST, whole=False):
+    """ADR-0022 decision 7: https_post generalised - GET or POST, the answer read to most bytes (the caller's bound);
+    whole: an answer past most is refused (TooLarge), never cut. The same deadline, watchdog, TLS and no redirect
+    followed."""
+    if method not in ("GET", "POST"):
+        raise ValueError("a method of the road: GET or POST")
     deadline = deadline if deadline is not None else time.monotonic() + CALL_SECONDS
-    left = lambda: max(deadline - time.monotonic(), 0.001)
+    left = lambda: deadline - time.monotonic()
     held, ended = {}, threading.Event()
 
     def shut():
         ended.set()
-        for sock in held.values():
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        for sock in list(held.values()):
+            onebound.end_socket(sock)
 
-    watchdog = threading.Timer(left(), shut)
+    watchdog = threading.Timer(max(left(), 0), shut)
     watchdog.daemon = True
     watchdog.start()
     connection = None
     try:
-        raw = socket.create_connection((address or host, port), timeout=left())
+        raw = onebound.connected((address or host, port), left)
         held["raw"] = raw
-        raw.settimeout(left())
         tls = context.wrap_socket(raw, server_hostname=host, do_handshake_on_connect=False)
         held["tls"] = tls   # C-5: within the watchdog's reach before the handshake begins
-        tls.settimeout(left())
-        tls.do_handshake()
-        connection = http.client.HTTPSConnection(host, port, context=context, timeout=left())
-        connection.sock = tls
-        tls.settimeout(left())
-        connection.request("POST", path, body=body, headers=headers)
-        tls.settimeout(left())
-        response = http.client.HTTPResponse(tls, method="POST")   # read on the socket held here, closed here alone
+        onebound.in_turns(tls, left, tls.do_handshake)
+        connection = http.client.HTTPSConnection(host, port, context=context)
+        connection.sock = onebound.Bounded(tls, left)   # D-7: each write, each read of the answer
+        connection.request(method, path, body=body, headers=headers)
+        # read on the socket held here, closed here alone
+        response = http.client.HTTPResponse(connection.sock, method=method)
         response.begin()
         data = b""
-        while len(data) < ANSWER_MOST:
+        bound = most + 1 if whole else most   # whole: one byte past the bound read, to know it was passed
+        while len(data) < bound:
             if time.monotonic() > deadline:
                 raise TimeoutError("the answer took longer than its bound")
-            tls.settimeout(left())
-            chunk = response.read(min(1024, ANSWER_MOST - len(data)))
+            chunk = response.read(min(1024, bound - len(data)))
             if not chunk:
                 break
             data += chunk
         if ended.is_set():
             raise TimeoutError("the call took longer than its bound")
+        if whole and len(data) > most:
+            raise TooLarge("an answer past its bound of %d bytes" % most)
         return response.status, data
     except (OSError, http.client.HTTPException, ValueError):
         if ended.is_set() or time.monotonic() >= deadline:
@@ -390,10 +509,11 @@ def https_post(host, port, context, path, body, headers, address=None, deadline=
                 pass
 
 
-def answer_judged(status, data):
+def answer_judged(status, data, secret=None):
     """Decision 5 and A-1: success is 200 with the collector's code 0, and nothing else. A 400 for what an event is
     (REFUSED_CODES) is the event's ("event"); the index refused is the setting's; anything else the output's
-    ("failure"). (kind, words) - kind "ok", "event" or "failure"."""
+    ("failure"). (kind, words) - kind "ok", "event" or "failure". ADR-0019 A-1: the secret is taken out of each part
+    of the collector's words before it is cut (said_of)."""
     try:
         said = json.loads(data[:ANSWER_MOST].decode("utf-8"))
     except Exception:
@@ -402,13 +522,26 @@ def answer_judged(status, data):
     code = said.get("code")
     if status == 200 and code == 0 and not isinstance(code, bool):
         return "ok", None
-    text = plain(said.get("text", ""), ANSWER_MOST) if "text" in said else None
-    told = words.output_answered(status, text, plain(code, 12) if code is not None else None)
+    text = said_of(said.get("text", ""), secret, ANSWER_MOST) if "text" in said else None
+    told = words.output_answered(status, text, said_of(code, secret, 12) if code is not None else None)
     if status == 400 and code == INDEX_CODE:
         return "failure", words.OUTPUT_INDEX_REFUSED + "; " + told
     if status == 400 and code in REFUSED_CODES:
         return "event", told
     if status == 413:   # C-4: a batch too large is sent one by one; one event too large alone is set aside
+        return "event", told
+    return "failure", told
+
+
+def receiver_answer_judged(status, data, secret=None):
+    """ADR-0019 decision 7: a receiver's answer - any success (2xx) moves the marks; a refusal of a line for its form
+    (RECEIVER_EVENT_CODES; A-3: never 415, which is the destination's) is the line's, sent one by one and set aside as
+    a collector's is; anything else the output's failure. Its words are its own, plain and bounded, the secret taken
+    out before the cut and after it (A-1)."""
+    told = words.output_receiver_answered(status, said_of(data.decode("utf-8", "replace"), secret, SAID_MOST) or None)
+    if 200 <= status < 300:
+        return "ok", None
+    if status in RECEIVER_EVENT_CODES:
         return "event", told
     return "failure", told
 
@@ -419,7 +552,8 @@ class Sender:
     found once at each sending (resolver), every address it answers with judged (private_ok: a private network's
     taken), and the connection made to an address judged."""
 
-    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=False):
+    def __init__(self, address, token, trust=None, transport=None, resolver=None, private_ok=False,
+                 kind=store.KIND_COLLECTOR, path=None, form=store.FORM_PRESENT):
         found = store.OUTPUT_ADDRESS.match(address)
         if found is None:
             raise ValueError("an address as the store keeps it")
@@ -427,19 +561,26 @@ class Sender:
         self.token, self.trust = token, trust
         self.transport, self.resolver = transport or https_post, resolver or resolve
         self.private_ok = private_ok
+        self.kind, self.form = kind, form   # ADR-0019 decision 7: a receiver's path, its secret in a header
+        self.path = PATH if kind == store.KIND_COLLECTOR else (path or "/")
 
     def send(self, events):
         """One POST of the events, one JSON object after another: (kind, words) as answer_judged() says, or
         ("failure", words) for a fault - its kind - or an address refused. A-5: the token's text is taken out of
         every word kept."""
         kind, said = self._send(events)
-        if said is not None:
-            said = said.replace(self.token, words.OUTPUT_TOKEN_WORD)[:SAID_MOST * 2]
+        if said is not None:   # ADR-0019 A-1: out before the cut, and an end the cut left that begins it out after
+            said = said_of(said, self.token, SAID_MOST * 2)
         return kind, said
 
     def _send(self, events):
-        body = b"\n".join(encoded(one) for one in events)
-        headers = {"Authorization": "Splunk " + self.token, "Content-Type": "application/json"}
+        lines = [one if isinstance(one, bytes) else encoded(one) for one in events]
+        if self.kind == store.KIND_COLLECTOR:
+            body = b"\n".join(lines)
+            headers = {"Authorization": "Splunk " + self.token, "Content-Type": "application/json"}
+        else:   # ADR-0019 decision 7: lines, each ended; the secret in a header
+            body = b"".join(line + b"\n" for line in lines)
+            headers = {"Authorization": "Bearer " + self.token, "Content-Type": CONTENT_TYPES[self.form]}
         deadline = time.monotonic() + CALL_SECONDS
         try:
             addresses = self.resolver(self.host, self.port, deadline - time.monotonic())
@@ -450,8 +591,8 @@ class Sender:
                 if refused:
                     return "failure", refused
             context = context_of(self.trust)
-            status, data = self.transport(self.host, self.port, context, PATH, body, headers, address=addresses[0],
-                                          deadline=deadline)
+            status, data = self.transport(self.host, self.port, context, self.path, body, headers,
+                                          address=addresses[0], deadline=deadline)
         except ssl.SSLCertVerificationError as exc:
             return "failure", words.output_untrusted(plain(getattr(exc, "verify_message", "") or ""))
         except (socket.timeout, TimeoutError):
@@ -460,7 +601,8 @@ class Sender:
             return "failure", words.output_fault("TLS", type(exc).__name__)
         except (OSError, http.client.HTTPException, ValueError) as exc:
             return "failure", words.output_fault("connection", type(exc).__name__)
-        return answer_judged(status, data)
+        return (answer_judged if self.kind == store.KIND_COLLECTOR else receiver_answer_judged)(status, data,
+                                                                                               self.token)
 
 
 # --- decisions 4 and 5, A-1, A-2, A-7: the timer's sending ---------------------------------------------------
@@ -490,9 +632,11 @@ class Outputs:
             return None
         if row["trial_asked"] is not None:
             return store.millis(row["trial_asked"])
+        if row["told"] is not None:   # ADR-0019 decision 6: a change waits to be told, whether it is on or off
+            return store.millis(row["set_at"])
         if not row["enabled"] or row["next_try"] > store.millis(at):
             return None
-        if not row["waiting"]["events"] and not row["waiting"]["findings"]:
+        if not any(row["waiting"].values()):
             return None
         return row["next_try"] or store.millis(row["sent_at"] or row["set_at"])
 
@@ -546,7 +690,8 @@ class Outputs:
         return not any(thread.is_alive() for thread in threads)
 
     def sender(self, tenant, row, token):
-        return Sender(row["address"], token, row["trust"], self.transport, self.resolver, self.private_ok(tenant))
+        return Sender(row["address"], token, row["trust"], self.transport, self.resolver, self.private_ok(tenant),
+                      kind=row["kind"], path=row["path"], form=row["form"])
 
     def step(self, tenant):
         """One tenant's pass: a trial asked (A-2), then its batches past its marks, one after another, until none
@@ -558,14 +703,17 @@ class Outputs:
 
     def batches(self, tenant, asides):
         row = self.store.output(tenant)
-        if row is not None and row["trial_asked"] is not None:
+        if row is not None and row["told"] is not None:   # ADR-0019 decision 6, A-2: the destination before, first -
+            self.tell(tenant, row)                        # before a trial too: nothing goes by the new before
+            row = self.store.output(tenant)
+        if row is not None and row["trial_asked"] is not None and row["told"] is None:
             self.trial(tenant, row)
         begun, sent = time.monotonic(), 0
         for n in range(PASS_BATCHES):
             if self.stop.is_set() or (n and time.monotonic() - begun > PASS_SECONDS):
                 break
             row = self.store.output(tenant)
-            if row is None or not row["enabled"]:
+            if row is None or not row["enabled"] or row["told"] is not None:   # a change since: told first, next pass
                 break
             batch, to = self.batch(tenant, row)
             if not batch:
@@ -575,10 +723,11 @@ class Outputs:
                 self.store.output_failed(tenant, words.OUTPUT_KEY_UNOPENED, self.clock())
                 break
             sender = self.sender(tenant, row, token)
-            marks, settings = (row["events_mark"], row["findings_mark"]), row["settings"]
-            kind, said = sender.send([made for _which, _seq, made in batch])
+            marks, settings = (row["events_mark"], row["findings_mark"], row["record_mark"]), row["settings"]
+            kind, said = sender.send([line for _which, _seq, line, _counts in batch])
             if kind == "ok":
-                if not self.store.output_sent(tenant, marks, to, self.clock(), settings):
+                if not self.store.output_sent(tenant, marks, to, self.clock(), settings,
+                                              counts=summed(counts for _w, _s, _l, counts in batch)):
                     break   # set anew while it was sent: the next pass reads it as it is
                 sent += len(batch)
             elif kind == "event":
@@ -601,32 +750,46 @@ class Outputs:
         event is taken; from it on, the marks move once, at the batch's end (or before a failure), in the same write
         as the finding that says them, written first. The count done, or None where the pass ends (a failure of the
         output, or set anew)."""
-        done, marks, start = 0, list(marks), None
+        done, marks, start, taken = 0, list(marks), None, 0
         asides = asides if asides is not None else []
-        for which, seq, made in batch:
-            kind, told = ("event", said) if said is not None else sender.send([made])
+        carried = []   # ADR-0019 decision 9: the counts of what was taken, moved with the marks that pass it
+        for which, seq, line, counts in batch:
+            kind, told = ("event", said) if said is not None else sender.send([line])
             to = list(marks)
             to[which] = seq
             if kind not in ("event", "ok"):
-                if start is not None and not self.passed(tenant, start, marks, settings, asides):
+                if not taken:   # ADR-0020 A-12 (G-1): no line of the batch taken - nothing set aside, no mark moves
+                    del asides[:]
+                elif start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
                     return None
                 self.store.output_failed(tenant, told, self.clock())
                 return None
             if kind == "event":
-                asides.append(("alarm line" if which == 0 else "finding", seq, told))
+                asides.append((ASIDE_WHAT[which], seq, told))
                 start = tuple(marks) if start is None else start
-            if start is None and not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings):
-                return None
+            else:
+                carried.append(counts)
+                taken += 1
+            if start is None:
+                if not self.store.output_sent(tenant, tuple(marks), tuple(to), self.clock(), settings,
+                                              counts=summed(carried)):
+                    return None
+                carried = []
             marks, done = to, done + 1
-        if start is not None and not self.passed(tenant, start, marks, settings, asides):
+        if len(batch) > 1 and not taken:   # ADR-0019 A-3: a destination that takes no line of a batch is failing,
+            what, seq, told = asides[0]     # not fed lines each at fault: no mark moves, nothing is set aside
+            del asides[:]
+            self.store.output_failed(tenant, words.output_all_refused(len(batch), told), self.clock())
+            return None
+        if start is not None and not self.passed(tenant, start, marks, settings, asides, carried):
             return None
         return done
 
-    def passed(self, tenant, start, marks, settings, asides):
+    def passed(self, tenant, start, marks, settings, asides, carried=()):
         """C-13: the marks moved past the events set aside, in one write with the finding that says them."""
         what, seq, told = asides[0]
         return self.store.output_sent(tenant, start, tuple(marks), self.clock(), settings, aside=(
-            len(asides), words.output_aside_said(len(asides), what, seq, told)))
+            len(asides), words.output_aside_said(len(asides), what, seq, told)), counts=summed(carried))
 
     def batch(self, tenant, row):
         """Decision 4 and A-3: what lies past the marks - the events the output sends and the findings, merged by
@@ -634,20 +797,22 @@ class Outputs:
         ([(0 for an event or 1 for a finding, its seq, the event made)], the marks it reaches)."""
         events = self.store.output_events(tenant, after=row["events_mark"], limit=BATCH_EVENTS)
         findings = self.store.output_findings(tenant, after=row["findings_mark"], limit=BATCH_EVENTS)   # C-1
+        record = self.store.output_record(tenant, after=row["record_mark"], limit=BATCH_EVENTS)   # ADR-0019 dec. 6
         merged = heapq.merge([(e["received"], 0, e["seq"], e) for e in events],
-                             [(f["at"], 1, f["seq"], f) for f in findings], key=lambda one: one[:3])
+                             [(f["at"], 1, f["seq"], f) for f in findings],
+                             [(r["at"], 2, r["seq"], r) for r in record], key=lambda one: one[:3])
         hosts, batch, size = {}, [], 0
-        marks = [row["events_mark"], row["findings_mark"]]
+        marks = [row["events_mark"], row["findings_mark"], row["record_mark"]]
         for _at, which, seq, one in merged:
-            name = one["endpoint"]
+            name = one.get("endpoint")
             if name is not None and name not in hosts:
                 held = self.store.endpoint(tenant, name)
                 hosts[name] = (held or {}).get("host") or name
-            made = (alarm_event if which == 0 else finding_event)(one, hosts.get(name), row)
-            length = len(encoded(made)) + 1
+            line, counts = made(which, one, hosts.get(name), row)
+            length = len(line) + 1   # decision 8: the bounds of today, for each form after it is made
             if batch and (len(batch) >= BATCH_EVENTS or size + length > BATCH_BYTES):
                 break
-            batch.append((which, seq, made))
+            batch.append((which, seq, line, counts))
             size += length
             marks[which] = seq
         return batch, tuple(marks)
@@ -661,10 +826,57 @@ class Outputs:
             what = words.record_trial(False, said)
         else:
             at = self.clock()
-            one = _framed({"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}, "trial", None, row)
-            one["time"] = seconds_of(at)
-            kind, said = self.sender(tenant, row, token).send([one])
+            kind, said = self.sender(tenant, row, token).send([trial_made(at, row)])
             what = words.record_trial(True, said)
         answer = words.OUTPUT_TRIAL_OK if kind == "ok" else words.output_trial_failed(said)
         self.store.output_trial_done(tenant, row["trial_asked"], answer[:store.REASON], self.clock(),
                                      words.record_output([what]))
+
+    def tell(self, tenant, row):
+        """ADR-0019 decision 6: the change of the output, as its own line of the record, sent first to the destination
+        before (row["told"]: its address, kind, form, path, sealed secret and trust) by one call within its one bound;
+        then the change takes effect - whether or not it was taken: where it was not, an alarm of the server's own
+        says so and leaves by the output as it is now. No record line is written here."""
+        before, seq = row["told"], row["told_seq"]
+        token = self.opener(tenant, before["token"])
+        lines = self.store.output_record(tenant, after=seq - 1, limit=1, upto=seq)
+        if token is None:
+            kind, said = "failure", words.OUTPUT_KEY_UNOPENED
+        elif not lines:
+            kind, said = "failure", words.OUTPUT_TOLD_GONE
+        else:
+            shape = {"form": before["form"], "kind": before["kind"], "path": before["path"],
+                     "target_index": before["index"], "source": before["source"], "sourcetype": before["sourcetype"]}
+            line, _counts = made(2, lines[0], None, shape)
+            sender = Sender(before["address"], token, before["trust"], self.transport, self.resolver,
+                            self.private_ok(tenant), kind=before["kind"], path=before["path"], form=before["form"])
+            kind, said = sender.send([line])
+        answer = words.OUTPUT_TOLD_TAKEN if kind == "ok" else words.output_told_not(said)
+        self.store.output_told(tenant, seq, self.clock(), answer[:store.REASON], kind == "ok")
+
+
+ASIDE_WHAT = {0: "alarm line", 1: "finding", 2: "record line"}   # A-1, ADR-0019: what an event set aside was
+
+
+def summed(counts):
+    """ADR-0019 decision 9: the counts of the lines given, added up."""
+    out = dict.fromkeys(store.OUTPUT_COUNTS, 0)
+    for one in counts:
+        for key in out:
+            out[key] += one.get(key, 0)
+    return out
+
+
+def trial_made(at, row):
+    """ADR-0011 decision 7, ADR-0019: the trial in the output's form - one event that holds no line of any endpoint,
+    framed for a collector as today's (the present form's is today's, unchanged), the line itself for a receiver."""
+    form = row["form"]
+    if form == store.FORM_PRESENT:   # the present form's own object, to a collector and a receiver alike
+        body, kind = {"raqib2": "trial", "words": words.OUTPUT_TRIAL_EVENT, "at": at}, "trial"
+    else:
+        body, kind = (forms.ocsf_trial(at) if form == store.FORM_OCSF else forms.cef_trial(at)), form
+    if row["kind"] == store.KIND_RECEIVER and form != store.FORM_PRESENT:
+        return encoded(body) if isinstance(body, dict) else body.encode("ascii")
+    one = _framed(body, kind, None, row)
+    one["time"] = seconds_of(at)
+    return encoded(one)

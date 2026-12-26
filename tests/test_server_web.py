@@ -29,7 +29,8 @@ STYLESHEET = os.path.join(SERVER, "static", "console.css")
 HTTP, HTTPS = "http://console.example", "https://console.example"
 PASSWORD = "a long password of the tests"
 PAGES = ("/fleet", "/findings", "/record", "/accounts", "/endpoint?name=alpha-endpoint.example", "/enrolment",
-         "/groups", "/group?id=" + "0" * 32, "/settings")   # ADR-0012: the groups, the group all, the settings
+         "/groups", "/group?id=" + "0" * 32, "/settings",   # ADR-0012: the groups, the group all, the settings
+         "/timeline?name=alpha-endpoint.example", "/search")   # ADR-0016 (P5.1; A-8: a search is posted)
 FORM = re.compile(r'name="form" value="([^"]+)"')
 NOTICE = re.compile(r'<p class="notice[^"]*"[^>]*>(.*?)</p>', re.S)
 LT, GT, QUOTE = chr(60), chr(62), chr(34)
@@ -82,9 +83,8 @@ def first_run(c, code, name="alpha-admin", password=PASSWORD, again=None):
 
 
 def sign_in(c, organisation, name, password=PASSWORD, headers=None):
-    page = c.get("/sign-in")
-    return c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % (name, store.suffix_of(organisation)),
-                                    "password": password}, headers=headers)
+    """ADR-0022 decision 5: the name first, then the password page (fx.signed_in)."""
+    return fx.signed_in(c, "%s@%s" % (name, store.suffix_of(organisation)), password, headers=headers)
 
 
 def add_account(s, tenant, name, role, who="provider"):
@@ -96,9 +96,9 @@ def add_account(s, tenant, name, role, who="provider"):
 def made(url_, organisation="Alpha organisation", origin=None):
     """A store as `raqib2 server init` makes it: the organisation, and the digest of a one-time code."""
     s = store.make(url_)
-    code = "a-made-up-one-time-code-of-the-tests"
-    s.tenant_add(store.new_tenant_id(), organisation, web.now(), code=store.digest_of(code))
-    return s, code, web.app(s, origin=origin, factor_key=FACTOR_KEY)
+    code, tenant = "a-made-up-one-time-code-of-the-tests", store.new_tenant_id()
+    s.tenant_add(tenant, organisation, web.now(), code=store.digest_of(code))
+    return s, tenant + "." + code, web.app(s, origin=origin, factor_key=FACTOR_KEY)   # ADR-0023: TENANT.CODE
 
 
 @pytest.fixture
@@ -144,12 +144,15 @@ def test_init_makes_the_store_and_the_organisation_and_prints_the_code_once_kept
     assert cli.main(["server", "init", "--db", at, "--organisation", "Alpha organisation"]) == 0
     out = capsys.readouterr().out.splitlines()
     code = out[-1]
-    assert len(out) == 3 and web.TOKEN.match(code) and "NAME@alpha-organisation" in out[0]   # ADR-0008
+    tenant, _dot, secret = code.partition(".")   # ADR-0023 decision 2: TENANT.CODE
+    assert len(out) == 4 and store.TENANT_ID.match(tenant) and web.TOKEN.match(secret)
+    assert "NAME@alpha-organisation" in out[0]   # ADR-0008
+    assert "the organisation's own time: the zone UTC, its week beginning on monday" in out[1]   # ADR-0018
     with open(str(tmp_path / "store.db"), "rb") as handle:
         held = handle.read()
-    assert code.encode("ascii") not in held and store.digest_of(code).encode("ascii") in held
+    assert secret.encode("ascii") not in held and store.digest_of(secret).encode("ascii") in held
     with store.open(at) as s:
-        assert s.first_run_open() and s.first_run_open(store.digest_of(code))
+        assert s.first_run_open() and s.first_run_open(store.digest_of(secret), tenant=tenant)
         assert s.accounts(s.tenant_named("Alpha organisation")) == []
     assert cli.main(["server", "init", "--db", at, "--organisation", "Other organisation"]) == 2
     assert "not empty" in capsys.readouterr().err
@@ -296,14 +299,17 @@ def test_the_digest_is_scrypt_at_the_ruled_parameters_at_most_two_at_once(monkey
     ruled = "scrypt:%d:%d:%d:%d" % (2 ** 17, 8, 1, web.SCRYPT_LENGTH)
     real = web.password_digest(PASSWORD, "0f" * 16, ruled)
     assert len(real) == 64 and real != web.password_digest(PASSWORD, "0f" * 16)
-    working, most = [0], [0]
+    working, most, lock = [0], [0], threading.Lock()
     scrypt = web.hashlib.scrypt
 
     def counted(*args, **kwargs):
-        working[0] += 1
-        most[0] = max(most[0], working[0])
-        threading.Event().wait(0.05)
-        working[0] -= 1
+        with lock:
+            working[0] += 1
+            most[0] = max(most[0], working[0])
+        fx.until(lambda: most[0] >= 2, "two digests at once")   # S-1: the first waits for a second beside it
+        threading.Event().wait(0.05)   # and a third, were it let in, has a moment to be seen
+        with lock:
+            working[0] -= 1
         return scrypt(*args, **kwargs)
 
     monkeypatch.setattr(web.hashlib, "scrypt", counted)
@@ -324,17 +330,20 @@ def test_with_no_session_every_page_leads_to_sign_in(alpha):
     assert c.post("/sign-out", data={}).headers["location"] == "/sign-in"
     page = c.get("/sign-in")
     assert page.status_code == 200 and 'name="organisation"' not in page.text   # ADR-0008: nothing else asked
+    assert 'name="name"' in page.text and 'name="password"' not in page.text   # ADR-0022 decision 5: the name first
+    local = c.get("/sign-in/local")   # and the password page, the same in every installation
     for name in ('name="name"', 'name="password"'):
-        assert name in page.text
+        assert name in local.text
 
 
 def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_cost(alpha, monkeypatch):
     calls, kinds = [], []
     for name in ("attempt", "attempt_passed", "tenant_named", "tenant_signing", "account", "session_add", "record_add", "tenant",
                  "session"):
-        method = getattr(store.Store, name)
-        monkeypatch.setattr(store.Store, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
-            self, *a, **k))
+        for cls in [c for c in (store.Store, store.Directory) if name in vars(c)]:   # ADR-0023: as held
+            method = vars(cls)[name]
+            monkeypatch.setattr(cls, name, lambda self, *a, _m=method, _n=name, **k: calls.append(_n) or _m(
+                self, *a, **k))
     real = web.password_digest
     monkeypatch.setattr(web, "password_digest", lambda p, salt, kind=None: kinds.append(kind) or real(p, salt, kind))
     c = client(alpha["app"])
@@ -347,7 +356,8 @@ def test_every_failure_of_a_sign_in_has_one_answer_the_same_calls_and_the_same_c
         seen.append(list(calls))
     assert {a.status_code for a in answers} == {403}
     assert {NOTICE.search(a.text).group(1) for a in answers} == {words.SIGN_IN_REFUSED}
-    assert seen[0] == seen[1] == seen[2] and seen[0][1:4] == ["tenant_signing", "attempt", "account"]   # A-3
+    # A-3; ADR-0022 decision 5: the name-first page and Continue (each reads the suffix alone) come before them
+    assert seen[0] == seen[1] == seen[2] and seen[0][4:7] == ["tenant_signing", "attempt", "account"]
     assert kinds == [alpha["store"].account(alpha["tenant"], "alpha-admin")["kdf"], web.kdf(), web.kdf()]
 
 
@@ -369,9 +379,12 @@ def test_the_account_s_wait_never_passes_five_seconds_and_the_source_s_grows(tmp
                        headers={"x-forwarded-for": "192.0.2.99"}).status_code == 303   # the owner is not shut out
         names = iter(range(100))
 
-        def wrong():
-            return sign_in(client(application, https=True), "Alpha organisation", "name-%d" % next(names), "x",
-                           headers={"x-forwarded-for": "192.0.2.200"})
+        def wrong():   # the password page alone: "continue" has a count of its own (ADR-0023 A-5)
+            other = client(application, https=True)
+            page = other.get("/sign-in/local")
+            return other.post("/sign-in/local", data={"form": form_of(page), "password": "x",
+                                                      "name": "name-%d@alpha-organisation" % next(names)},
+                              headers={"x-forwarded-for": "192.0.2.200"})
 
         for _ in range(web.FREE_ATTEMPTS):
             assert wrong().status_code == 403
@@ -398,10 +411,10 @@ def test_the_cookies_are_sent_only_here_over_this_scheme_and_hidden_from_scripts
     behind = web.app(s, origin="https://console.example")   # the app sees plain http, as behind a proxy
     for origin, want in ((HTTP, 403), ("https://console.example", 303)):
         c = client(behind)
-        page = c.get("/sign-in")
+        page = c.get("/sign-in/local")
         form_cookie = [v for k, v in page.headers.multi_items() if k == "set-cookie" and "raqib2_form=" in v][0]
         assert form_cookie.startswith("__Host-raqib2_form=") and "Secure" in form_cookie
-        got = c.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
+        got = c.post("/sign-in/local", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
                      headers={"origin": origin, "cookie": form_cookie.split(";")[0]})
         assert got.status_code == want, origin   # behind a proxy, the origin is the proxy's
     cookie = [v for k, v in got.headers.multi_items() if k == "set-cookie" and "raqib2_session=" in v][0]
@@ -478,10 +491,11 @@ def test_a_changing_request_is_refused_without_its_value_or_from_another_site(al
                   headers={"sec-fetch-site": "cross-site"}).status_code == 403
     assert s.account(tenant, "alpha-analyst") is None
     fresh = client(alpha["app"])
-    page = fresh.get("/sign-in")
-    assert fresh.post("/sign-in", data={"name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")),
-                                        "password": PASSWORD}).status_code == 403
-    assert fresh.post("/sign-in", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
+    page = fresh.get("/sign-in/local")
+    assert fresh.post("/sign-in/local", data={"name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")),
+                                              "password": PASSWORD}).status_code == 403
+    assert fresh.post("/sign-in", data={"name": "alpha-admin"}).status_code == 403   # ADR-0022: Continue too
+    assert fresh.post("/sign-in/local", data={"form": form_of(page), "name": "%s@%s" % ("alpha-admin", store.suffix_of("Alpha organisation")), "password": PASSWORD},
                       headers={"origin": "https://elsewhere.example"}).status_code == 403
 
 
@@ -552,7 +566,7 @@ def test_the_fleet_says_silence_and_breaks_of_the_whole_organisation_whatever_pa
     later = re.search(r'href="(/fleet\?after=[^"]+)"', page).group(1)
     row = alpha["client"].get(later).text.split("z-quiet.example</a>", 1)
     assert "row-silent" in row[0].rsplit("<tr", 1)[1] and words.STATES["silent"] in row[0].rsplit("<tr", 1)[1]
-    assert words.silent_since(heard) in row[1] and words.ago(61) in row[1] and words.beat(20) in row[1]
+    assert fx.told(words.silent_since, heard) in row[1] and words.ago(61) in row[1] and words.beat(20) in row[1]
     fill(s, tenant, alpha["tmp"], "zz", clock())
     page = alpha["client"].get("/fleet").text
     assert escaped(words.fleet_broken(1, 3)) in page and "zz-endpoint.example" not in page
@@ -697,14 +711,18 @@ def test_a_second_tenant_s_administrator_finds_nothing_of_the_first_on_any_page_
 
 def store_calls(tree):
     """(the function a call is in, the method, the first argument's text) for every call of a Store method's name,
-    on whatever object (B-9)."""
+    on whatever object (B-9) - and (ADR-0024 F-9) for every call of a method that the installation's own class alone has
+    (store.Stores), on the console's store."""
     methods = {n for n, v in vars(store.Store).items() if callable(v) and not n.startswith("_")}
+    alone = {n for n, v in vars(store.Stores).items() if callable(v) and not n.startswith("_")} - methods
     found = []
     for function in ast.walk(tree):
         if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         for node in ast.walk(function):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in methods:
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and (
+                    node.func.attr in methods or (node.func.attr in alone and
+                                                  ast.unparse(node.func.value) == "self.store")):
                 owner = ast.unparse(node.func.value)
                 first = ast.unparse(node.args[0]) if node.args else None
                 found.append((function.name, owner, node.func.attr, first))
@@ -718,48 +736,86 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     assert calls and {owner for _f, owner, _m, _a in calls} == {"self.store"}
     may = {   # ADR-0008 A-9: each of the installation's methods, held to the functions that may call it
         "tenant_signing": {"sign_in", "plain", "whose", "installation_line", "installation_alarm",   # ADR-0013
-                           "endpoints_counted"},
-        "first_run_open": {"first_run_page", "first_run"},
-        "first_run_take": {"first_run_page"}, "attempt": {"counted"},
-        "attempt_passed": {"first_run_page", "sign_in", "sign_in_code", "guarded"},
-        "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line",
-                     "installation_alarm", "endpoints_counted"},   # ADR-0013 decision 1: whose the settings are
+                           "endpoints_counted", "sign_in_local", "oidc_start"},   # ADR-0022: the name first
+        "first_run_open": {"first_run_page", "first_run"},   # first_run_page's own reading of a code: first_run_kind
+        "first_run_take": {"first_run_page"}, "attempt": {"counted", "continue_counted"},   # ADR-0023 A-5
+        "attempt_passed": {"first_run_page", "sign_in_local", "sign_in_code", "guarded", "oidc_signed", "oidc_fresh",
+                           "continue_passed"},
+        "provider": {"first_run_page", "plain", "output_private_ok", "whose", "installation_line", "sso_private_ok",
+                     "installation_alarm", "endpoints_counted",
+                     "own_findings"},   # ADR-0023 C-11: the findings shown where no provider is held   # ADR-0013 decision 1: whose the settings are
         "provider_take": {"first_run_page"},
         "operator_code_open": {"first_run_page"}, "operator_code_take": {"first_run_page"},
-        "operator": {"sign_in", "own", "provider_page", "keys_unopened"},
-        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
+        "operator": {"sign_in_local", "own", "provider_page", "keys_unopened"},
+        "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted", "keys_checked"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
         "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
         "operator_entries": {"provider_page"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
-        "operator_session_add": {"sign_in"}, "operator_session": {"bind"},
+        "operator_session_add": {"sign_in_local"}, "operator_session": {"bind"},
         "operator_session_used": {"bind", "sign_in_code"}, "operator_session_end": set(),
         "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
-        "installation_record_add": {"first_run_page", "sign_in", "sign_in_code", "sign_out", "second_factor",
-                                    "provider_page", "say_unopened", "installation_line", "installation_alarm"},
+        "installation_record_add": {"first_run_page", "sign_in_local", "sign_in_code", "sign_out", "second_factor",
+                                    "provider_page", "say_unopened", "installation_line", "installation_alarm",
+                                    "served_said",   # ADR-0023 decision 4: a customer not served, said
+                                    "key_said"},   # ADR-0023 A-9: a customer's key in trouble, said
         "installation_record": {"provider_record"}, "installation_record_check": {"provider_record"},
+        # ADR-0018 decision 6: the provider's own time, and the line of each making of its report
+        "provider_time": {"provider_report_asked", "provider_report_values",
+                          "zone_of"},   # ADR-0025 decision 3: the provider's own pages in its own time
+        "provider_time_set": {"provider_reports"},
+        "installation_record_reading": {"provider_reading"},   # ADR-0018 A-6: an operator's readings, bounded
     }
     assert set(may) <= set(store.INSTALLATION)
+    alone = {   # ADR-0024 F-9 (T-6): the methods of store.Stores alone, each held to the functions that may call it
+        "first_run_stood": {"first_run"}, "customer_held": {"provider_page"},   # E-1; F-3
+        "changes": {"served_said"}, "customer": {"key_said", "provider_page"}, "customer_key": {"key_read"},
+        "customer_key_set": {"key_read"}, "destroyed_count": {"provider_page"}, "destroyed_rows": {"provider_page"},
+        "finding": {"key_said"}, "finding_ended": {"key_said"},
+        "installation_findings": {"own_findings", "provider_page"}, "owed": {"provider_page"},
+        "own_folder": {"judging_own"}, "served": {"customer_unread", "sign_in"},
+    }
+    assert not set(alone) & {n for n, v in vars(store.Store).items() if callable(v)}
+    assert {m for _f, _o, m, _a in calls} >= set(alone)   # each is seen by this walk
     for function, _owner, method, first in calls:
+        function = {"signed_local": "sign_in_local", "code_signed": "sign_in_code",   # ADR-0023 B-2 Q-4, C-3
+                    "first_run_kind": "first_run_page",   # ADR-0024 F-2: the code read before a making, and after one
+                    "provider_page_read": "provider_page"}.get(function, function)   # decision 6: each apart
         assert method not in {"provider_tenants", "tenant_add", "tenant_named", "operator_add",
                               "operator_factor_pending_clear"} | set(store.COPY), (function, method)
         if method in store.INSTALLATION:
             assert function in may.get(method, ()), (function, method)
+        elif not hasattr(store.Store, method):
+            assert function in alone.get(method, ()), (function, method)
         elif function in ("bind", "leave"):
             assert first == "tenant", (function, method)
-        elif function == "sign_in":
-            assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant")}, (
-                method, first)
-        elif function == "keys_unopened":   # C-1: at the start, each customer through its own calls
+        elif function == "sign_in":   # ADR-0022 decision 5: Continue reads the suffix's tenant and its setting alone
+            assert (method, first) == ("sso_lead", "tenant"), (method, first)
+        elif function == "sign_in_local":
+            assert (method, first) in {("account", "tenant"), ("session_add", "tenant"), ("record_add", "tenant"),
+                                       ("sso_lead", "tenant"), ("account_break_glass", "tenant"),   # ADR-0022 A-2
+                                       ("console_finding", "tenant")}, (method, first)
+        elif function in ("oidc_start", "oidc_back", "oidc_refuse", "oidc_fresh", "oidc_signed", "sso_tick",
+                          "sso_daily_fetch", "sso_private_ok", "oidc_returned", "oidc_judged", "oidc_role"):
+            # ADR-0022 decision 19: the start's tenant, read from its suffix (or the session's); the return's, from
+            # the binding cookie its start set; the timer's, its own walk's - each read under its tenant first
+            assert first == "tenant", (function, method, first)
+        elif function in ("keys_unopened", "sealed_kinds"):   # C-1, C-14: at the start, each through its own calls
             assert first == "customer", (function, method, first)
         elif function == "provider_page" and first == "customer":   # ADR-0008 decision 4: each customer's own calls
             assert method in {"tenant", "record_add", "alarms", "open_alarms", "customer_code", "customer_code_make",
-                              "customer_code_withdraw", "output_private", "output_private_set"}, (function, method)
+                              "customer_code_withdraw", "output_private", "output_private_set",
+                              "sso_private", "sso_private_set"}, (function, method)   # ADR-0022 decision 7
         elif function == "output_private_ok":   # ADR-0011 A-4: the tenant its caller names (the page: seat.tenant;
             assert (method, first) == ("output_private", "tenant"), (function, method)   # the timer: its own walk's)
         elif function in ("installation_line", "installation_alarm", "endpoints_counted"):   # ADR-0013: the one
             assert (method, first) in {("record_add", "alone"), ("console_finding", "alone"),   # organisation's, or
                                        ("alarms", "alone"), ("alarms", "customer")}, (function, method)   # each's own
+        elif function in ("provider_report_asked", "provider_daily_written") and first == "customer":   # ADR-0018
+            # decision 6 (T-7), ADR-0019 A-10 (G-2): a line a day in each customer read, and the ones a fault left
+            assert method == "record_daily", (function, method)
+        elif function == "provider_report_asked" and first == "customer":   # ADR-0018 decision 6: T-7, a line a
+            assert method == "record_daily", (function, method)               # day in each customer read
         elif function == "provider_page" and first == "new":
             assert method == "record_add", (function, method)
         else:
@@ -891,7 +947,9 @@ def test_every_state_is_a_word_beside_its_colour():
                                           "HELD", "BEHIND", "REFUSED", "TAKING NONE",   # ADR-0012 decision 6
                                           "GROUP NOT KEPT",                             # and A-6
                                           "WATCHED", "NOT PROTECTED", "NOT WATCHED THERE",   # ADR-0014 E-4 (P4.4)
-                                          "NOT SAID"}
+                                          "NOT SAID",
+                                          "CLOCK JUMPED", "SERVER ABSENT",   # ADR-0016 decision 2 (P5.1)
+                                          "OPEN", "CLOSED"}   # ADR-0017 decision 1 (P5.2): a case's state
 
 
 def test_every_word_of_a_page_is_of_words_py():

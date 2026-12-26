@@ -3,6 +3,15 @@
 # Amendment A).
 #
 #   sudo sh install-agent.sh --server URL (--token-file FILE | --later) [--ca FILE | --system-store] [--name NAME]
+#                            [--no-autostart]
+#
+# The start at sign-in (ADR-0015 C-3): one desktop entry in the system's own autostart folder,
+# /etc/xdg/autostart/raqib2-status.desktop (root's, written by no other), starts `raqib2 status --keep` as each person
+# who signs in to a desktop that reads that folder; uninstall.sh agent takes it away. A person can end the command, and
+# nothing brings it back before their next sign-in. --no-autostart leaves it out (and removes one an earlier install of
+# ours wrote). An entry of that name that is not ours, or an autostart folder that is not root's alone to write, never
+# stops the watch's install: the entry is left out, said in a line of its own (ADR-0015 D-4). There is no icon on
+# Linux in this number: no one way serves the desktops.
 #
 # --system-store (ADR-0007 A-3): the console is verified by this machine's own store alone; a certificate an earlier
 # install kept (/etc/raqib2/agent-ca.pem) is removed, and the enrolment kept is moved to that store.
@@ -69,10 +78,14 @@ judged() {
     done
 }
 listed() { [ -f "$markfile" ] && grep -qxF -- "wrote $1" "$markfile"; }
+# unlinked FILE: no part of the path of FILE's folder is a link - the folder, resolved, is the folder as written
+# (ADR-0017 A-8, G-6: an entry of ours is removed by its name, and never through a link at any part of its path)
+unlinked() { [ "$(readlink -f -- "$(dirname -- "$1")" 2>/dev/null)" = "$(dirname -- "$1")" ]; }
 mark_add() { grep -qxF -- "$1" "$markfile" 2>/dev/null || printf '%s\n' "$1" >> "$markfile"; }
+mark_drop() { grep -vxF -- "$1" "$markfile" > "$markfile.new" || true; chmod 644 "$markfile.new"; mv -f -- "$markfile.new" "$markfile"; }
 
 main() {
-    server="" token_file="" later="" ca="" name="" root="/" no_systemd="" system_store=""
+    server="" token_file="" later="" ca="" name="" root="/" no_systemd="" system_store="" no_autostart=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
             --server) value "$@"; server=$2; shift 2 ;;
@@ -83,7 +96,8 @@ main() {
             --name) value "$@"; name=$2; shift 2 ;;
             --root) value "$@"; root=$2; shift 2 ;;
             --no-systemd) no_systemd=1; shift ;;
-            -h|--help) sed -n '2,32p' "$here/install-agent.sh"; exit 0 ;;
+            --no-autostart) no_autostart=1; shift ;;
+            -h|--help) sed -n '2,43p' "$here/install-agent.sh"; exit 0 ;;
             *) refuse "not understood: $1 (--help says the words)" ;;
         esac
     done
@@ -203,6 +217,24 @@ main() {
     fi
     if [ -n "$ca" ] && [ -e "$etc/agent-ca.pem" ] && ! listed /etc/raqib2/agent-ca.pem; then
         refuse "$etc/agent-ca.pem is there and was not written by an install of ours: not touched"
+    fi
+    # ADR-0015 C-3: the start at sign-in - an entry of ours alone, in a folder of root's that no other can write.
+    # D-4: what stands in its way leaves the entry out, said; it never stops the watch's install.
+    autostart="$r/etc/xdg/autostart"
+    entry="$autostart/raqib2-status.desktop"
+    entry_ours=""
+    if [ -f "$entry" ] && [ ! -L "$entry" ] && listed /etc/xdg/autostart/raqib2-status.desktop; then
+        first=""
+        IFS= read -r first < "$entry" || true
+        case "$first" in "$MARK"*) entry_ours=1 ;; esac
+    fi
+    left_out=""
+    if [ -z "$no_autostart" ]; then
+        if { [ -e "$entry" ] || [ -L "$entry" ]; } && [ -z "$entry_ours" ]; then
+            left_out="$entry is there and is not ours (not a file whose first line is our mark, named in $markfile): it is not touched"
+        elif [ -e "$autostart" ] && ! judged "$autostart"; then
+            left_out="the system's autostart folder, $autostart: $why"
+        fi
     fi
 
     # The writing.
@@ -340,6 +372,67 @@ EOF
     chmod 644 "$unit.new"
     mv -f -- "$unit.new" "$unit"
     say "the unit: $unit (0644)"
+
+    status_cmd="/opt/raqib2/agent/bin/python -I -m raqib2.cli status --keep"
+    if [ -n "$no_autostart" ]; then
+        kept=""
+        if [ -n "$entry_ours" ]; then
+            if ! unlinked "$entry"; then
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT removed: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            elif rm -f -- "$entry"; then
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is removed (--no-autostart)"
+            else
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, could NOT be removed (its removal failed, said above); it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            fi
+        elif [ -e "$entry" ] || [ -L "$entry" ]; then
+            say "the start at sign-in: $entry is there and is not ours: it is left as it is (--no-autostart)"
+        fi
+        if [ -z "$kept" ] && [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        say "the start at sign-in: left out (--no-autostart): nothing starts \`raqib2 status --keep\` at sign-in; a person may run it: $status_cmd"
+    elif [ -n "$left_out" ]; then   # D-4: said in a line of its own; the watch is installed all the same
+        # ADR-0016 A-11 (G-1): an entry of ours in a folder others may write is taken away - by its name, never
+        # through a link - so that the mark and the disk agree; where its folder is a link it is kept, still named
+        kept=""
+        if [ -n "$entry_ours" ]; then
+            if ! unlinked "$entry"; then   # ADR-0017 A-8 (G-6): every part of its path judged for a link
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is NOT taken away: a part of its path is a link, and an entry of ours is removed by its name alone, never through a link; it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            elif rm -f -- "$entry"; then   # ADR-0018 A-10 (G-6): the time between judging and removing is said
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, is taken away: its folder can be written by others than root. Its path was judged for a link a moment before it was removed by its name: a link another made in that moment is not seen, and the removal reaches a file of that one name alone"
+            else
+                kept=1
+                say "the start at sign-in: the entry an earlier install of ours wrote, $entry, could NOT be taken away (its removal failed, said above); it still starts \`raqib2 status --keep\` at sign-in, and stays named in $markfile"
+            fi
+        fi
+        if [ -z "$kept" ] && [ -f "$markfile" ]; then mark_drop "wrote /etc/xdg/autostart/raqib2-status.desktop"; fi
+        if [ -n "$kept" ]; then
+            say "the start at sign-in is LEFT OUT of this install: $left_out; the watch is installed all the same, and the entry of an earlier install of ours still starts \`raqib2 status --keep\` at sign-in ($status_cmd)"
+        else
+            say "the start at sign-in is LEFT OUT: $left_out; the watch is installed all the same, and nothing starts \`raqib2 status --keep\` at sign-in (a person may run it: $status_cmd)"
+        fi
+    else
+        mark_add "wrote /etc/xdg/autostart/raqib2-status.desktop"
+        if [ ! -d "$autostart" ]; then
+            mkdir -p "$autostart"
+            chmod 755 "$autostart"
+        fi
+        cat > "$entry.new" <<EOF
+$MARK agent: written by install-agent.sh, removed by uninstall.sh agent. An entry of
+# this name whose first line is not this mark is not ours, and no script of ours touches it.
+# ADR-0015 C-3: it starts the person's status command at sign-in, as the person, with no right. It changes nothing.
+[Desktop Entry]
+Type=Application
+Name=Raqib 2 status
+Comment=What the endpoint's service found on this machine for you (raqib2 status --keep)
+Exec=$status_cmd
+Terminal=false
+EOF
+        chmod 644 "$entry.new"
+        mv -f -- "$entry.new" "$entry"
+        say "the start at sign-in: $entry (0644, root's): it starts \`raqib2 status --keep\` ($status_cmd) as each person who signs in to a desktop that reads the system's autostart folder; a person can end it, and nothing brings it back before their next sign-in; there is no icon on Linux in this number (no one way serves the desktops); --no-autostart leaves it out"
+    fi
 
     if [ -n "$no_systemd" ]; then
         say "stopped before systemd (--no-systemd): the unit is written; it is not loaded, enabled or started"

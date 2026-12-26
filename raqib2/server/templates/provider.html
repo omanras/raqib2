@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block body %}
-<p class="aside">{{ w.PROVIDER_INTRO }} <a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
+<p class="aside"><a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
 {% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL_RECORD }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
 {% if made %}<p><code class="made">{{ made }}</code></p>{% endif %}
+{% if findings %}<div class="notice alarm" role="alert">{{ w.installation_findings(findings|length) }}<ul>{% for f in findings %}<li>{{ told(w.installation_finding, f.suffix, f.said, f.first|kept, f.last|kept, f.kind) }}</li>{% endfor %}</ul></div>{% endif %}
+{% if owed %}<div class="notice alarm" role="status">{{ w.owed_lines(owed) }}</div>{% endif %}
 <form method="get" action="/provider" class="search">
 <label>{{ w.SEARCH }}<input name="q" value="{{ q }}" maxlength="200"></label>
 <button type="submit">{{ w.SEARCH_DO }}</button>
@@ -12,8 +14,9 @@
 <thead><tr><th scope="col">{{ w.CUSTOMER }}</th><th scope="col">{{ w.SUFFIX }}</th><th scope="col">{{ w.ENDPOINTS }}</th><th scope="col">{{ w.SILENT_COUNT }}</th><th scope="col">{{ w.ALARMS_HELD }}</th><th scope="col">{{ w.CUSTOMER_CODE }}</th><th scope="col">{{ w.ENTER_AUDITOR }}</th><th scope="col">{{ w.ENTER_ADMIN }}</th><th scope="col">{{ w.PRIVATE_ALLOWED }}</th></tr></thead>
 <tbody>
 {% for r in rows %}
+{% if r.served %}<tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td colspan="7"><strong>{{ r.served }}</strong></td></tr>{% else %}
 <tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td>{{ r.endpoints }}</td><td>{% if r.silent %}<span class="state state-silent">{{ w.STATES["silent"] }}</span> {% endif %}{{ r.silent }}</td><td>{{ r.alarms }}</td>
-<td>{{ w.CODE_STATES[r.code] }}{% if r.code != "taken" %}
+<td>{{ w.CODE_STATES[r.code] }}{% if r.another %}
 <form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="code"><input type="hidden" name="tenant" value="{{ r.tenant }}">
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
@@ -29,7 +32,12 @@
 <label><input type="checkbox" name="allowed" value="on"{% if r.private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
 <label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.PRIVATE_ALLOWED }}</button></form></td></tr>
+<button type="submit">{{ w.PRIVATE_ALLOWED }}</button></form>
+<form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="sso_private"><input type="hidden" name="tenant" value="{{ r.tenant }}">
+<label><input type="checkbox" name="allowed" value="on"{% if r.sso_private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
+<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
+<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
+<button type="submit">{{ w.SSO_PRIVATE_ALLOWED }}</button></form></td></tr>{% endif %}
 {% endfor %}
 </tbody>
 </table>
@@ -37,6 +45,7 @@
 <p class="quiet">{{ w.CUSTOMERS_NONE }}</p>
 {% endif %}
 {% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+{% if destroyed or destroyed_said %}<section class="card narrow"><h2>{{ w.DESTROYED_APART }}</h2>{% if destroyed_said %}<p class="notice alarm" role="alert">{{ destroyed_said }}</p>{% endif %}<ul>{% for d in destroyed %}<li><code>{{ d.tenant }}</code> {{ w.customer_destroyed(d.day) }}</li>{% endfor %}</ul></section>{% endif %}
 <section class="card narrow">
 <h2>{{ w.ADD_CUSTOMER }}</h2>
 <form method="post" action="/provider" class="stack">
@@ -54,7 +63,7 @@
 <thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.FACTOR_NAV }}</th></tr></thead>
 <tbody>
 {% for o in operators %}
-<tr><td>{{ o.name }}</td><td class="time">{{ o.made }}</td><td>{{ o.maker }}</td><td>{% if o.factor %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</td></tr>
+<tr><td>{{ o.name }}</td><td class="time">{{ o.made|when }}</td><td>{{ o.maker }}</td><td>{% if o.factor %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -64,7 +73,7 @@
 <thead><tr><th scope="col">{{ w.CODE_MARK }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.CODE_ENDS }}</th><th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.TAKER }}</th></tr></thead>
 <tbody>
 {% for c in codes %}
-<tr><td class="mono">{{ c.mark }}</td><td class="time">{{ c.made }}</td><td>{{ c.maker }}</td><td class="time">{{ c.ends }}</td>
+<tr><td class="mono">{{ c.mark }}</td><td class="time">{{ c.made|when }}</td><td>{{ c.maker }}</td><td class="time">{{ c.ends|when }}</td>
 <td>{{ w.CODE_STATES[c.state] }}{% if c.state == "open" %}
 <form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="operator-withdraw"><input type="hidden" name="which" value="{{ c.digest }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>
 <td>{{ c.taker or "" }}</td></tr>
@@ -98,4 +107,7 @@
 </form>
 </section>
 {% endfor %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.PROVIDER_INTRO }}</p>
 {% endblock %}

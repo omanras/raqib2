@@ -8,6 +8,7 @@ rule switched is a catalog rule turned off (NET-TOOL); the rule added names a ma
 import ast
 import hashlib
 import http.server
+import itertools
 import json
 import os
 import subprocess
@@ -17,6 +18,7 @@ import time
 
 import pytest
 
+import server_fixtures as fx
 from raqib2 import agent, policy, service
 from raqib2.server import policy as console_policy
 from raqib2.server import store
@@ -36,11 +38,11 @@ def home_of(tmp_path, name="agent"):
     return home
 
 
-def judging(home, word, text, command=None, seconds=policy.JUDGE_SECONDS):
+def judging(home, word, text, command=None, seconds=policy.JUDGE_SECONDS, mono=None):
     folder = policy.folder_new(service.engine_home(home))
     agent.home_made(folder)
     made = policy.Judging(word, text, folder, command or policy.child_command(folder, policy.code_folders()),
-                          service.judging_environment(folder), seconds)
+                          service.judging_environment(folder), seconds, mono=mono)
     return made.start()
 
 
@@ -179,12 +181,16 @@ def test_what_the_endpoint_s_engine_refuses_is_said_in_its_words_and_nothing_is_
 
 def test_a_judging_past_its_bound_is_ended_and_refused_and_its_child_alone_ended(tmp_path):
     home = home_of(tmp_path)
-    slow = [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
-    judge = judging(home, "p1-000000000000", policy.EMPTY, command=slow, seconds=1)
-    began = time.monotonic()
-    got = ended(judge, 30)
-    assert got["answer"] == "fault" and got["ended"] is True and "passed its bound of 1 s" in got["lines"][0]
-    assert judge.child.poll() is not None and time.monotonic() - began < 1 + policy.KILL_SECONDS + 10
+    slow = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
+    clock = fx.OwnClock()   # ADR-0023 T-1: its bound is of the test's own clock
+    judge = judging(home, "p1-000000000000", policy.EMPTY, command=slow, seconds=60, mono=clock)
+    assert judge.poll() is None
+    clock.moved(59)
+    assert judge.poll() is None and judge.child.poll() is None   # a second before its bound it judges still
+    clock.moved(1)
+    got = judge.poll()   # at its bound, at the first look
+    assert got["answer"] == "fault" and got["ended"] is True and "passed its bound of 60 s" in got["lines"][0]
+    assert judge.child.poll() is not None
     quiet = [sys.executable, "-I", "-c", "pass"]   # a child that ends with no answer
     got = ended(judging(home, "p1-000000000000", policy.EMPTY, command=quiet))
     assert got == {"answer": "fault", "lines": ["the judging gave no answer of its form (its child ended with 0)"]}
@@ -373,39 +379,53 @@ class Slow(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         self.send_response(200)
-        self.send_header("Content-Length", "40")
+        self.send_header("Content-Length", str(1 << 30))
         self.end_headers()
-        for _ in range(40):
+        while True:   # S-1: never whole - the caller's own bound alone ends it
             try:
                 self.wfile.write(b" ")
                 self.wfile.flush()
             except OSError:
                 return
-            time.sleep(0.25)
+            self.server.trickled += 1
+            time.sleep(0.05)
 
     def log_message(self, *args):
         pass
 
 
-def test_the_document_s_request_is_bounded_in_size_and_in_time(tmp_path):
+def on_own_clock(monkeypatch):
+    """ADR-0023 T-1: the agent's requests on the test's own clock: what they read (mono), their watchdog's timer, and no
+    other bound of the wire's below a wait's own end."""
+    clock = fx.own_waits(monkeypatch, fx.OwnClock(), agent)
+    monkeypatch.setattr(agent, "mono", clock), monkeypatch.setattr(agent, "TIMEOUT", 600)
+    return clock
+
+
+def test_the_document_s_request_is_bounded_in_size_and_in_time(tmp_path, monkeypatch):
+    clock = on_own_clock(monkeypatch)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    server.trickled = 0
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         base = "http://127.0.0.1:%d" % server.server_address[1]
         send = agent.transport_for(base)
         status, data = send("POST", base + "/api/v1/large", {"content-type": "application/json"}, b"{}", most=1000)
         assert status == 200 and len(data) == 1001   # read to its bound and one more: read as no answer
-        began = time.monotonic()
-        with pytest.raises(TimeoutError):
-            send("POST", base + "/api/v1/slow", {"content-type": "application/json"}, b"{}", seconds=1)
-        assert time.monotonic() - began < 6
+        kind, got = fx.at_its_bound(clock, 600, lambda: send(
+            "POST", base + "/api/v1/slow", {"content-type": "application/json"}, b"{}", seconds=600),
+            lambda: server.trickled, "the answer's first bytes")
+        assert kind == "raised" and isinstance(got, TimeoutError), got
         home = home_of(tmp_path)
         one = agent.Agent(home, transport=send)
         one.state = {"server": base}
         status, got = one.send("large", {"policy": "p1-000000000000"}, "a-credential", most=1000)
         assert (status, got) == (200, {})
-        with pytest.raises(agent.Unreachable):
-            one.send("slow", {"policy": "p1-000000000000"}, "a-credential", seconds=1)
+        server.trickled = 0
+        kind, got = fx.at_its_bound(clock, 600, lambda: one.send(
+            "slow", {"policy": "p1-000000000000"}, "a-credential", seconds=600),
+            lambda: server.trickled, "the answer's first bytes")
+        assert kind == "raised" and isinstance(got, agent.Unreachable), got
     finally:
         server.shutdown()
         server.server_close()
@@ -453,12 +473,14 @@ def test_status_says_the_policy_held_and_a_refusal_that_stands(tmp_path):
 
 def silent_peer(trickle=False):
     """A peer of the test's own on loopback that takes a connection and is slow with its first line: it says
-    nothing, or (trickle) gives its status line one byte at a time. Ended by the test."""
+    nothing, or (trickle) gives its status line one byte at a time, a line with no end (S-1). Ended by the test; what
+    it took is counted (stop.taken)."""
     import socket
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.bind(("127.0.0.1", 0))
     server.listen(4)
     stop = threading.Event()
+    stop.taken = 0
 
     def serve():
         server.settimeout(0.2)
@@ -467,17 +489,18 @@ def silent_peer(trickle=False):
             try:
                 conn, _ = server.accept()
                 held.append(conn)
+                stop.taken += 1
             except OSError:
                 continue
             if trickle:
-                for ch in b"HTTP/1.1 200 OK\r\n":
+                for ch in itertools.chain(b"HTTP/1.1 200 ", itertools.repeat(ord("O"))):
                     if stop.is_set():
                         break
                     try:
                         conn.sendall(bytes([ch]))
                     except OSError:
                         break
-                    time.sleep(0.3)
+                    time.sleep(0.05)
         for conn in held:
             conn.close()
     threading.Thread(target=serve, daemon=True).start()
@@ -487,22 +510,26 @@ def silent_peer(trickle=False):
 @pytest.mark.parametrize("trickle", [False, True])
 def test_one_bound_holds_the_whole_request_against_a_peer_slow_with_its_first_line(monkeypatch, trickle):
     """C-3: the connecting, the answer's first line and headers, the body - one bound over all, on the document's
-    road (seconds given) and on the beat's (the wire's own, REQUEST_SECONDS)."""
+    road (seconds given) and on the beat's (the wire's own, REQUEST_SECONDS). ADR-0023 T-1: on the test's own clock."""
+    clock = on_own_clock(monkeypatch)
     server, stop = silent_peer(trickle)
     try:
         base = "http://127.0.0.1:%d" % server.getsockname()[1]
         send = agent.transport_for(base)
-        for given in ({"seconds": 1}, {}):
+        for given, bound in (({"seconds": 600}, 600), ({}, 700)):
             if not given:
-                monkeypatch.setattr(agent, "REQUEST_SECONDS", 1)   # the beat's road: the wire's own bound
-            began = time.monotonic()
-            with pytest.raises(TimeoutError, match="within its bound of 1 s"):
-                send("POST", base + "/api/v1/beat", {"content-type": "application/json"}, b"{}", **given)
-            assert time.monotonic() - began < 6, given
+                monkeypatch.setattr(agent, "REQUEST_SECONDS", 700)   # the beat's road: the wire's own bound
+            stop.taken = 0
+            kind, got = fx.at_its_bound(clock, bound, lambda: send(
+                "POST", base + "/api/v1/beat", {"content-type": "application/json"}, b"{}", **given),
+                lambda: stop.taken, "its connection")
+            assert kind == "raised" and isinstance(got, TimeoutError), (given, got)
+            assert "within its bound of %d s" % bound in str(got), (given, got)
         one = agent.Agent(home_of_none(), transport=send)
-        one.state = {"server": base}
-        with pytest.raises(agent.Unreachable, match="within its bound"):
-            one.send("beat", {"beat": 60}, "a-credential")
+        one.state, stop.taken = {"server": base}, 0
+        kind, got = fx.at_its_bound(clock, 700, lambda: one.send("beat", {"beat": 60}, "a-credential"),
+                                    lambda: stop.taken, "its connection")
+        assert kind == "raised" and isinstance(got, agent.Unreachable) and "within its bound" in str(got), got
     finally:
         stop.set()
         server.close()
@@ -609,7 +636,7 @@ def test_the_engine_s_policy_files_are_judged_as_the_agent_s_own_before_they_are
 def test_a_judging_s_child_not_held_in_the_job_and_not_seen_ended_is_said_so(tmp_path, monkeypatch):
     """C-10: as the watch's (ADR-0010 G-8): Unended, which ends the service with a failure."""
     home = home_of(tmp_path)
-    slow = [sys.executable, "-I", "-c", "import time; time.sleep(60)"]
+    slow = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
     folder = policy.folder_new(service.engine_home(home))
     agent.home_made(folder)
     judge = policy.Judging("none", policy.EMPTY, folder, slow, service.judging_environment(folder),
