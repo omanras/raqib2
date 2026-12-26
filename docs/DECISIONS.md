@@ -179,6 +179,12 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   are given, and no test reads a paper differently by its database; each such commit cost three quarters of an
   hour of the rig for nothing it could find. Taken under D-17, the commander's to overrule.
 
+- **T-2 A gate green on a second run, where the first was red on one test already written down as open,** is
+  accepted, and both runs are said in the commit. Open so on 2026-12-26: tests/test_stores.py, the bound of the
+  connections open to a database server (four counted where the bound is three; 1 in 110 on main's own tree;
+  cause not found - its own task), and the engine's test_e3 of test_event.py (ADR-0028 B-7). A test not on this
+  list that is red is red. Taken under D-17, the commander's to overrule.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed

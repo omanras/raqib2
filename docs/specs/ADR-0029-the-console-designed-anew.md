@@ -248,3 +248,45 @@ machines after it. Taken under D-17, the commander's to overrule.
 - D-10 (tests). A test that holds where a sign-in lands is changed to the Overview and named. Each part has a
   test of its words with something to show and with nothing, and one where its read fails; one test holds that a
   second customer's counts and rows are on no page of the first (rule 11).
+
+## Amendment E - P15.2 built and seen; reviewed REDO, one must; its questions ruled (2026-12-26)
+
+P15.2 (7d65523) built the Overview behind the gate green both ways (2669 tests on SQLite, 3540 with PostgreSQL;
+one PostgreSQL run before was red on the test T-2 names). The Table ran the seeded console and looked at the
+page: what needs attention first, the endpoints' two numbers, the latest alerts, what cannot be seen - and
+showed it to the commander. A fresh reviewer found one must and no fault of a tenant, a right or the scope
+(docs/review/2026-12-26-P15.2.md). Taken under D-17, the commander's to overrule:
+
+- E-1 (the must: a text that cannot be written). A value an endpoint's line holds can be one that UTF-8 cannot
+  write - a lone half of a pair - and a page that shows it answered with a failure, whole. Every value a page
+  writes now goes through one place of the templates' own, where a character that cannot be written is written
+  as the replacement character; the page says once, in sight, that some text held characters that could not be
+  shown. So for every page, the Alerts page and an endpoint's among them, where the fault is older. Nothing
+  kept, sent or exported changes: what is kept is as it came. A test holds it on the Overview, on Alerts and on
+  an endpoint's page.
+- E-2 (q-1: the bare address, and an operator entering). Both lead to the Overview.
+- E-3 (q-2, q-3, q-7: what needs attention). The rows are, in this order: the alarms received in the last
+  twenty-four hours by the server's clock, the highest level first, five at most; each silent endpoint; each
+  endpoint whose record is broken; each hole in capture of the last twenty-four hours; eight rows in all, and
+  where the alarms are five or more the endpoints not heard are never fewer than three rows if there are so
+  many. Beneath them, in one line each and each a link: how many more of each kind there are, and how many
+  alarms older than a day stand among the newest alerts. The console keeps no word that an alarm was dealt with:
+  that is a question of its own, open, and said in "About this page".
+- E-4 (q-5, and the marks). How many records are broken joins the strip, as decision 3 said. A hole in capture
+  wears the alarm's mark and its own words - silence is an alarm (rule 4), and the glossary and the strip
+  already count it so. A note wears no mark: the seen mark says that a thing was seen whole.
+- E-5 (SHOULD 1, 2: what the page may say). The page says, where there are more than two hundred endpoints, that
+  the rows of silent and broken ones are of the first two hundred by name, beside the counts, which are of all.
+  "Nothing the console received needs attention" is said only where the counts read say there is no alarm and no
+  endpoint not heard; otherwise the line says what stands beyond what was read.
+- E-6 (SHOULD 3, 4: what the strip and the page cost). The strip's number of alarms is read as a count, bound to
+  the customer, and not by reading the alerts' lines: raqib2/server/store.py is in this task's scope for that
+  one read, with no table, no column and no change of a store's form. The Overview stops at its first wait on a
+  busy store, as Endpoints does, and says so once. What both cost a large fleet is still NOT measured.
+- E-7 (SHOULD 5: a step that cannot be done here). Where the installation was given no key for the second
+  factor, the steps that need it are not offered as links: each says in one line why it cannot be done on this
+  installation and who can change that.
+- E-8 (tests: SHOULD 6, 7). An operator entered into one customer, with a second customer beside it, sees on the
+  Overview nothing of the second. The line of D-6 for "none at all" is tested by a store that holds none.
+- E-9 (carried). q-4 (where Open leads on Alerts) and q-6 (a read of the silent ones first) are P15.3's, with
+  the lists.
