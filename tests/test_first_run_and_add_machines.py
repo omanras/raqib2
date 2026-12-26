@@ -57,6 +57,9 @@ def test_the_first_run_says_before_its_fields_where_the_code_is_and_the_command_
         words.FIRST_RUN_COMMAND_SAYS, words.FIRST_RUN_COMMAND_ELSE)])
     assert "<details" not in page and "<script" not in page and " style=" not in page   # in sight, all of it
     assert re.findall(r'<pre class="mono script">([^<]*)</pre>', page) == [escaped(words.FIRST_RUN_COMMAND)]
+    assert "--db URL" not in page and " --db-file FILE," in words.FIRST_RUN_COMMAND_ELSE   # J-3
+    assert "0600" in words.FIRST_RUN_COMMAND_ELSE and "whichever first account" in words.FIRST_RUN_COMMAND_SAYS
+    assert re.findall(r'<button type="submit">([^<]*)</button>', after) == ["Make the account"]   # J-4
     fields = re.findall(r'<label>([^<]+)(?:<span class="hint">([^<]*)</span>)?<input [^>]*name="([a-z]+)"',
                         after)
     assert [(label, name) for label, _hint, name in fields] == [
@@ -110,6 +113,7 @@ def test_the_command_the_page_gives_makes_another_code_which_the_running_console
         printed = capsys.readouterr().out.splitlines()
         another = printed[-1]   # "on its last line"
         assert another != code and " " not in another and "good for seven days" in printed[-2]
+        assert "for the organisation's first administrator" in printed[-2]   # J-4
         assert first_run(c, code).status_code == 403   # the one before makes nothing any more
         clock.t += web.SOURCE_WAIT_MOST
         assert first_run(c, another).status_code == 200
@@ -136,7 +140,9 @@ def test_with_a_provider_the_command_makes_its_first_operator_s_code_and_the_pag
     with store.open(url) as s:
         application = web.app(s)
         assert typed(monkeypatch, url) == 0
-        got = first_run(client(application), capsys.readouterr().out.splitlines()[-1], name="op-one")
+        printed = capsys.readouterr().out.splitlines()
+        assert "for the provider's first operator" in printed[-2]   # J-4: that line says whose code it is
+        got = first_run(client(application), printed[-1], name="op-one")
         assert got.status_code == 200 and "op-one@provider" in got.text
         assert words.FIRST_RUN_NEXT not in got.text   # an operator's sign-in leads to the provider's page
         assert typed(monkeypatch, url) == 2   # "where the account it would be for is made already"
@@ -262,29 +268,102 @@ def test_a_console_no_other_machine_reaches_says_so_at_step_two_in_its_words_and
         reachable, how, why):
     given = {"loopback": {"listen": ("127.0.0.1", 8443)}, "certificate": {"pem": "not a certificate"},
              "origin": {"origin": "https://console.example", "cert": None}}[how]
-    c = TestClient(console_of(reachable["store"], reachable["tmp"], **given), base_url=CONSOLE,
-                   follow_redirects=False)
-    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
-    text = c.get("/enrolment").text
+    text = signed_to(reachable["store"], reachable["tmp"], **given).get("/enrolment").text
     one, two, _three = stages(text)
-    assert getattr(words, why) in two and html.unescape(text).count(getattr(words, why)) == 1
+    assert html.unescape(text).count(getattr(words, why)) == 1
+    assert reasons(text) == [(None, getattr(words, why)), ("Windows", words.NO_WINDOWS_BUNDLE)]   # J-4: each
     assert "<form" not in one and one.count(words.STAGE_SYSTEM_NOT_HERE) == 2
     assert words.STAGE_RUN_EMPTY not in two
     assert 'class="notice alarm"' not in two   # no alarm: how the console is set
     assert words.MAKE_TOKEN in by_hand(text)[1]   # a token by hand is made as before
 
 
-def test_a_system_s_own_reason_stands_beside_that_system_and_the_other_is_offered(reachable):
-    text = reachable["client"].get("/enrolment").text   # it holds no Windows bundle
-    found = parts(text)
-    assert words.NO_WINDOWS_BUNDLE in found["Windows"][1] and "<form" not in found["Windows"][1]
-    assert words.MACHINE_MAKE in found["Linux"][1] and words.STAGE_RUN_EMPTY in stages(text)[1]
-    c = TestClient(console_of(reachable["store"], reachable["tmp"], bundles=None), base_url=CONSOLE,
-                   follow_redirects=False)
+def signed_to(s, tmp, **given):
+    """The administrator signed in to another console over the same store."""
+    c = TestClient(console_of(s, tmp, **given), base_url=CONSOLE, follow_redirects=False)
     assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
-    text = c.get("/enrolment").text   # neither bundle: each its own words, and step two leads back to them
-    assert words.NO_BUNDLE in parts(text)["Linux"][1] and words.NO_WINDOWS_BUNDLE in parts(text)["Windows"][1]
-    assert words.STAGE_RUN_NOT_HERE in stages(text)[1] and words.STAGE_RUN_EMPTY not in text
+    return c
+
+
+def reasons(text):
+    """J-4: the reasons step two names: (the system, or None: every one, the words)."""
+    found = re.findall(r'<p class="notice" role="note">(?:(Linux|Windows): )?(.*?)</p>', stages(text)[1])
+    return [(system or None, why) for system, why in found]
+
+
+def test_step_two_names_each_reason_a_system_cannot_be_offered_and_sends_nobody_to_another_step(reachable):
+    s, tmp = reachable["store"], reachable["tmp"]
+    text = reachable["client"].get("/enrolment").text   # it holds no Windows bundle: Linux is offered
+    assert reasons(text) == [("Windows", words.NO_WINDOWS_BUNDLE)]
+    assert words.STAGE_SYSTEM_NOT_HERE in parts(text)["Windows"][1] and "<form" not in parts(text)["Windows"][1]
+    assert words.MACHINE_MAKE in parts(text)["Linux"][1] and words.STAGE_RUN_EMPTY in stages(text)[1]
+    made_ = ask_machine(reachable["client"]).text   # and beneath the command, once one is made for Linux
+    assert reasons(made_) == [("Windows", words.NO_WINDOWS_BUNDLE)]
+    in_order(stages(made_)[1], '<pre class="mono script">', words.NO_WINDOWS_BUNDLE)
+    neither = [("Linux", words.NO_BUNDLE), ("Windows", words.NO_WINDOWS_BUNDLE)]
+    nameless = made_certificate(["localhost"], [])   # the review's own: the certificate, and a bundle too
+    for given, wanted in (
+            ({"bundles": None}, neither),
+            ({"bundles": None, "pem": nameless}, [(None, words.NO_ADDRESS)] + neither),
+            ({"bundles": None, "listen": ("127.0.0.1", 8443), "pem": made_certificate([], OFFERED[1:])},
+             [(None, words.LOOPBACK_ALONE)] + neither + [("Windows", words.WINDOWS_NO_NAME)])):
+        text = signed_to(s, tmp, **given).get("/enrolment").text
+        assert reasons(text) == wanted, given
+        assert words.STAGE_RUN_EMPTY not in text and "step 1 says why" not in text
+        assert stages(text)[0].count(words.STAGE_SYSTEM_NOT_HERE) == 2 and "<form" not in stages(text)[0]
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_the_reasons_named_hold_the_one_an_act_is_refused_by_in_every_state_of_the_console(windows, system):
+    s, tmp = windows["store"], windows["tmp"]
+    for given in ({}, {"bundles": None}, {"listen": ("127.0.0.1", 8443)}, {"cert": None}, {"pem": "none"},
+                  {"origin": "https://console.example", "cert": None},
+                  {"pem": made_certificate(["localhost"], [])}, {"pem": made_certificate([], OFFERED[1:])}):
+        if not {"pem", "cert"} & set(given):
+            given = dict(given, pem=made_certificate(OFFERED[:1], []))
+        console = console_of(s, tmp, **given).console
+        name = {"linux": words.MACHINE_LINUX, "windows": words.MACHINE_WINDOWS}[system]
+        named = [why for of, why in console.machine_reasons() if of in (None, name)]
+        try:
+            assert console.machine_offered(system) and named == [], given
+        except machine.Refused as exc:
+            assert getattr(words, exc.args[0]) in named, given
+
+
+# --- J-2: a bundle that does not match its digest is an alarm ---
+
+def alarms_of(piece):
+    return re.findall(r'<p class="notice alarm" role="alert">(.*?)</p>', html.unescape(piece))
+
+
+@pytest.mark.parametrize("system", ["Linux", "Windows"])
+def test_a_bundle_that_does_not_match_its_digest_is_an_alarm_in_sight_at_the_head_and_beside_its_system(
+        windows, caplog, system):
+    s, tenant, tmp = windows["store"], windows["tenant"], windows["tmp"]
+    name, why = {"Linux": (machine.bundle_name() + ".tar", words.BUNDLE_DIFFERS),
+                 "Windows": (machine.windows_name() + ".zip", words.WINDOWS_BUNDLE_DIFFERS)}[system]
+    (windows["bundles"] / name).write_bytes(b"another")
+    add_account(s, tenant, "alpha-auditor", "auditor")
+    for more in ({}, {"listen": ("127.0.0.1", 8443)}):   # whatever else keeps it from being offered
+        caplog.clear()
+        application = console_of(s, tmp, **more)
+        lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+        assert lines == [words.LOG_BUNDLE_DIFFERS % system] and tenant not in lines[0]   # at its start, once
+        c = TestClient(application, base_url=CONSOLE, follow_redirects=False)
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        said_ = "%s: %s" % (system, why)
+        for text in (c.get("/enrolment").text, c.get("/enrolment").text):
+            assert alarms_of(body(text).split('<ol class="stages"')[0]) == [said_]
+            assert alarms_of(stages(text)[0]) == [said_]
+            beside = stages(text)[0].split(said_)[0]   # outside the closed parts, right after its system's own
+            assert beside.count("<details") == beside.count("</details>") == {"Linux": 1, "Windows": 2}[system]
+            assert (system, why) in reasons(text)
+            assert not [rest for _opened, rest in parts(text).values() if "alarm" in rest]
+        reader = TestClient(application, base_url=CONSOLE, follow_redirects=False)
+        assert sign_in(reader, "Alpha organisation", "alpha-auditor").status_code == 303
+        assert alarms_of(body(reader.get("/enrolment").text)) == [said_]   # to whoever reads the page
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR][1:] == []
+    assert alarms_of(windows["client"].get("/enrolment").text) == []   # the console that read them whole
 
 
 # --- I-2, step three: the machine seen here; rules 4 and 11 ---
@@ -327,45 +406,109 @@ def test_step_three_names_the_endpoints_enrolled_in_the_last_hour_the_latest_fir
         "Silent: b-second.example"]
 
 
-def test_step_three_reads_the_endpoints_page_s_own_read_and_an_enrolment_of_those_heard_lately_alone(
+def test_an_endpoint_enrolled_just_now_is_named_though_its_name_comes_past_a_page_of_endpoints(
         alpha, monkeypatch):
+    """J-1, the must: an organisation of more endpoints than the Endpoints page reads at once."""
     s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
-    monkeypatch.setattr(web, "PAGE", 3)
-    s.endpoint_heard(tenant, "a-old.example", fx.ENGINE_VERSION, "p", [], at(), beat=3600)
-    at.t += web.LATELY + 1
-    for name in ("b-one.example", "c-two.example", "d-past-the-page.example"):
-        assert enrol(alpha["app"], s, tenant, name=name).status_code == 200
-    asked = []
+    for n in range(web.PAGE + 1):
+        s.endpoint_heard(tenant, "m-%03d.example" % n, fx.ENGINE_VERSION, "p", [], at(), beat=3600)
+    asked, real = [], store.Store.enrolled_since
+    monkeypatch.setattr(store.Store, "enrolled_since", lambda self, *given: asked.append(given) or real(
+        self, *given))
     for name in ("endpoints", "credential_of"):
-        real = getattr(store.Store, name)
-        monkeypatch.setattr(store.Store, name, lambda self, *given, _n=name, _r=real, **named: asked.append(
-            (_n,) + given) or _r(self, *given, **named))
-    c = client(alpha["app"])
-    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
-    text = c.get("/enrolment").text
-    assert asked == [("endpoints", tenant), ("credential_of", tenant, "b-one.example"),
-                     ("credential_of", tenant, "c-two.example")]
-    assert len(lately(text)) == 2 and words.overview_first(3) in stages(text)[2]   # what was read is said
+        monkeypatch.setattr(store.Store, name, lambda self, *given, **named: pytest.fail("a read that went"))
+    three = stages(alpha["client"].get("/enrolment").text)[2]
+    assert words.ENROLLED_NONE in three and "Of the first" not in three   # none, and of all of them
+    assert enrol(alpha["app"], s, tenant, name="z-last.example").status_code == 200
+    text = alpha["client"].get("/enrolment").text
+    assert lately(text) == [("Reporting: z-last.example enrolled 0 s ago", "2026-11-28 10:00:00 +00:00")]
+    assert words.ENROLLED_NONE not in text and words.ENROLLED_LOOK not in html.unescape(text)
+    assert asked == [(tenant, "2026-11-28T09:00:00.000Z")] * 2
 
 
-@pytest.mark.parametrize("fault", [store.StoreError("a detail of the store"), BUSY], ids=["a failure", "busy"])
-@pytest.mark.parametrize("name", ["endpoints", "credential_of"])
+def test_where_more_than_twenty_were_enrolled_the_twenty_latest_are_named_and_the_step_says_so(alpha):
+    s, tenant, at, app = alpha["store"], alpha["tenant"], alpha["clock"], alpha["app"]
+    for n in range(store.ENROLLED_MOST):
+        assert enrol(app, s, tenant, name="m-%02d.example" % n).status_code == 200
+        at.t += 1
+    text = alpha["client"].get("/enrolment").text
+    assert store.ENROLLED_MOST == 20 == len(lately(text)) and words.enrolled_more(20) not in text
+    assert enrol(app, s, tenant, name="a-latest.example").status_code == 200
+    text = alpha["client"].get("/enrolment").text
+    assert [row.split(" ")[1] for row, _title in lately(text)] == ["a-latest.example"] + [
+        "m-%02d.example" % n for n in range(19, 0, -1)]
+    assert words.enrolled_more(20) in stages(text)[2]
+
+
+def test_the_read_of_the_endpoints_enrolled_since_a_time_is_of_each_one_s_latest_enrolment(url):
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        s.token_add(tenant, "33" * 32, fx.at(0, 59), 9, fx.at(0), ("alpha-admin", "a token"))
+
+        def enrolled(name, minute, number):
+            s.enrol(tenant, "33" * 32, name, "linux", "0.19.0", "%032x" % number, "55" * 32, fx.at(0, minute),
+                    ("enrolment", "enrolled"))
+
+        def since(minute):
+            got = s.enrolled_since(tenant, fx.at(0, minute))
+            return [(r["name"], r["made"], r["withdrawn"]) for r in got["rows"]]
+        enrolled("a.example", 5, 1)
+        enrolled("b.example", 10, 2)
+        s.credential_withdraw(tenant, "a.example", fx.at(0, 20), ("alpha-admin", "withdrawn"))
+        assert since(0) == [("b.example", fx.at(0, 10), None), ("a.example", fx.at(0, 5), fx.at(0, 20))]
+        assert since(10) == [("b.example", fx.at(0, 10), None)] and since(11) == []   # the time itself is in it
+        enrolled("a.example", 30, 3)   # again, by the same name: one row, its latest, and its credential good
+        assert since(0) == [("a.example", fx.at(0, 30), None), ("b.example", fx.at(0, 10), None)]
+        s.credential_withdraw(tenant, "a.example", fx.at(0, 40), ("alpha-admin", "withdrawn"))
+        assert since(0)[0] == ("a.example", fx.at(0, 30), fx.at(0, 40)) and len(since(0)) == 2
+        with pytest.raises(store.StoreError):
+            s.enrolled_since(tenant, "an hour ago")
+        assert s.enrolled_since(store.new_tenant_id(), fx.at(0)) == {"rows": [], "more": False}
+
+
 def test_step_three_not_read_is_said_there_never_as_none_and_a_token_just_made_is_still_shown(
-        reachable, monkeypatch, caplog, name, fault):
+        reachable, monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="raqib2.server.web")
     s, tenant, c = reachable["store"], reachable["tenant"], reachable["client"]
     assert enrol(reachable["app"], s, tenant).status_code == 200
 
     def unread(self, *given, **named):
-        raise fault
-    monkeypatch.setattr(store.Store, name, unread)
+        raise store.StoreError("a detail of the store")
+    monkeypatch.setattr(store.Store, "enrolled_since", unread)
     for got in (c.get("/enrolment"), ask_machine(c)):
         assert got.status_code == 200 and "a detail" not in got.text
         three = stages(got.text)[2]
         assert words.ENROLLED_UNREAD in three and words.ENROLLED_NONE not in three and lately(got.text) == []
     assert "sudo python3 -I -c " in stages(got.text)[1]
     lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
-    assert lines == [words.LOG_ENROLLED_UNREAD % type(fault).__name__] and tenant not in lines[0]
+    assert lines == [words.LOG_ENROLLED_UNREAD % "StoreError"] and tenant not in lines[0]
+
+
+def test_a_busy_store_ends_a_plain_opening_at_its_first_wait_and_is_said_as_busy_beside_a_token_just_made(
+        reachable, monkeypatch):
+    """J-4, as the Overview does (E-6)."""
+    c, asked = reachable["client"], []
+
+    def busy(name):
+        def waited(self, *given, **named):
+            asked.append(name)
+            raise BUSY
+        return waited
+    page = c.get("/enrolment")
+    monkeypatch.setattr(store.Store, "enrolled_since", busy("enrolled_since"))
+    with monkeypatch.context() as patched:
+        for name in ("alarms", "alarms_count"):   # the strip's own reads, which would wait too
+            patched.setattr(store.Store, name, busy(name))
+        got = c.get("/enrolment")
+        assert asked == ["enrolled_since"] and got.status_code == 503
+        assert got.text.count(escaped(words.STORE_BUSY)) == 1
+    got = c.post("/enrolment", data={"form": form_of(page), "act": "machine", "system": "linux", "address":
+                                     "console.example", "mine": PASSWORD})
+    three = stages(got.text)[2]
+    assert got.status_code == 200 and "sudo python3 -I -c " in stages(got.text)[1]
+    assert words.ENROLLED_BUSY in three and "The store is busy now" in three
+    assert words.ENROLLED_UNREAD not in three and words.ENROLLED_NONE not in three
 
 
 def test_step_three_names_no_endpoint_of_another_customer_nor_to_an_operator_entered_in_one(url, clock, capsys):

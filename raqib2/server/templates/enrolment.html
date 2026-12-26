@@ -5,7 +5,7 @@
 {% endmacro %}
 {% macro enrolled() %}
 {% if lately is none %}
-<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ w.ENROLLED_UNREAD }}</p>
+<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ unread }}</p>
 {% else %}
 {% if lately.rows %}
 <ul class="lines enrolled">
@@ -16,7 +16,7 @@
 {% else %}
 <p>{{ w.ENROLLED_NONE }}</p>
 {% endif %}
-{% if lately.first %}<p class="quiet">{{ w.overview_first(most) }}</p>{% endif %}
+{% if lately.more %}<p>{{ w.enrolled_more(most) }}</p>{% endif %}
 {% if may and not lately.rows %}
 <p>{{ w.ENROLLED_LOOK }} {{ w.ENROLLED_LOOK_LINUX }}</p>
 {% endif %}
@@ -24,7 +24,15 @@
 <p class="links"><a href="/enrolment">{{ w.ENROLLED_AGAIN }}</a> <a href="/fleet">{{ w.ALL_ENDPOINTS }}</a></p>
 {% if made %}<p class="quiet">{{ w.ENROLLED_AGAIN_LEAVES }}</p>{% endif %}
 {% endmacro %}
+{% macro why() %}
+{% for system, reason in reasons %}
+<p class="notice" role="note">{% if system %}{{ system }}: {% endif %}{{ reason }}</p>
+{% endfor %}
+{% endmacro %}
 {% block body %}
+{% for one in systems if one.differs %}
+<p class="notice alarm" role="alert">{{ one.title }}: {{ one.differs }}</p>
+{% endfor %}
 {% if made and not machine_made %}
 <p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
 {% endif %}
@@ -48,9 +56,10 @@
 <button type="submit">{{ w.MACHINE_MAKE }}</button>
 </form>
 {% else %}
-<p>{{ w.STAGE_SYSTEM_NOT_HERE if machine_said else one.said }}</p>
+<p>{{ w.STAGE_SYSTEM_NOT_HERE }}</p>
 {% endif %}
 </details>
+{% if one.differs %}<p class="notice alarm" role="alert">{{ one.title }}: {{ one.differs }}</p>{% endif %}
 {% endfor %}
 </div>
 </li>
@@ -81,11 +90,7 @@
 <p>{{ w.MACHINE_OR }} <a href="{{ machine_made.download }}" download>{{ w.MACHINE_DOWNLOAD }}</a> - {{ w.MACHINE_DOWNLOAD_SAYS }}</p>
 <p class="quiet">{{ w.machine_digest(machine_made.digest) }}</p>
 {% endif %}
-{% elif machine_said %}
-<p class="notice" role="note">{{ machine_said }}</p>
-{% elif not fingerprint %}
-<p>{{ w.STAGE_RUN_NOT_HERE }}</p>
-{% else %}
+{% elif fingerprint %}
 <p>{{ w.STAGE_RUN_EMPTY }}</p>
 {% for one in systems if one.offered %}
 <p>{{ one.title }}: {{ w.STAGE_RUN_DOES[one.name] }} {{ w.stage_needs(one.name) }}</p>
@@ -93,6 +98,7 @@
 <p>{{ way }}</p>
 <p class="quiet">{{ w.MACHINE_FINGERPRINT }} <code class="mono">{{ fingerprint }}</code></p>
 {% endif %}
+{{ why() }}
 </li>
 <li class="stage">
 <h2><span class="nth">3</span> {{ w.STAGE_SEE }}</h2>

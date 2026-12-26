@@ -1070,6 +1070,7 @@ WALK = {
     "enrol": "the first's token, given under the second, is refused; then the second's own enrols the second's",
     "credential": "the first's credential, asked by its id, is not found; then the second's own",
     "credential_of": "the first's endpoint's enrolment is not found; then the second's own",
+    "enrolled_since": "none of the first's endpoints; then the second's own (ADR-0029 J-1)",
     "credential_withdraw": "the first's endpoint's credential, withdrawn by the second, is unknown",
     "take_run": "the first's endpoint's run, sent by the second, is unknown; then the second's own counted",
     "run_count": "the second's own count",
@@ -1395,6 +1396,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                                     s.findings(b, newest=True)),
                    "tokens": walk("tokens", lambda: s.tokens(b)),
                    "credential_of": walk("credential_of", lambda: s.credential_of(b, "beta-endpoint.example")),
+                   "enrolled_since": walk("enrolled_since", lambda: s.enrolled_since(b, fx.at(0))),
                    "run_count": walk("run_count", lambda: s.run_count(b, "beta-endpoint.example", "run-1")),
                    "runs": walk("runs", lambda: s.runs(b, a["endpoint"]) + s.runs(b, "beta-endpoint.example")),
                    # ADR-0012: the first's group asked by its id under the second finds nothing
@@ -1456,6 +1458,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                           store.Unknown)
         empty = reads()
         assert empty["tenant"]["name"] == "Beta organisation" and empty["endpoints"] == [] and empty["events"] == []
+        assert empty["enrolled_since"] == {"rows": [], "more": False}
+        assert [e["name"] for e in s.enrolled_since(first, fx.at(0))["rows"]] == [a["endpoint"]]   # its own
         assert empty["copy_count"] == [1] + [0] * (len(store.ORDER) - 1) and empty["copy_heads"] == {}
         assert isinstance(walk("session_used", lambda: s.session_used(b, digest, fx.at(1, 5))), store.Unknown)
         assert walk("session_end", lambda: s.session_end(b, digest)) == 0
@@ -1543,6 +1547,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert [f["kind"] for f in full["findings"][:3]] == [store.GAP, store.SILENT, store.HEARD_AGAIN]
         assert all(f["tenant"] == b for f in full["findings"]) and len(full["tokens"]) == 1
         assert full["credential_of"]["withdrawn"] == fx.at(2, 59)
+        assert full["enrolled_since"] == {"more": False, "rows": [
+            {"name": "beta-endpoint.example", "heard": fx.at(1, 59), "quiet": full["endpoint"]["quiet"],
+             "made": at9, "withdrawn": fx.at(2, 59)}]}
         assert all(r["tenant"] == b for rows in full["copy_rows"] for r in rows)
         assert list(full["copy_heads"].values()) == [{"held": event.digest(beta_line),
                                                       "worked": event.digest(beta_line)}]

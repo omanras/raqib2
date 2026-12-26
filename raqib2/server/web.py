@@ -3336,66 +3336,85 @@ class Console:
                          "left": words.token_left(token["uses"] - token["used"], token["uses"]),
                          "withdrawn": token["withdrawn"]})
         systems, fingerprint, way = [], None, None
-        for name, title in zip(SYSTEMS, (words.MACHINE_LINUX, words.MACHINE_WINDOWS)):
-            try:   # ADR-0010 F-2, F-3: offered where this console can make its script, else said why
-                offered, reason = self.machine_offered(name), None
-            except machine.Refused as exc:
-                offered, reason = [], getattr(words, exc.args[0])
-            systems.append({"name": name, "title": title, "offered": offered, "said": reason, "note": None})
-        # I-2: one reason for every system - the console reached on its machine alone, its certificate - is
-        # said at step two, before the command; a system's own beside that system
-        machine_said = systems[0]["said"] if len({one["said"] for one in systems}) == 1 else None
+        for name, (title, differs) in zip(SYSTEMS, self.bundles_differ()):
+            try:   # ADR-0010 F-2, F-3: offered where this console can make its script; J-4: else why, below
+                offered = self.machine_offered(name)
+            except machine.Refused:
+                offered = []
+            systems.append({"name": name, "title": title, "offered": offered, "differs": differs, "note": None})
         if any(one["offered"] for one in systems):
             fingerprint = machine.colons(self.facts["fingerprint"])
             way = words.machine_way(machine.way_of(self.facts))   # ADR-0013 decision 6, A-3: the trust set
             if systems[1]["offered"] and machine.way_of(self.facts) == "store":   # G-6
                 systems[1]["note"] = words.MACHINE_WINDOWS_STORE
         opened = None if machine_made else asked if act == "machine" and asked in SYSTEMS else SYSTEMS[0]
-        lately = self.part_read(lambda: self.enrolled_lately(seat, t), words.LOG_ENROLLED_UNREAD)
+        lately, unread = None, words.ENROLLED_UNREAD
+        try:
+            lately = self.part_read(lambda: self.enrolled_lately(seat, t), words.LOG_ENROLLED_UNREAD,
+                                    stop=store.Busy)
+        except store.Busy:   # J-4: a page opened stops at its first wait; the answer to an act, which can
+            if request.method != "POST":   # hold a token shown this once, says it in the step's own place
+                raise
+            unread = words.ENROLLED_BUSY
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
                          message=message, tone=tone, hours=TOKEN_HOURS, uses=TOKEN_USES,
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
-                         machine_made=machine_made, machine_said=machine_said, fingerprint=fingerprint, way=way,
-                         systems=systems, opened=opened, lately=lately, most=PAGE,
+                         machine_made=machine_made, fingerprint=fingerprint, way=way, systems=systems,
+                         reasons=self.machine_reasons(), opened=opened, lately=lately, unread=unread,
+                         most=store.ENROLLED_MOST,
                          by_hand=act in ("make", "withdraw") or part is not None)
 
     def enrolled_lately(self, seat, t):
-        """ADR-0029 I-2, step three: the endpoints enrolled within LATELY of t, the latest first, among those
-        one page of the Endpoints page's own read gives: {rows, first: whether there are more endpoints than it
-        read}. That read holds no time of an enrolment: it is read as an endpoint's own page reads it
-        (credential_of), for those alone that were heard within that time, since an enrolment is itself a
-        hearing (B-1)."""
-        held, more = self.fleet_page(seat)
-        rows = []
-        for e in held:
-            if t - seconds(e["heard"]) > LATELY:
-                continue
-            enrolled = self.store.credential_of(seat.tenant, e["name"])
-            if enrolled is None or t - seconds(enrolled["made"]) > LATELY:
-                continue
-            rows.append({"name": e["name"], "href": "/endpoint?" + urllib.parse.urlencode({"name": e["name"]}),
-                         "state": state_of(e["heard"], e["quiet"], t), "enrolled": enrolled["made"],
-                         "said": words.enrolled_ago(words.ago(t - seconds(enrolled["made"]))),
-                         "withdrawn": enrolled["withdrawn"]})
-        rows.sort(key=lambda r: r["name"])
-        rows.sort(key=lambda r: seconds(r["enrolled"]), reverse=True)
-        return {"rows": rows, "first": more}
+        """ADR-0029 I-2, J-1, step three: the endpoints enrolled within LATELY of t, of all the tenant's, the
+        latest first, by the store's one read of them: {rows, more: whether others were, past its bound}."""
+        got = self.store.enrolled_since(seat.tenant, written(t - LATELY))
+        return {"more": got["more"], "rows": [
+            {"name": e["name"], "href": "/endpoint?" + urllib.parse.urlencode({"name": e["name"]}),
+             "state": state_of(e["heard"], e["quiet"], t), "enrolled": e["made"], "withdrawn": e["withdrawn"],
+             "said": words.enrolled_ago(words.ago(t - seconds(e["made"])))} for e in got["rows"]]}
+
+    def bundles_differ(self):
+        """ADR-0029 J-2: of each of SYSTEMS, its name in words, and the words of an alarm where the bundle this
+        console holds for it does not match its digest, whatever else keeps it from being offered; else None."""
+        return ((words.MACHINE_LINUX, words.BUNDLE_DIFFERS if self.bundle_said == "BUNDLE_DIFFERS" else None),
+                (words.MACHINE_WINDOWS, words.WINDOWS_BUNDLE_DIFFERS if (
+                    self.windows_said == "WINDOWS_BUNDLE_DIFFERS") else None))
+
+    def console_refused(self):
+        """The key of the words for which this console can give no machine at all its agent, whatever its
+        system: it stands behind a proxy, is reached on its own machine alone, or its certificate was not read;
+        else None."""
+        if self.origin is not None:
+            return "BEHIND_ORIGIN"
+        try:
+            loopback = self.listen is None or ipaddress.ip_address(self.listen[0]).is_loopback
+        except ValueError:
+            loopback = True
+        if self.cert is None or loopback:
+            return "LOOPBACK_ALONE"
+        return "CERTIFICATE_NOT_READ" if self.facts is None else None
+
+    def machine_reasons(self):
+        """ADR-0029 J-4: each reason for which a system is not offered, and not the first alone, by which
+        machine_offered refuses: [(the system, in words - None: every system -, the reason's words)]."""
+        every, names = self.console_refused(), machine.offered(self.facts) if self.facts is not None else []
+        found = [(None, every or "NO_ADDRESS")] if every or not names else []
+        if self.bundle is None:
+            found.append((words.MACHINE_LINUX, self.bundle_said or "NO_BUNDLE"))
+        if self.windows is None:
+            found.append((words.MACHINE_WINDOWS, self.windows_said or "NO_WINDOWS_BUNDLE"))
+        if names and not machine.offered_names(self.facts):   # G-5
+            found.append((words.MACHINE_WINDOWS, "WINDOWS_NO_NAME"))
+        return [(system, getattr(words, key)) for system, key in found]
 
     def machine_offered(self, system="linux"):
         """ADR-0007 decisions 4, 5 and A-1: the addresses a script may be made for - the names the served
         certificate holds, of their closed form, no loopback - or machine.Refused with the key of its words. Nothing
         of a request is read here. For Windows (ADR-0010 F-2, F-3, G-5, G-6): the Windows endpoint's bundle held, and
         the certificate's names alone, no address by number; an authority's certificate is taken (G-6)."""
-        if self.origin is not None:
-            raise machine.Refused("BEHIND_ORIGIN")
-        try:
-            loopback = self.listen is None or ipaddress.ip_address(self.listen[0]).is_loopback
-        except ValueError:
-            loopback = True
-        if self.cert is None or loopback:
-            raise machine.Refused("LOOPBACK_ALONE")
-        if self.facts is None:
-            raise machine.Refused("CERTIFICATE_NOT_READ")
+        refused = self.console_refused()
+        if refused is not None:
+            raise machine.Refused(refused)
         if system == machine.WINDOWS_SYSTEM:
             if self.windows is None:
                 raise machine.Refused(self.windows_said or "NO_WINDOWS_BUNDLE")
@@ -6083,6 +6102,9 @@ def app(s, origin=None, cert=None, listen=None, bundles=None, factor_key=None, k
     console.unopened = console.keys_unopened()   # C-1: said at the start, and on the operators' and accounts' pages
     if console.unopened:
         LOG.error(words.FACTOR_KEYS_UNOPENED)
+    for title, differs in console.bundles_differ():   # ADR-0029 J-2: read at the start alone, said there once
+        if differs:
+            LOG.error(words.LOG_BUNDLE_DIFFERS, title)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
