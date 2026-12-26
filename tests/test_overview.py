@@ -11,15 +11,17 @@ import os
 import re
 
 import pytest
+from cryptography.fernet import Fernet
 
 import server_fixtures as fx
-import test_output
 import test_identity
+import test_output
 from raqib2.server import store, web, words
 from test_console_frame import HEADING, TAG, about, between, body, counts, css, heard, side, strip
 from test_server_provider import provider_installation, turn_on
-from test_server_web import (PASSWORD, add_account, alpha, client, clock, escaped, fast_digests,  # noqa: F401
-                             first_run, form_of, made, sign_in)
+from test_stores_p103 import keys   # noqa: F401
+from test_server_web import (PAGES, PASSWORD, add_account, alpha, client, clock, escaped,  # noqa: F401
+                             fast_digests, first_run, form_of, made, sign_in)
 
 ROW = re.compile(r'<li class="need" title="([^"]*)">(.*?)</li>', re.S)
 PARTS = {"needs": words.ATTENTION, "unseen": words.UNSEEN, "glance": words.GLANCE, "latest": words.LATEST,
@@ -237,6 +239,45 @@ def test_an_alarm_leaves_the_rows_a_day_after_its_receipt_and_is_counted_beneath
 
 
 CALM = ("Nothing the console received", "Nothing received", "needs attention.", 'class="mark seen"')
+VERDICT = re.compile(r"\b(?:no|none|nothing|nobody|no one)\b[^.:;]*\b(?:need|needs|wants?|asks?)\b[^.:;]*"
+                     r"\battention\b|\ball (?:is |are )?(?:calm|quiet|well|clear)\b", re.I)
+
+
+def counted(text):
+    """G-1: what the part says where it shows no row: (its words, where they lead - None: not read)."""
+    needs_ = part(text, "needs")
+    if words.ATTENTION_NO_ROW not in needs_:
+        return None
+    found = re.search(r'<ul class="beneath-rows counted">(.*?)</ul>', needs_, re.S).group(1)
+    rows = re.findall(r"<li>(.*?)</li>", found, re.S)
+    assert all('class="mark unseen"' in row for row in rows if "<a " not in row) and "mark seen" not in found
+    return [(said(row), (re.findall(r'href="([^"]*)"', row) or [None])[0]) for row in rows]
+
+
+def as_read(alarms, active, silent, broken):
+    return [(words.strip_alarms(alarms), "/findings")] + [
+        (words.strip_said(state, n), "/fleet") for state, n in (
+            ("active", active), ("silent", silent), ("break", broken))]
+
+
+def test_no_page_of_the_console_says_that_nothing_needs_attention(alpha):
+    """G-1: calm is a judgement, and the console makes none, whether an endpoint is held or not."""
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    assert VERDICT.search("Nothing the console received needs attention") and VERDICT.search("All is well")
+    held = [name for name, value in vars(words).items() if isinstance(value, str) and VERDICT.search(value)]
+    assert held == [] and not hasattr(words, "attention_none")   # nor any word it could say it with
+    s.case_make(tenant, "A case", web.now(), "alpha-admin", lambda n: words.record_case_made(n, "A case"))
+    paths = [p for p in PAGES if not p.startswith(("/endpoint", "/timeline"))] + [
+        "/second-factor", "/password", "/glossary", "/output", "/cases", "/case?n=1", "/reports",
+        "/installation"]
+    for name in (None, "alpha-endpoint.example"):
+        if name:
+            heard(s, tenant, name, alpha["clock"](), beat=3600)
+            paths += [p for p in PAGES if p not in paths]
+        for path in paths:
+            page = c.get(path)
+            assert page.status_code == 200 and not VERDICT.search(said(page.text.split("<body>")[1])), path
+        assert not [word for word in CALM if word in part(c.get("/overview").text, "needs")]
 
 
 def test_no_word_of_calm_is_said_over_an_alarm_of_today_that_stands_past_what_was_read(alpha, monkeypatch):
@@ -249,7 +290,7 @@ def test_no_word_of_calm_is_said_over_an_alarm_of_today_that_stands_past_what_wa
         s.group_add(tenant, "%032x" % (n + 1), "group %d" % n, at(), ("alpha-admin", "a group made"))
     text = alpha["client"].get("/overview").text
     assert needs(text) == [] and beneath(text) == [("1 alarm past the newest 2 alerts", "/findings")]
-    assert "No row is shown here; what is counted stands beneath." in part(text, "needs")
+    assert counted(text) == as_read(0, 1, 0, 0)   # G-1: the counts, as read, and no word of what they mean
     assert not [word for word in CALM if word in part(text, "needs")]
     assert strip(text) == counts(0, 1)   # among the newest: none
     failing(monkeypatch, "alarms_count")   # rule 4: a count not read is said, and nothing is said to be well
@@ -264,8 +305,8 @@ def test_no_word_of_calm_is_said_where_an_endpoint_past_the_first_two_hundred_is
     for n in range(web.PAGE):
         heard(s, tenant, "a-%03d.example" % n, at(), beat=3600)
     c = alpha["client"]
-    text = part(c.get("/overview").text, "needs")   # each of the two hundred read and heard: it may be said
-    assert "Nothing the console received needs attention. Endpoints it is not hearing: 0 of 200." in said(text)
+    text = c.get("/overview").text   # each of the two hundred read and heard: no word of calm even so (G-1)
+    assert counted(text) == as_read(0, 200, 0, 0) and not [w for w in CALM if w in part(text, "needs")]
     lines_of(s, tenant, alpha["tmp"], "z-broken.example", at(), [
         ("watch", at(), None), ("watch", at(), None)], skip=(1,))
     heard(s, tenant, "z-silent.example", at(), beat=20)
@@ -275,21 +316,23 @@ def test_no_word_of_calm_is_said_where_an_endpoint_past_the_first_two_hundred_is
         at.t += past
         text = c.get("/overview").text
         assert needs(text) == [] and beneath(text) == wanted
-        assert words.ATTENTION_BENEATH in part(text, "needs")
+        assert counted(text) == as_read(0, 202 - bool(past), int(bool(past)), 1)
         assert not [word for word in CALM if word in part(text, "needs")], past
 
 
 @pytest.mark.parametrize("name", READS)
 def test_no_word_of_calm_is_said_where_any_read_of_the_page_failed(alpha, monkeypatch, name):
-    """F-1: whatever failed, a part of what needs attention or not."""
+    """G-1: whatever failed, nor where nothing did; and each count is said as read, or as not read."""
     heard(alpha["store"], alpha["tenant"], "a-server.example", alpha["clock"](), beat=3600)
-    whole = part(alpha["client"].get("/overview").text, "needs")
-    assert [word for word in CALM if word in whole] == [CALM[0], CALM[2], CALM[3]]   # every read ended well
+    text, whole = alpha["client"].get("/overview").text, as_read(0, 1, 0, 0)
+    assert not [word for word in CALM if word in part(text, "needs")] and counted(text) == whole
     failing(monkeypatch, name)
-    text = part(alpha["client"].get("/overview").text, "needs")
-    assert not [word for word in CALM if word in text] and 'class="mark unseen"' in text
-    own = name in ("alarms", "events", "findings", "endpoints")   # which say so in this part themselves
-    assert (words.ATTENTION_NOT_WHOLE in text) is not own
+    text = alpha["client"].get("/overview").text
+    assert not [word for word in CALM if word in part(text, "needs")]
+    assert counted(text) == {
+        "alarms": whole[:1] + [(words.GLANCE_COUNTS_UNREAD, None), (words.COUNT_BROKEN_UNREAD, None)],
+        "events": [(words.COUNT_ALARMS_UNREAD, None)] + whole[1:],
+        "findings": [(words.COUNT_ALARMS_UNREAD, None)] + whole[1:]}.get(name, whole)
 
 
 def test_where_the_counts_are_not_read_a_line_counted_from_the_endpoints_read_says_so(alpha, monkeypatch):
@@ -336,7 +379,7 @@ def test_alerts_past_the_first_page_are_said_not_to_be_counted_and_so_are_endpoi
         assert words.overview_first(2) in part(text, name)
 
 
-def test_where_nothing_needs_attention_it_says_of_what_and_how_many_it_is_not_hearing(alpha):
+def test_where_no_row_is_shown_the_counts_are_said_as_read_and_no_endpoint_held_is_said_as_that(alpha):
     c = alpha["client"]
     text = part(c.get("/overview").text, "needs")   # no endpoint at all: never said as quiet
     assert escaped(words.FLEET_EMPTY) in text and '<a href="/enrolment">%s</a>' % words.ADD_MACHINE in text
@@ -347,12 +390,11 @@ def test_where_nothing_needs_attention_it_says_of_what_and_how_many_it_is_not_he
     assert "/enrolment" not in part(reader.get("/overview").text, "needs")   # not an auditor's to do
     for n in range(3):
         heard(alpha["store"], alpha["tenant"], "%d-steady.example" % n, alpha["clock"]())
-    text = part(c.get("/overview").text, "needs")
-    assert ("Nothing the console received needs attention. Endpoints it is not hearing: 0 of 3." in said(text)
-            and not ROW.findall(text))
+    text = c.get("/overview").text
+    assert needs(text) == [] and counted(text) == as_read(0, 3, 0, 0)
     alpha["clock"].t += 181   # silent: a row each, and nothing is said to be well
     text = c.get("/overview").text
-    assert [r[0] for r in needs(text)] == ["Silent"] * 3 and "Nothing the console" not in text
+    assert [r[0] for r in needs(text)] == ["Silent"] * 3 and counted(text) is None   # rows: no counts here
 
 
 def test_a_timer_that_does_not_pass_is_said_on_the_overview_as_on_the_endpoints_page(alpha, monkeypatch):
@@ -570,6 +612,70 @@ def test_without_the_server_s_key_the_steps_that_need_it_are_no_links_and_say_wh
         s.close()
 
 
+def test_an_output_whose_token_the_organisation_s_own_key_cannot_open_is_not_done(
+        url, clock, keys):   # noqa: F811
+    """G-3: the customer's own key missing; put back, the step is done again. And G-1: the finding this makes of
+    the installation stands at the page's head, and no word of calm beneath it."""
+    s, factor = store.make(url), Fernet.generate_key()
+    try:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", web.now())
+        add_account(s, tenant, "alpha-admin", "administrator")
+        heard(s, tenant, "a-server.example", clock(), beat=3600)
+
+        def console():
+            application = web.app(s, factor_key=factor, keys=keys)
+            c = client(application)
+            assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+            return application.console, c
+        _console, c = console()
+        assert test_output.set_output(c, clock).status_code == 200
+        assert steps(c.get("/overview").text)[1][:2] == ("done", "Alerts are sent on: an output is set")
+        path = os.path.join(keys, tenant + web.KEY_SUFFIX)
+        os.rename(path, path + ".aside")
+        made_, c = console()   # started again: its key is looked for, and is not there
+        text = c.get("/overview").text
+        shown = steps(text)[1]
+        assert shown == ("not-here", words.STARTED_OUTPUT_KEY % store.WHY["key missing"], [])
+        assert "alerts are not sent on" in shown[1] and "Whoever runs the server" in shown[1]
+        assert escaped(words.installation_findings(1)) in text.split('<header class="top">')[0]
+        assert counted(text) == as_read(0, 1, 0, 0) and not VERDICT.search(said(text.split("<body>")[1]))
+        for why, kind in (("key unopened f2", "done"), ("key unopened f1,o1", "not-here"),
+                          ("sealed no key o1", "not-here"), ("key another", "not-here")):
+            made_.keys_said[tenant] = why   # as key_said keeps it: the fields its key does not open, by kind
+            assert steps(c.get("/overview").text)[1][0] == kind, why
+        os.rename(path + ".aside", path)
+        assert steps(console()[1].get("/overview").text)[1][0] == "done"
+    finally:
+        s.close()
+
+
+# --- G-2: the installation's own findings, not read ---
+
+@pytest.mark.parametrize("name", ("installation_findings", "provider"))
+def test_the_installation_s_own_findings_not_read_are_said_above_the_head_and_once_in_the_journal(
+        alpha, monkeypatch, caplog, name):
+    caplog.set_level(logging.INFO, logger="raqib2.server.web")
+    told = escaped(words.OWN_FINDINGS_UNREAD)
+    add_account(alpha["store"], alpha["tenant"], "alpha-analyst", "analyst")
+    analyst = client(alpha["app"])
+    assert sign_in(analyst, "Alpha organisation", "alpha-analyst").status_code == 303
+    for path in ("/overview", "/record"):
+        assert told not in alpha["client"].get(path).text, path
+
+    def unread(self, *given, **named):
+        raise store.StoreError("a detail of the directory")
+    monkeypatch.setattr(store.Stores, name, unread)
+    for path in ("/overview", "/record"):
+        page = alpha["client"].get(path)
+        assert page.status_code == 200 and page.text.count(told) == 1, path
+        assert told in page.text.split('<header class="top">')[0], path   # with the frame's other alarms
+        assert "a detail of the directory" not in page.text and words.installation_findings(0) not in page.text
+        assert told not in analyst.get(path).text, path   # theirs to read or not, as before
+    lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert lines == [words.LOG_OWN_FINDINGS_UNREAD % "StoreError"] and alpha["tenant"] not in lines[0]
+
+
 # --- D-2: a read that fails is said in its own place, and the others are shown ---
 
 UNREAD = {   # each read: the words of the parts it fails, and the parts that stand
@@ -607,7 +713,7 @@ def test_a_read_that_fails_is_said_in_its_place_once_in_the_journal_and_the_othe
         assert escaped(unread) in part(text, where) and escaped(unread) not in part(whole, where), where
     for where in standing:
         assert part(text, where) == part(whole, where), where   # not a word of it is changed
-    assert "Nothing the console received" not in text   # F-1: whatever failed
+    assert not [word for word in CALM if word in part(text, "needs")]   # G-1: whatever failed
     if name in ("events", "findings"):   # rule 4: neither nought nor quiet
         assert words.LATEST_NONE not in text and strip(text)[0] == (words.STRIP_ALERTS_UNREAD, "unseen", None,
                                                                     "/findings")
@@ -872,7 +978,7 @@ def test_a_second_customer_s_counts_and_rows_are_on_no_page_of_the_first(url, cl
         assert set(asked) == {one} and "beta" not in text.lower()
         assert strip(text) == counts(0, 1) and numbers(text) == [(1, "seen", "ACTIVE", "Reporting"),
                                                                 (0, "unseen", "SILENT", "Silent")]
-        assert needs(text) == [] and "Endpoints it is not hearing: 0 of 1." in text
+        assert needs(text) == [] and counted(text) == as_read(0, 1, 0, 0)
         assert words.LATEST_NONE in part(text, "latest")
         assert [to for _said, to in unseen(text)] == ["/endpoint?name=alpha-server.example"] * 3
         for path in ("/fleet", "/findings", "/record", "/glossary", "/accounts", "/second-factor"):

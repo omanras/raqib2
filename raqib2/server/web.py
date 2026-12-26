@@ -1167,15 +1167,14 @@ class Console:
 
     def own_findings(self, seat):
         """C-11: the installation's findings never without a reader - where it holds no provider's operator, shown at
-        the head of its one organisation's administrators' pages, in words; else none here (the master page)."""
+        the head of its one organisation's administrators' pages, in words; else none here (the master page).
+        ADR-0029 G-2: None where they could not be read - said there too, and once in the journal."""
         if seat is None or seat.tenant is None or seat.operator is not None or seat.role != "administrator":
             return []
-        try:
-            if self.store.provider() is not None:
-                return []
-            found = self.store.installation_findings(limit=PAGE)
-        except store.StoreError:
-            return []
+        found = self.part_read(lambda: [] if self.store.provider() is not None else (
+            self.store.installation_findings(limit=PAGE)), words.LOG_OWN_FINDINGS_UNREAD)
+        if found is None:
+            return None
         return [Told(words.installation_finding, seat.suffix or "-", words.finding_why(f["why"], store.WHY),
                      Kept(f["first"]), Kept(f["last"]), f["kind"])   # ADR-0025 A-1: its times in the page's zone
                 for f in found if f["tenant"] == seat.tenant]
@@ -1187,6 +1186,20 @@ class Console:
         with self.keys_lock:
             why = self.keys_said.get(seat.tenant)
         return words.key_missing(words.finding_why(why, store.WHY)) if why else None
+
+    def token_unopened(self, tenant):
+        """ADR-0029 F-3, G-3: why the token of a customer's output cannot be opened, in words - the server's key
+        not given, or the customer's own key in trouble, as this process has said it already (key_said: nothing
+        is read here) - or None. A trouble that counts sealed fields, and no output's token among them, is none
+        of the token's."""
+        if self.sealer is None:
+            return words.STARTED_OUTPUT_KEYLESS
+        with self.keys_lock:
+            why = self.keys_said.get(tenant)
+        counted = why is not None and any(why.startswith(prefix + " ") for prefix in words.COUNTED_WHY)
+        if why is None or counted and not re.search(r"[ ,]o[0-9]", why):
+            return None
+        return words.STARTED_OUTPUT_KEY % words.finding_why(why, store.WHY)
 
     def output_private_ok(self, tenant):
         """ADR-0011 A-4: a private network's address is taken in an installation of one organisation; in a
@@ -2427,13 +2440,8 @@ class Console:
         at = now()
         t = seconds(at)
 
-        failed = []   # F-1: the parts not read: with one, the page says nothing calm
-
         def read(part, reading_):
-            got = self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
-            if got is None:   # each read gives something where it ended well
-                failed.append(part)
-            return got
+            return self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
         alarms = read("endpoints counted", lambda: self.store.alarms(seat.tenant, at))
         alerts = read("newest alerts", lambda: self.alerts_page(seat))
         fleet = read("endpoints", lambda: self.fleet_page(seat))
@@ -2451,24 +2459,23 @@ class Console:
         if older:   # E-5: the alarms past the newest alerts, counted where there are more alerts than were read
             total = read("older alarms", lambda: self.store.alarms_count(seat.tenant))
             past = max(0, total - alarms_among(alerts)) if total is not None else None
-        started = self.first_steps(seat, alarms, read)   # the last of its reads
         return self.page(
             "overview.html", seat, "overview", alarms=alarms, alerts=alerts, most=PAGE,
             needs=attention(alarms, lines, server, held, t, past),
             read={"alerts": alerts is not None, "counts": alarms is not None, "endpoints": held is not None,
-                  "places": places is not None, "timer": timer is not None, "past": past is not None,
-                  "whole": not failed},
+                  "places": places is not None, "timer": timer is not None, "past": past is not None},
+            counted=counts_read(alarms, alerts),
             older=older, first=more, timer=timer,
             policies=policies_counted(held, states) if states is not None else None,
             latest=latest(lines, server, t) if alerts is not None else None,
-            unseen=unseen_kinds(held or (), places, lines), holds=bool(held), started=started,
-            adds=seat.role in CAN["token_add"])
+            unseen=unseen_kinds(held or (), places, lines), holds=bool(held),
+            started=self.first_steps(seat, alarms, read), adds=seat.role in CAN["token_add"])
 
     def first_steps(self, seat, alarms, read):
         """D-7: the steps of getting started, to whoever may do each: [{done, said, to, link}] - done None
         where it could not be read; [] when each of them is done. E-7: where the server was given no key to
         seal a second factor or an output's token with, those two are no links: link None, and why in their
-        words; F-3: an output set, whose token cannot be opened then, is not done."""
+        words; F-3, G-3: an output set, whose token cannot be opened, is not done."""
         steps_ = []
         if seat.role in CAN["token_add"]:
             done = alarms["endpoints"] > 0 if alarms is not None else None
@@ -2477,10 +2484,11 @@ class Console:
             output_ = read("output", lambda: {"set": self.store.output(seat.tenant)})
             row = output_["set"] if output_ is not None else None
             done, said = row is not None if output_ is not None else None, words.STARTED_OUTPUT
-            if self.sealer is None:   # E-7, F-3: set or not, no token can be sealed or opened here
-                done = False if output_ is not None else None
-                said = (None, words.STARTED_OUTPUT_KEYLESS if row is not None else words.STARTED_OUTPUT_NO_KEY,
-                        None)
+            unopened = self.token_unopened(seat.tenant) if row is not None else None
+            if unopened is not None:   # F-3, G-3: set, and nothing can be sent on
+                done, said = False, (None, unopened, None)
+            elif self.sealer is None:   # E-7: none can be set
+                said = (None, words.STARTED_OUTPUT_NO_KEY, None)
             elif row is not None and not row["enabled"]:   # set, and turned off: never said as sent on
                 said = (words.STARTED_OUTPUT_OFF,) + said[1:]
             steps_.append((done, said, words.STARTED_OUTPUT_UNREAD, "/output"))
@@ -5593,6 +5601,19 @@ def alarms_among(alerts):
     """D-8: how many alarms stand among the newest alerts (alerts_page): each of the endpoints' lines there
     carries one - a finding, or a hole in capture - and those of the server's own findings that are alarms."""
     return len(alerts["rows"]) + sum(1 for r in alerts["server"] if server_alarm(r))
+
+
+def counts_read(alarms, alerts):
+    """G-1: what the part of what needs attention says where it shows no row - counts alone, as they were read:
+    [(words, link)], the link None where a count was not read, which its words say. alerts: alerts_page(), or
+    None; alarms: the counts over every endpoint, or None."""
+    n = alarms_among(alerts) if alerts is not None else None
+    out = [(words.COUNT_ALARMS_UNREAD, None) if n is None else (words.strip_alarms(n), "/findings")]
+    if alarms is None:
+        return out + [(words.GLANCE_COUNTS_UNREAD, None), (words.COUNT_BROKEN_UNREAD, None)]
+    return out + [(words.strip_said(state, count), "/fleet") for state, count in (
+        ("active", alarms["endpoints"] - alarms["silent"]), ("silent", alarms["silent"]),
+        ("break", alarms["broken"]))]
 
 
 def alert_row(r, t):

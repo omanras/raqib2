@@ -813,6 +813,14 @@ def installation_findings(n):
     return "%d finding(s) of the installation, each an alarm (ADR-0023 A-3):" % n
 
 
+# ADR-0029 G-2: the frame's own read of them, failed
+OWN_FINDINGS_UNREAD = ("The installation's own findings, each an alarm, could not be read: one may stand that "
+                       "is not shown here.")
+LOG_OWN_FINDINGS_UNREAD = ("the installation's own findings, shown at the head of a page, could not be read (a "
+                           "failure of the kind %s): the page says so; this is said once for each kind while "
+                           "the console runs (ADR-0029 G-2)")
+
+
 def installation_finding(suffix, why, first, last, kind="store not served"):
     """A-3, A-9, decision 6: a finding of the installation, by its kind."""
     if kind == "customer key":
@@ -4386,6 +4394,9 @@ STARTED_OUTPUT_NO_KEY = ("An output cannot be set on this installation: the cons
 STARTED_OUTPUT_KEYLESS = ("An output is set, but alerts are not sent on: its token cannot be opened, for the "
                           "console was started without the server's key. Whoever runs the server can give it "
                           "(raqib2 server run --factor-key FILE).")
+STARTED_OUTPUT_KEY = ("An output is set, but alerts are not sent on: its token cannot be opened, for this "
+                      "organisation's own key is in trouble (%s). Whoever runs the server can put the key "
+                      "back.")   # G-3
 STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
                          "without the server's key. Whoever runs the server can give it (raqib2 server run "
                          "--factor-key FILE).")
@@ -4495,20 +4506,14 @@ def attention_first_alone(most):
             "name: the counts of all the endpoints could not be read." % most)
 
 
-# F-1: no row, and no word of calm: something is counted beneath, or a part of the page was not read
-ATTENTION_BENEATH = "No row is shown here; what is counted stands beneath."
-ATTENTION_NOT_WHOLE = ("No row is shown here, and a part of this page could not be read: it says so in its "
-                       "place.")
+# G-1: no row, and no verdict: the counts as they were read, each said as not read where it was not
+ATTENTION_NO_ROW = "No row is shown here. The counts, as they were read:"
+COUNT_ALARMS_UNREAD = "How many alarms stand among the newest alerts could not be read."
+COUNT_BROKEN_UNREAD = "How many records are broken could not be read."
 
 
 def attention_older(most):
     return "Counted among the newest %d alerts; the older ones are on the Alerts page." % most
-
-
-def attention_none(silent, total):
-    """D-3, rule 4: nothing is said of what the console received, and beside it what it is not hearing."""
-    return "Nothing the console received needs attention. Endpoints it is not hearing: %d of %d." % (
-        silent, total)
 
 
 def unseen_named(what):

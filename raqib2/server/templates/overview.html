@@ -32,13 +32,12 @@
 {% if own and not alarms.endpoints %}
 <p class="calm-line"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_EMPTY }}{% if adds %} <a href="/enrolment">{{ w.ADD_MACHINE }}</a>{% endif %}</p>
 {% endif %}
-{% if needs.beneath %}
-<p class="calm-line">{{ w.ATTENTION_BENEATH }}</p>
-{% elif own and alarms.endpoints and read.whole %}
-<p class="calm-line"><span class="mark seen" aria-hidden="true"></span> {{ w.attention_none(alarms.silent, alarms.endpoints) }}</p>
-{% elif own and alarms.endpoints %}
-{{ unread(w.ATTENTION_NOT_WHOLE) }}
-{% endif %}
+<p>{{ w.ATTENTION_NO_ROW }}</p>
+<ul class="beneath-rows counted">
+{% for said, to in counted %}
+<li>{% if to %}<a href="{{ to }}">{{ said }}</a>{% else %}<span class="mark unseen" aria-hidden="true"></span> {{ said }}{% endif %}</li>
+{% endfor %}
+</ul>
 {% endif %}
 {% if needs.beneath %}
 <ul class="beneath-rows">
