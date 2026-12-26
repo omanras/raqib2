@@ -1,22 +1,27 @@
-# HANDOFF - none open  (0.24.0 on main: the console's Overview; 2026-12-26)
+# HANDOFF - P15.3  (the console anew: the first run and Add machines; ADR-0029 Amendment I; 2026-12-26)
 
-Task: none on main. Do not build here.
+Task: build ADR-0029 Amendment I, I-1 to I-6.
 
-Where things stand (docs/DECISIONS.md D-9 to D-24, T-1, T-2; CHANGELOG.md says what each number measured):
-  - main is 0.24.0: 0.23.0 and the Overview - the page a sign-in lands on, what needs attention first -
-    with the strip's alarms and broken records, and every page safe from a text that cannot be written.
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in four parts, the rig in the
-    first. The console is made for Linux alone and says so elsewhere.
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4).
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment I is the task; A, C and G what it
+stands on); raqib2/server/templates/first_run.html, enrolment.html, base.html, overview.html; the functions
+of raqib2/server/web.py that serve /first-run and /enrolment; tests/test_console_frame.py, test_overview.py.
 
-Next, under D-17, in this order:
-  1. The console anew, ADR-0029: the first run and Add machines; P15.3 the lists (with a read of the silent
-     endpoints first, words for a busy store, where Open leads on Alerts); P15.4 an endpoint's page; P15.5
-     the other pages, and the old names outside the pages.
-  2. Windows' parts made six, and the slowest tests said (ADR-0028 G-1); the cause of the test T-2 names.
-  3. What docs/ROADMAP.md still holds.
+Scope: raqib2/server/templates/  raqib2/server/static/console.css  raqib2/server/web.py
+       raqib2/server/words.py  tests/  tools/gate.py  .github/workflows/gate.yml
+       docs/review/2026-12-26-P15.3-questions.md
 
-Scope:
-  (none)
+In order:
+1. I-1: the first run's page. I-2, I-3: Add machines in three steps; by hand beneath.
+2. I-4: a busy store's own words. I-6: the two tests.
+3. I-5: Windows' parts six; the slowest tests said by the gate; the tests of the workflow and of the gate's
+   check (f) changed with them, each named.
+
+Rules: no script; nothing fetched from outside; no word a page says today is dropped (a word moved stays
+in the page); no address, act, guard or right changes; nothing kept, chained, sent or exported changes by a
+byte; rule 11 at every read; rule 4; no table, no column, no dependency; raqib2/server/store.py is not in
+the Scope. No existing test weakened or removed. No design answered locally. No real name, host or address;
+no path of this machine. Stop only programs you started. Not pushed.
+
+Exit: tools/gate.sh green both ways, the PostgreSQL way on the committed tree itself (write your paper
+before the gate; the gate's results in the commit's body alone); T-2 for the tests it names. ONE commit
+`landed: P15.3 ...` or `STOP: P15.3 ...`, the tree clean.

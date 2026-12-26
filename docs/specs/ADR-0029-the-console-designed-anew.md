@@ -360,3 +360,38 @@ is merged into main as 0.24.0, in the commit that holds this amendment. Carried,
   too, and the words made by functions, with the next task that touches the frame. Where the organisation's own
   key is in trouble and no output is set, the two steps keep their links: the pages they lead to say so at their
   head.
+
+## Amendment I - what P15.3 builds: the first run and Add machines, ruled line by line (2026-12-26)
+
+0.24.0 is on main with the Overview. Decision 8 named the first run and Add machines; the commander himself, at
+his own install, did not know where the first run's code was nor how a machine is added. This amendment rules
+both pages so that the task builds and does not design, and carries four small things written down before. Taken
+under D-17, the commander's to overrule.
+
+- I-1 (the first run). The page says, in sight and before its fields: that the code was printed once by the
+  install, on the terminal, on the line after the one that says so; that it is shown once and kept only as its
+  digest; and the product's own command that makes another, exactly as it is typed, with what it needs (who runs
+  it, on which machine). Each field has a plain label; what a password must hold is said before it is typed, in
+  the words of what the code refuses. A refusal says which field and why, as today. After it, the person lands
+  on the Overview, whose steps of getting started go on from there. No guard changes: the code, its one use and
+  its bounds are as they are.
+- I-2 (Add machines: three steps, one page). In sight, numbered, since they are a sequence. One: choose the
+  system - Linux or Windows - each a part that opens by the browser's own means, Linux open first. Two: run this
+  on that machine - the one command the page gives today, whole in a box of its own in a fixed-width face so
+  that it is selected whole, with one line of what it does and one of what it needs (root, or an administrator's
+  terminal; that the machine reaches the console's address). Where the console is reached on this machine alone,
+  or serves no certificate another machine would trust, that is said at this step, in the words the page holds
+  today, before the command and not after. Three: see it here - the endpoints enrolled in the last hour, by name
+  and when, read by the Endpoints page's own read; a plain link that asks the page again; a link to Endpoints.
+  Where none came yet, the step says so and what to look at on the machine.
+- I-3 (by hand). Beneath the three steps, closed: enrolling with a token made by hand - the form and the list
+  the page holds today, unchanged in what they do. Who may make a token, and what is recorded of it, are as they
+  are.
+- I-4 (a busy store has words of its own). Where the store answers that it is busy, the page says that it is
+  busy now and to ask again in a moment, and not the words of a store that is not served (F-4).
+- I-5 (Windows' parts six; the slowest tests said). By ADR-0028 G-1: the workflow's Windows parts are six; the
+  gate asks the tests' run for its twenty slowest tests and says them, on a green run too, in a line of its own,
+  so that what is slow on a machine is read and not guessed at.
+- I-6 (two tests carried: H-2, H-3). With a provider, the notice that the installation's findings could not be
+  read is held by a test. The test that no page gives a verdict of calm reads the provider's own pages and the
+  words made by functions.
