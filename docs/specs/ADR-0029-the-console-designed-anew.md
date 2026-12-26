@@ -314,3 +314,29 @@ and the steps without a key read as ruled. Taken under D-17:
 - F-4 (written down, open). q-1: a busy store is answered with the words of a store not served; words of its own
   with P15.3. SHOULD 4: a form posted in an encoding of the sender's own choosing can still answer its own
   sender with a failure; older than this task. What the count costs a customer with many alerts is NOT measured.
+
+## Amendment G - a third must on one sentence: the Overview gives no verdict of calm (2026-12-26)
+
+P15.2c (1be1cf2) was read by a fresh reviewer (docs/review/2026-12-26-P15.2c.md): F-1 to F-3 are built as ruled,
+and one must stands on F-1's own words - the calm sentence can be said beneath the frame's own alarm of the
+installation, and where that alarm's read failed and said nothing. It is the third review to find a must in the
+same sentence, each time by one more thing the sentence should have waited for. The fault is the Table's: a
+sentence that says "nothing needs attention" must be true of everything the console could know, and each ruling
+named a few. So the sentence goes. Taken under D-17, the commander's to overrule:
+
+- G-1 (no verdict of calm). The Overview never says that nothing needs attention, in any words, and shows no
+  seen mark for it. Where no row is shown, the part says that no row is shown here, and then only what was read:
+  how many alarms were counted among the newest alerts, how many endpoints are reporting and how many silent,
+  how many records are broken - each as a count, each said as not read where it was not. A count is a thing
+  read; calm is a judgement, and the console does not make it. D-3's and F-1's calm sentence, and the condition
+  it stood on, are taken out; the tests that held it hold instead that no page of the console says it.
+- G-2 (the installation's own findings, not read). Where the frame's read of the installation's open findings
+  fails, the frame says in sight, above the head with its other alarms, that they could not be read - on every
+  page, and once in the journal for each kind of failure, naming no customer. Read as nothing was the older
+  fault (ADR-0023 C-11).
+- G-3 (SHOULD 1: an output whose token cannot be opened). F-3 is meant wide: wherever the output's token cannot
+  be opened - the server's key not given, or the customer's own key missing or in trouble - the step stands as
+  not done and says which.
+- G-4 (where this ends). If a fresh reviewer finds a must in the Overview's part of what needs attention again,
+  the part is taken back to its rows and its count lines alone, with no sentence of the Table's wording, and
+  merged so.
