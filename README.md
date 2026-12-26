@@ -974,11 +974,14 @@ above, but a store that was whole, its mark off and its row not yet serving, is 
 the way out is another database that is empty. And the default schema of a connection follows its user and its
 options, which the place does not: a corrected user or option may find an empty schema in that database, where
 the store is then made, and what was begun in the older one is left where it is, with no word said of it. Where
-a run that finishes an adding took the mark off and the write of its row then failed, it is refused in words
-that say that the store is not of its making's mark and was not touched: nothing is lost, and the next run, at
-the same address, finishes it. These are read in the code. NOT measured: they, two such commands truly at the
-same moment, a process truly killed in the middle of a write, and the databases not tested. A session is bound
-to a customer only while it is bound to none (A-8). A customer's database
+a run that finishes an adding took the mark off and the write of its row then failed, or its answer was lost, it
+is refused in words that say that the store is not of its making's mark and was not touched. Nothing a customer
+holds is lost. Where the write was not taken, the next run, at the same address, finishes the adding. Where the
+answer alone was lost, the row is serving already: the next run is refused because the name is held, the
+customer stands, and since no run showed its code, another is made for it on the master page. These are read in
+the code. NOT measured: they, two such commands truly at the same moment, a process truly killed in the middle
+of a write, and the databases not tested. A session is bound to a customer only while it is bound to none (A-8).
+A customer's database
 address holds no password (A-17): one that does is refused, in words that name the database's own password file;
 the stores' file's owner is checked. A customer's database on a database server is made at the machine by its
 administrator: made empty, from a template that puts nothing in the default schema (`TEMPLATE template0` is one

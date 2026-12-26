@@ -289,10 +289,16 @@ def test_a_person_who_must_still_turn_a_second_factor_on_is_shown_no_strip_and_n
         begun = c.post("/second-factor", data={"form": form_of(page), "act": "begin", "mine": "not it"})
         assert strip(begun.text) is None and asked == []   # nor on the answer of an act there
         assert c.get("/record").headers["location"] == "/second-factor"
+        answers, post = [], c.post
+        monkeypatch.setattr(c, "post", lambda *given, **more: answers.append(post(*given, **more)) or (
+            answers[-1]))
         turn_on(c, clock)
+        assert strip(answers[0].text) is None and escaped(words.FACTOR_CONFIRMED) not in answers[0].text
+        assert strip(answers[-1].text) == counts(0, 0, 1)
+        assert escaped(words.FACTOR_CONFIRMED) in answers[-1].text
+        assert len(answers) == 2 and len(asked) == 1   # ADR-0028 F-2: in the very answer that says it is on
         for path in ("/second-factor", "/record"):
             assert strip(c.get(path).text) == counts(0, 0, 1), path
-        assert asked
     finally:
         s.close()
 

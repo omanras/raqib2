@@ -11,6 +11,7 @@ import os
 import pytest
 
 import server_fixtures as fx
+import test_store_move_p141
 from raqib2 import cli
 from raqib2.server import copy, store, web, words
 from test_server_provider import MADE, act, client, first_run, provider_installation
@@ -56,7 +57,9 @@ def same_places(url_):
 
 # --- the adding of a customer ---------------------------------------------------------------------------------
 
-def test_an_adding_failed_at_each_statement_that_writes_ends_when_it_is_run_again(url, failing):  # noqa: F811
+@pytest.mark.parametrize("part", fx.PARTS, ids=fx.PART_IDS)
+def test_an_adding_failed_at_each_statement_that_writes_ends_when_it_is_run_again(
+        url, failing, part):  # noqa: F811
     """P14.2's q-1: from most of these statements an adding failed on SQLite left a store that every next run
     refused, until a person removed its file. Now, for each: the adding fails there and the customer is not
     served; the next adding under the same name ends, its store of the shape one that never failed has,
@@ -77,8 +80,8 @@ def test_an_adding_failed_at_each_statement_that_writes_ends_when_it_is_run_agai
         assert wanted[first:first + 2] == MARK and wanted[first + 2] == "CREATE TABLE raqib2_tenants"
         assert len(wanted) > 70 and wanted[-3:] == [
             "UPDATE raqib2_schema SET", "UPDATE raqib2_directory SET", "UPDATE raqib2_customers SET"]
-        finished = 0
-        for at in range(1, len(wanted) + 1):
+        finished, mine = 0, fx.share(len(wanted), part)   # F-1: this part's own; each has a name of its own
+        for at in mine:
             name, one, two = "Organisation %d" % at, store.new_tenant_id(), store.new_tenant_id()
             if not sqlite:   # its database made beforehand, as at the machine
                 places(None, "organisation-%d" % at)
@@ -103,9 +106,10 @@ def test_an_adding_failed_at_each_statement_that_writes_ends_when_it_is_run_agai
             assert held(fx.store_url(s, tenant))[0] == shape, at
             assert s.first_run_open(store.digest_of("two"), AT, tenant=tenant), at
             assert not s.first_run_open(store.digest_of("one"), AT, tenant=tenant), at
-        assert finished == 3   # its store was whole already: finished, under the id it had
+        # its store was whole already: finished, under the id it had - the last three of them all
+        assert finished == len([at for at in mine if at > len(wanted) - 3])
         assert fx.everything(s, beta) == before and s.not_served() == {}
-        assert len(s.provider_tenants()) == 2 + len(wanted)
+        assert len(s.provider_tenants()) == 2 + len(mine)
     assert store.stores_unnamed(url) == []
 
 
@@ -259,14 +263,16 @@ def shape_of(url_):
 INIT = ["server", "init", "--organisation", "Alpha organisation", "--provider", "--zone", "UTC"]
 
 
+@pytest.mark.parametrize("part", fx.PARTS, ids=fx.PART_IDS)
 def test_a_first_making_failed_at_each_statement_that_writes_begins_again_at_the_next_run_and_ends(
-        url, tmp_path, capsys, failing):  # noqa: F811
+        url, tmp_path, capsys, failing, part):  # noqa: F811
     """The reviewer's SHOULD 5, and further: `raqib2 server init` failed while it made the directory's tables
     was refused at every next run, and failed after them it was said to be made already where the installer
     runs it, its code never printed. The whole of it is marked now, from its first statement to its last: run
     again and again, each run failed at the statement after the one before, it reaches that statement, having
     removed what the last run left; the installer's look says that no store is there yet, and no opening takes
-    it. The last run ends it."""
+    it. The last run ends it. F-1: each part begins with what the run failed at the statement before its first
+    leaves, so that each statement is reached over the same leavings as in one row of runs."""
     clean, files = tmp_path / "clean", []
     clean.mkdir()
     if store.kind(url) != "sqlite":   # the organisation's own database, named again at each run
@@ -281,8 +287,12 @@ def test_a_first_making_failed_at_each_statement_that_writes_begins_again_at_the
     assert wanted[:2] == DIRECTORY_MARK and wanted[-1] == "UPDATE raqib2_directory SET" and len(wanted) > 100
     with store.open(never) as s:
         shapes = [shape_of(u) for u in (never, fx.store_url(s, s.tenant_named("Alpha organisation")))]
+    mine = fx.share(len(wanted), part)
+    if mine[0] > 1:
+        failing.arm(mine[0] - 1, drops=False)
+        assert cli.main(INIT + files + ["--db", url]) == 2 and failing.said == wanted[:mine[0] - 1]
     capsys.readouterr()
-    for at in range(1, len(wanted) + 1):
+    for at in mine:
         failing.arm(at, drops=False)
         again = ["--unless-made"] if at % 2 else []   # as the installer runs it
         assert cli.main(INIT + again + files + ["--db", url]) == 2 and failing.failed is not None, at
@@ -310,6 +320,29 @@ def test_a_first_making_failed_at_each_statement_that_writes_begins_again_at_the
         store.make(url)
     assert cli.main(INIT + ["--unless-made", "--db", url]) == 0
     assert "the store is made already; nothing is made" in capsys.readouterr().out
+
+
+def test_the_parts_of_a_test_that_fails_every_statement_are_together_every_statement_and_share_none():
+    """F-1: whatever their count, and no part more than one statement longer than another; and each such test
+    is run in every part. The move's is shared by its steps, and every step has its line."""
+    for count in range(400):
+        parts = [list(fx.share(count, part)) for part in fx.PARTS]
+        assert [at for one in parts for at in one] == list(range(1, count + 1)), count
+        assert max(map(len, parts)) - min(map(len, parts)) <= 1, count
+    assert len(fx.PARTS) == len(set(fx.PART_IDS)) == 8
+    move = test_store_move_p141
+    for test, name, given in (
+            (test_an_adding_failed_at_each_statement_that_writes_ends_when_it_is_run_again, "part", fx.PARTS),
+            (test_a_first_making_failed_at_each_statement_that_writes_begins_again_at_the_next_run_and_ends,
+             "part", fx.PARTS),
+            (move.test_a_split_failed_at_each_statement_that_writes_begins_again_at_the_next_run_and_ends,
+             "part", fx.PARTS),
+            (move.test_each_step_failed_at_any_statement_that_writes_is_taken_up_whole_by_the_next_run,
+             "step", tuple(sorted(store.STEPS, reverse=True)))):
+        assert [mark.args for mark in test.pytestmark if mark.name == "parametrize"] == [(name, given)], test
+    assert set(move.LEFT) == set(store.STEPS)
+    assert sum(some for some, _between in move.LEFT.values()) > 20   # as was held of all the steps together
+    assert sum(between for _some, between in move.LEFT.values()) >= 5
 
 
 def test_a_making_that_did_not_end_is_removed_by_its_own_mark_and_its_customer_s_store_judged_first(

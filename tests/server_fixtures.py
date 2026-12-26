@@ -403,6 +403,18 @@ def told(said, *given):
 HUNG = 120   # seconds of the real clock after which a wait for an event that never came fails its test, said as that
 
 
+# ADR-0028 F-1: a test that fails a making or a split at every statement that writes is made in parts, so that
+# no one of them is long on a slow system: PARTS its parameter, share() the statements of a part.
+PARTS = tuple(range(1, 9))
+PART_IDS = ["part %d of %d" % (part, len(PARTS)) for part in PARTS]
+
+
+def share(count, part):
+    """The statements of one part of count, numbered from 1, one after another: the parts are together every
+    statement and share none (tests/test_store_making_p143.py holds it)."""
+    return range(count * (part - 1) // len(PARTS) + 1, count * part // len(PARTS) + 1)
+
+
 class OwnClock:
     """A clock of the test's own: it stands where the test left it, and moves only where the test moves it. T-1: it
     counts how often it was read (read), and a timer set on it (own_waits) falls where it is moved to its time; the

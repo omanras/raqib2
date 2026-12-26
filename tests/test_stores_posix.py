@@ -1,8 +1,9 @@
 """The customers' stores' tests that rest on a fact of POSIX (ADR-0028 C-2, P14.4): collected on Linux alone, by
 the gate's list (tools/gate.py, LINUX_ALONE), which names this file in its line of what was not seen elsewhere.
-The console is made for Linux (C-1). Each is here whole, word for word, as it was in the file its heading names,
-with the fact it rests on, read as failed on GitHub's Windows - or, where it says so, by reading alone: the run was
-ended before it. On SQLite and on each database RAQIB2_TEST_DATABASES names."""
+The console is made for Linux (C-1). Each is here whole, word for word, as it was in the file its heading names
+- but the last, of whose two cases the one that rests on such a fact is here and the other stays there (F-2) -
+with the fact it rests on, read as failed on GitHub's Windows - or, where it says so, by reading alone: the run
+was ended before it. On SQLite and on each database RAQIB2_TEST_DATABASES names."""
 
 import base64
 import json

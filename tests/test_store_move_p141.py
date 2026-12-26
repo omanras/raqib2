@@ -114,43 +114,52 @@ def filled(url_, tmp_path, output=True):
 
 # --- decision 5: each step, failed at each statement that writes, and run again -------------------------------
 
-def test_each_step_failed_at_any_statement_that_writes_is_taken_up_whole_by_the_next_run(url, tmp_path, monkeypatch,
-                                                                                         failing):
-    """From the last step back to the first: the step run to its end leaves what a run again must leave. Then,
+# F-1: of each step, on SQLite, at how many of its statements at least a failure leaves something made; and at
+# how many of those a table without its own indexes. Together more than 20, and 5 at least, as one test held of
+# all (tests/test_store_making_p143.py holds the sums)
+LEFT = {12: (9, 3), 11: (10, 4), 10: (2, 0), 9: (2, 0), 8: (7, 0), 7: (6, 2), 6: (9, 2), 5: (1, 0), 4: (1, 0),
+        3: (6, 2), 2: (2, 0), 1: (3, 1)}
+
+
+@pytest.mark.parametrize("step", tuple(sorted(store.STEPS, reverse=True)))
+def test_each_step_failed_at_any_statement_that_writes_is_taken_up_whole_by_the_next_run(
+        url, tmp_path, monkeypatch, failing, step):
+    """Each step (F-1: in a test of its own): the step run to its end leaves what a run again must leave. Then,
     for each statement of it that writes, the step fails there: the store keeps the form before and every row it
     held; what the failure left is taken up by the next run, whose store has the same tables, columns, keys,
     indexes and rows as the step's that never failed. On SQLite what a failed step made is left; on a database
     server nothing is."""
     filled(url, tmp_path)
     sqlite, left_somewhere, between = store.kind(url) == "sqlite", 0, 0
-    for step in sorted(store.STEPS, reverse=True):
-        monkeypatch.setattr(store, "VERSION", step + 1)   # this step alone
+    fx.older(url, step)   # every later step's own taken away first
+    monkeypatch.setattr(store, "VERSION", step + 1)   # this step alone
+    fx.older(url, step)
+    shape_before, rows_before = held(url)
+    failing.arm()
+    assert fx.moved(url)[0][:2] == (step, step + 1)
+    statements, (shape, rows) = failing.count, held(url)
+    assert statements >= 2 and set(shape_before) <= set(shape), step
+    for at in range(1, statements + 1):
         fx.older(url, step)
-        shape_before, rows_before = held(url)
+        assert held(url) == (shape_before, rows_before), (step, at)
+        failing.arm(at)
+        with pytest.raises(store.StoreError) as refused:
+            store.move(url, lambda *a: None)
+        assert failing.failed is not None and store.told(refused.value) == words_of(url), (step, at)
+        assert store.form_of(url) == step
         failing.arm()
+        shape_left, rows_left = held(url)
+        assert {n: rows_left[n] for n in rows_before} == rows_before, (step, at, failing.failed)
+        if sqlite:
+            left_somewhere += shape_left != shape_before
+            between += any(shape_left[n][2] != shape[n][2] for n in shape_left if n not in shape_before)
+        else:
+            assert shape_left == shape_before, (step, at)
         assert fx.moved(url)[0][:2] == (step, step + 1)
-        statements, (shape, rows) = failing.count, held(url)
-        assert statements >= 2 and set(shape_before) <= set(shape), step
-        for at in range(1, statements + 1):
-            fx.older(url, step)
-            assert held(url) == (shape_before, rows_before), (step, at)
-            failing.arm(at)
-            with pytest.raises(store.StoreError) as refused:
-                store.move(url, lambda *a: None)
-            assert failing.failed is not None and store.told(refused.value) == words_of(url), (step, at)
-            assert store.form_of(url) == step
-            failing.arm()
-            shape_left, rows_left = held(url)
-            assert {n: rows_left[n] for n in rows_before} == rows_before, (step, at, failing.failed)
-            if sqlite:
-                left_somewhere += shape_left != shape_before
-                between += any(shape_left[n][2] != shape[n][2] for n in shape_left if n not in shape_before)
-            else:
-                assert shape_left == shape_before, (step, at)
-            assert fx.moved(url)[0][:2] == (step, step + 1)
-            assert held(url) == (shape, rows), (step, at)
-        fx.older(url, step)
-    assert not sqlite or (left_somewhere > 20 and between >= 5)   # a table left without its own indexes among them
+        assert held(url) == (shape, rows), (step, at)
+    # a table left without its own indexes among them
+    assert not sqlite or (left_somewhere >= LEFT[step][0] and between >= LEFT[step][1]), (
+        left_somewhere, between)
 
 
 def test_the_directory_s_step_failed_at_any_statement_is_taken_up_by_the_next_run(url, capsys, failing):
@@ -361,13 +370,15 @@ def split_stores(url_, places, tenant):
             "sqlite:///" + os.path.join(store.stores_folder(path), tenant, store.STORE_FILE))
 
 
-def test_a_split_failed_at_each_statement_that_writes_begins_again_at_the_next_run_and_ends(url, tmp_path,
-                                                                                            failing):
+@pytest.mark.parametrize("part", fx.PARTS, ids=fx.PART_IDS)
+def test_a_split_failed_at_each_statement_that_writes_begins_again_at_the_next_run_and_ends(
+        url, tmp_path, failing, part):
     """Amendment A-4 (P14.1's q-6). A split that never fails says how many statements write. Then the split is
     run again and again, each run failed at the statement after the one before: it reaches that statement only
     where what the last run left was taken away and the split began again - before the mark was written first,
     SQLite's was refused from the first failure on, until a person removed the file. Until it agrees the old
-    store is untouched; the last run ends it, and what it made is what the split that never failed made."""
+    store is untouched; the last run ends it, and what it made is what the split that never failed made. F-1:
+    each part begins with what the run failed at the statement before its first leaves."""
     sqlite, clean = store.kind(url) == "sqlite", tmp_path / "clean"
     tenant = filled(url, tmp_path, output=False)
     with store.open_single(url) as s:
@@ -392,7 +403,10 @@ def test_a_split_failed_at_each_statement_that_writes_begins_again_at_the_next_r
     assert wanted[form + 1] == "INSERT INTO raqib2_schema" and wanted[form + 2].startswith("CREATE TABLE ")
     split = splitting(url, failing, places)
     directory, own = split_stores(url, places, tenant)
-    for at in range(1, agreed + 1):
+    mine = fx.share(agreed, part)
+    if mine[0] > 1:
+        assert split(mine[0] - 1, drops=False)[0] == copy.REFUSED and failing.said == wanted[:mine[0] - 1]
+    for at in mine:
         got, lines = split(at, drops=False)
         assert got == copy.REFUSED and failing.failed is not None, (at, wanted[at - 1], lines)
         assert failing.said == wanted[:at], at   # it began again, and came as far as this statement
