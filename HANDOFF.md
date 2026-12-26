@@ -1,27 +1,24 @@
-# HANDOFF - P15.2b  (the Overview: the fixes of its review; ADR-0029 Amendment E; 2026-12-26)
+# HANDOFF - P15.2c  (the Overview: a calm sentence it did not read; ADR-0029 Amendment F; 2026-12-26)
 
-Task: build ADR-0029 Amendment E, E-1 to E-8.
+Task: build ADR-0029 Amendment F, F-1 to F-3. Words, the one condition they stand on, and their tests.
 
-Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment E; D for what it amends);
-docs/review/2026-12-26-P15.2.md (MUST 1; SHOULD 1 to 7, with their files and lines).
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment F);
+docs/review/2026-12-26-P15.2b.md (MUST 1; SHOULD 1, 2, 3, with their files and lines).
 
-Scope: raqib2/server/templates/  raqib2/server/static/console.css  raqib2/server/web.py
-       raqib2/server/words.py  raqib2/server/store.py (E-6's one count read alone)  tests/
-       docs/review/2026-12-26-P15.2b-questions.md
+Scope: raqib2/server/templates/overview.html  raqib2/server/web.py  raqib2/server/words.py  tests/
+       docs/review/2026-12-26-P15.2c-questions.md
 
 In order:
-1. E-1: one place through which every value a page writes goes; a character that cannot be written; the
-   page's word of it; tests on the Overview, on Alerts and on an endpoint's page.
-2. E-6: the strip's alarms as a count read; the Overview stops at its first wait.
-3. E-3, E-5: the rows of what needs attention and their bounds; what the page may say.
-4. E-2, E-4, E-7, E-8.
+1. F-1: the calm sentence only where every read ended well and every count is nought; no calm word where
+   anything is counted beneath; the test changed, with an alarm of today beyond what is read, and one with
+   an endpoint beyond the first two hundred.
+2. F-2: the three sentences. F-3: an output set whose key is missing stands as not done.
 
-Rules: no script; nothing fetched from outside; no word a page says today is dropped; no guard or right
-changes; nothing kept, chained, sent or exported changes by a byte; rule 11 at every read; rule 4: nothing
-read as nought, nothing empty read as quiet; no table, no column, no change of a store's form, no
-dependency. No existing test weakened or removed. No design answered locally. No real name, host or address;
-no path of this machine. Stop only programs you started. Not pushed.
+Rules: no script; no word another page says is dropped; no guard or right changes; no read added or
+changed; nothing kept, chained, sent or exported changes by a byte; rule 11; rule 4: nothing read as nought,
+nothing empty read as quiet. No existing test weakened or removed. No design answered locally. No real name,
+host or address; no path of this machine. Stop only programs you started. Not pushed.
 
 Exit: tools/gate.sh green both ways (SQLite; then with RAQIB2_TEST_DATABASES on the rig's PostgreSQL, only if
 pg_isready answers), one at a time; T-2 (docs/DECISIONS.md) for the one test it names. ONE commit
-`landed: P15.2b ...` or `STOP: P15.2b ...`, the tree clean.
+`landed: P15.2c ...` or `STOP: P15.2c ...`, the tree clean; its paper says how each way of the gate ended.

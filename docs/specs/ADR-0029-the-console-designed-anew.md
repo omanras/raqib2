@@ -290,3 +290,27 @@ showed it to the commander. A fresh reviewer found one must and no fault of a te
   Overview nothing of the second. The line of D-6 for "none at all" is tested by a store that holds none.
 - E-9 (carried). q-4 (where Open leads on Alerts) and q-6 (a read of the silent ones first) are P15.3's, with
   the lists.
+
+## Amendment F - P15.2b reviewed REDO, one must: a calm sentence the console did not read (2026-12-26)
+
+P15.2b (151645a) was read by a fresh reviewer (docs/review/2026-12-26-P15.2b.md): the must of the review before
+is closed - one place writes every page, and the page that failed answers; the count, the bare address and the
+steps are as ruled. One new must, in a sentence the Table's own E-5 asked for: where no row is shown and
+something is counted beneath, the page says that nothing of the last day needs attention, which the console did
+not read and which can be false. The Table looked at the page again on the rig: the rows, the strip's four items
+and the steps without a key read as ruled. Taken under D-17:
+
+- F-1 (the must: the page says calm only of what it read whole). The sentence that nothing needs attention is
+  said only where every read of the page ended well, every count is nought and no line beneath counts a thing.
+  Where no row is shown and anything is counted beneath, the page says no calm word at all: it says that no row
+  is shown here and that what is counted stands beneath, and the counts follow. The test that held the other is
+  changed, with an alarm of today beyond what is read.
+- F-2 (SHOULD 1, 2, 3: three sentences). Where the counts could not be read, a line that counts from the two
+  hundred endpoints read says so, and does not say that the counts are of all. "About this page" says of an
+  alarm that it stands in a row while it is among the five highest of the last day, not for the day. The strip's
+  word of counts not read names the records broken with the silent.
+- F-3 (q-3: an output set whose key is missing). It stands as not done, with its line: alerts that cannot leave
+  are not sent on.
+- F-4 (written down, open). q-1: a busy store is answered with the words of a store not served; words of its own
+  with P15.3. SHOULD 4: a form posted in an encoding of the sender's own choosing can still answer its own
+  sender with a failure; older than this task. What the count costs a customer with many alerts is NOT measured.
