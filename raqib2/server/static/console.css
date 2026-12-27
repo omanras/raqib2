@@ -115,6 +115,16 @@ code, pre, .mono { font-family: var(--mono); font-size: 0.9em; }
 /* the frame: the places at the side, the page beside them */
 
 .frame { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); min-height: 100vh; }
+/* ADR-0029 Q-3: the side's own ground stands the page's whole height, however long the page: a cell beneath the list,
+   which itself stays in the window as the page is moved */
+.frame:before {
+  content: "";
+  grid-area: 1 / 1;
+  background: var(--rail);
+  border-inline-end: 1px solid var(--line);
+}
+.side { grid-area: 1 / 1; }
+.main { grid-area: 1 / 2; }
 
 .side {
   position: sticky;
@@ -575,6 +585,7 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
 .alerts .row-more dl { width: auto; }
 .alerts .place { margin-top: 0.4rem; font-size: 0.94em; }
 .alerts .across { grid-column: 1 / -1; }   /* a path or an address has the row's whole width */
+.alerts .as-came { white-space: pre-wrap; }   /* R-1: a severity's own spaces, as many as it holds */
 /* O-8: where the table stands and is too narrow for a label beside a whole time, each label is above its value */
 @container (min-width: 63.01rem) and (max-width: 69rem) {
   .alerts .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -612,8 +623,54 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .hint { color: var(--quiet); font-weight: 400; }
 .code { font-size: 2.5rem; font-weight: 650; line-height: 1.2; margin: 0.25rem 0; }
 
+/* an endpoint's page (ADR-0029 Amendment R): one head - what it is, how it stands, the alarms that stand for it and its
+   acts, closed - then a row of links to the page's sections, and the sections, each beneath a line and in no box. Its
+   tables are the lists' own: the same block where their columns cannot stand */
+
+.at-once .list-head h2 { font-size: 1.3rem; }
+.glance-row { display: flex; flex-wrap: wrap; gap: 0.75rem 2.75rem; margin: 0 0 1rem; }
+.glance-row dt { color: var(--quiet); font-size: 0.92em; }
+.glance-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.glance-row time { display: inline-block; }
+.standing { list-style: none; margin: 0 0 1rem; padding: 0; }
+.standing li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.12rem 0; }
+.standing a { color: var(--alarm); min-width: 0; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 2rem; margin: 0 0 1rem; }
+.acts > .opens[open] { flex: 1 1 100%; }
+.at-once + .links { margin: 0 0 1.5rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.part { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+.part > h2 { margin-top: 0; }
+.part p { max-width: 104ch; margin: 0 0 0.75rem; }
+.part .fleet-list { margin-bottom: 0.9rem; }
+.part .pair { margin-bottom: 0.5rem; }
+.part .pair > div, .held { container-type: inline-size; min-width: 0; }
+.part .pair h3 { margin-top: 0.75rem; }
+.part .facts { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); }
+.part time { display: inline-block; }   /* it goes to the next line whole */
+.part .whole { white-space: nowrap; }          /* an address is never broken */
+.held { max-width: 60rem; margin-bottom: 0.9rem; }
+.own th:nth-child(n) { width: auto; }
+.own.from-server th:nth-child(1) { width: 14rem; }
+.own.from-server th:nth-child(2), .own.from-endpoints th:nth-child(3) { width: 15.2rem; }
+.own.runs th:nth-child(2) { width: 17rem; }   /* a whole time in the table's own size */
+.own.from-endpoints th:nth-child(1) { width: 11rem; }
+.own.interfaces th:nth-child(1), .own.interfaces th:nth-child(2) { width: 8rem; }
+.own.interfaces th:nth-child(3), .own.interfaces th:nth-child(4) { width: 11rem; }
+.own.places-said th:nth-child(2) { width: 11rem; }
+@container (max-width: 63rem) {   /* a block, as in the lists; its longer labels each stand above their value */
+  .own:not(.alerts) tbody td { padding-inline-start: 0.9rem; }
+  .own:not(.alerts) tbody td[data-label]:before { position: static; display: block; font: 0.92em var(--sans); }
+  .own:not(.alerts) tbody td:empty { display: none; }
+}
+@container (max-width: 33.5rem) {   /* too narrow for a label beside a whole address */
+  .part .facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+  .part .facts dd { margin-bottom: 0.5rem; }
+}
+
 @media (max-width: 799px) {
   .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .frame:before { content: none; }
+  .main { grid-area: 2 / 1; }
   .side {
     position: static;
     height: auto;
@@ -647,6 +704,7 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 @media print {
   .side, .menu, .out { display: none; }
   .frame { display: block; }
+  .frame:before { content: none; }
   body { background: white; color: black; }
   .person > summary { border: 0; padding: 0; }
   .person > summary:after { content: none; }

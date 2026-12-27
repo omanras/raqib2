@@ -10,6 +10,7 @@ import ast
 import html
 import logging
 import re
+import urllib.parse
 
 import pytest
 
@@ -333,6 +334,25 @@ def test_the_alarms_of_the_frame_stand_above_the_head_as_before(alpha, monkeypat
     text = alpha["client"].get("/record").text
     assert text.index("a finding of the installation") < text.index('<header class="top">')
     assert escaped(words.installation_findings(1)) in text.split('<header class="top">', 1)[0]
+
+
+def test_each_form_of_each_page_goes_where_a_browser_sends_it_to_an_address_that_takes_it(alpha):
+    """P15.6: the frame's own name for the place a page is reached from was the pages' name for the address of
+    their forms (`here`), so an endpoint's two acts and each act on a group's page went to a list, which takes
+    none of them. A form's address is read as a browser reads it, from the page it stands on."""
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    heard(s, tenant, "alpha-endpoint.example", alpha["clock"]())
+    s.case_make(tenant, "A case", web.now(), "alpha-admin", lambda n: words.record_case_made(n, "A case"))
+    own = ("/endpoint?name=alpha-endpoint.example", "/group?id=" + store.ALL, "/case?n=1")
+    taken = {route.path for route in alpha["app"].console.routes() if "POST" in (route.methods or ())}
+    seen = set()
+    for path in PAGES + own + OWN + ("/search", "/cases", "/reports", "/overview", "/installation"):
+        for to in re.findall(r'<form method="post" action="([^"]*)"', c.get(path).text):
+            to = urllib.parse.urljoin("https://console.example" + path, html.unescape(to))
+            assert urllib.parse.urlsplit(to).path in taken, (path, to)
+            seen.add((path, to.replace("https://console.example", "")))
+    for path in own[:2]:   # the two whose acts are of the one thing the page shows
+        assert {to for one, to in seen if one == path} == {path, "/sign-out"}, path
 
 
 # --- A-6: "About this page" ---

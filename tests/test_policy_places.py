@@ -618,7 +618,7 @@ def last_act(s, tenant):
 
 def rows_of(page, table):
     """The rows of a table of a page, each its cells' texts, the tags taken away (the row itself, F-12)."""
-    found = re.search(r'<table class="accounts %s">(.*?)</table>' % table, page, re.S)
+    found = re.search(r'<table class="(?:accounts|fleet own) %s">(.*?)</table>' % table, page, re.S)   # ADR-0029 R-8
     assert found, table
     return [[html.unescape(re.sub(r"<[^>]+>", "", cell)).strip() for cell in re.findall(r"<td[^>]*>(.*?)</td>", row,
                                                                                           re.S)]
@@ -823,23 +823,25 @@ def test_e2_i4_i5_each_endpoint_shows_its_places_from_what_it_said_under_the_ver
         heard(s, tenant, "mac.example", system="darwin", word=word, places=[])   # I-5: no place can be named for it
         heard(s, tenant, "nameless.example", system=None, word=word, places=[watched])   # never said its system
         page = c.get("/endpoint?name=a.example").text
-        assert rows_of(page, "places-said") == [["contracts", "WATCHED", ""],
-                                                [ARABIC, "NOT PROTECTED", "not there (ENOENT) <b>"]]
+        assert rows_of(page, "places-said") == [["contracts", "Watched", ""],   # ADR-0029 R-4: plain
+                                                [ARABIC, "Not protected", "not there (ENOENT) <b>"]]
+        assert words.STATES["watched"] in page and words.STATES["unprotected"] in page   # the exact words
         assert escaped("not there (ENOENT) <b>") in page and "(ENOENT) <b>" not in page   # escaped, the reason
-        assert rows_of(page, "places-unwatched") == [[ARABIC, "/srv/keys", "NOT WATCHED THERE not there (ENOENT) <b>"]]
+        assert rows_of(page, "places-unwatched") == [[ARABIC, "/srv/keys", "Not watched there not there (ENOENT) <b>"]]
+        assert 'title="%s"' % words.STATES["unwatched"] in page
         assert "places-unwatched" not in c.get("/endpoint?name=b.example").text
         page = c.get("/endpoint?name=behind.example").text   # I-4: watched under another policy is not watched here
         assert rows_of(page, "places-unwatched") == [
-            ["contracts", "/srv/contracts", "NOT WATCHED THERE " + words.place_under_other(first, word)],
-            [ARABIC, "/srv/keys", "NOT WATCHED THERE " + words.place_under_other(first, word)]]
+            ["contracts", "/srv/contracts", "Not watched there " + words.place_under_other(first, word)],
+            [ARABIC, "/srv/keys", "Not watched there " + words.place_under_other(first, word)]]
         page = c.get("/endpoint?name=refused.example").text
-        assert rows_of(page, "places-unwatched")[0][2] == "NOT WATCHED THERE " + words.place_under_refused(word)
+        assert rows_of(page, "places-unwatched")[0][2] == "Not watched there " + words.place_under_refused(word)
         page = c.get("/endpoint?name=older.example").text
         assert escaped(words.PLACES_NOT_SAID) in page and [r[0] for r in rows_of(page, "places-unwatched")] == [
             "contracts", ARABIC]   # its own system's alone
         page = c.get("/endpoint?name=w.example").text
         assert escaped(words.places_not_watched_there("windows")) in page and rows_of(page, "places-unwatched") == [
-            ["docs", "C:\\Data\\Docs", "NOT WATCHED THERE " + words.PLACE_NOT_SAID_WHY]]
+            ["docs", "C:\\Data\\Docs", "Not watched there " + words.PLACE_NOT_SAID_WHY]]
         page = c.get("/endpoint?name=mac.example").text   # I-5: shown by its system, passed over
         assert escaped(words.places_apart_says("darwin")) in page and "places-unwatched" not in page
         assert escaped(words.PLACES_SAID_NONE) not in page

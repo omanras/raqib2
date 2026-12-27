@@ -303,9 +303,14 @@ ALERTS_SHOWN = {"high": ("High", "High alarms from the endpoints"),
 ALERTS_FILTERS_SAID = ("Every line of the list from the endpoints is an alarm, a hole in capture among them. A "
                        "line reads High, Medium or Low where its severity is that level as the engine writes "
                        "it (high, medium, low), and that filter holds it. Any other severity an endpoint "
-                       "sent - another word, the same word in other letters, or none - reads \"Other "
-                       "severity\" and stands under none of the three: the text as it came is in the row's "
-                       "\"More\".")
+                       "sent - another word, the same word in other letters or with spaces about it, or none "
+                       "- reads \"Other severity\" and stands under none of the three; but not a hole's own: a "
+                       "hole in capture whose severity is hole, as the engine writes it, reads \"Hole in "
+                       "capture\" alone. The text as it came is in the row's \"More\": between marks where it "
+                       "holds spaces or characters that show nothing, and said as empty where nothing of it "
+                       "shows.")
+SEVERITY_EMPTY = "empty: it shows nothing"   # R-1
+SEVERITY_UNSEEN = "as it came, with spaces or characters that show nothing"
 ALERTS_FILTER_UNKNOWN = ("The address of this page asks for a filter that this page does not know, so no list "
                          "is shown. Choose a filter here.")
 ALERTS_COUNT_UNREAD = "How many alerts this list holds could not be read."
@@ -373,6 +378,11 @@ def server_plain(kind):
 def no_summary(begins=""):
     """P-5: what happened, where the line gives no summary; begins: the start of a line of a kind not known."""
     return "The line gives no summary." + (" It begins: %s" % begins if begins else "")
+
+
+def severity_marked(text, why):
+    """ADR-0029 R-1: a severity whose text the eye would not tell from another, between marks, and why."""
+    return '"%s" (%s)' % (text, why)
 
 
 def alerts_list(show=None):
@@ -448,6 +458,30 @@ WAITING = "Lines waiting, as its agent said at its last beat"
 
 def credential_withdrawn_at(at):
     return "withdrawn at %s" % at
+
+
+# --- ADR-0029 Amendment R: an endpoint's page ---------------------------------------------------------------
+# R-4: its sections, in the order they are used: each one's mark in the page's address, and its head; the older
+# heads (SERVER_FINDINGS, CANNOT_SEE, SAID, IDENTITY, POLICY_ON_ENDPOINT, RUNS, EVENTS) stand as a head's title,
+# a part's own head or in "About this page"
+SECTIONS = (("alerts", TITLES["findings"]), ("cannot-see", BLIND), ("machine", "Machine"), ("policy", POLICY),
+            ("runs", "Runs"), ("lines", "Lines"))
+SECTIONS_SAID = "The parts of this page"
+# R-2: each alarm that stands for the endpoint now, one line: these, NOT_POLICY_SHOWN and refused_shown()
+STANDING_FILE = "Its agent found a gap in the engine's file"
+STANDING_PLACES = "It has not said its protected places"
+STANDING_LOST = "Its group is not one this console keeps"
+KIND_NONE = "No kind given"   # R-5: a line held whole that says no kind
+LINES_SAID = ("A line that carries an alarm reads here as it does on the Alerts page; any other says its kind "
+              "alone, and what severity it gave is in its \"More\".")
+LINES_NONE_OLDER = "No line held whole of this endpoint is older than the place this page's address names."
+RUNS_NONE_OLDER = "No run of this endpoint is older than the place this page's address names."
+
+
+def refused_shown(word):
+    """R-2, R-6: a refusal its engine keeps, in sight beside whatever state its policy reads."""
+    return "Its engine refused the policy %s" % word
+
 
 # --- the administrators' record ----------------------------------------------------------------------------------
 RECORD_INTRO = ("The administrators' record: every act done here that changes anything, newest first, chained as "
@@ -2326,6 +2360,8 @@ def forget_refused(path, why):
 STATES.update({"watched": "WATCHED", "unprotected": "NOT PROTECTED", "unwatched": "NOT WATCHED THERE",
                "unsaid": "NOT SAID"})
 PLACE_STATE_KEYS = {"watched": "watched", "not protected": "unprotected"}   # the endpoint's two words, as states
+# ADR-0029 R-4: of one place, in a plain word; PLAIN's "unwatched" is of an endpoint
+PLACE_PLAIN = {"watched": "Watched", "unprotected": "Not protected", "unwatched": "Not watched there"}
 FINDING_KINDS["rules not the policy's"] = "the rules its engine judges with are not its policy's"   # ADR-0014 B-0
 PLACES_TITLE = "Protected places"
 PLACES_NONE = "This policy names no protected place."
@@ -4472,7 +4508,6 @@ OVERVIEW_ALARMS = ("An alarm is a finding, or a hole in what an endpoint capture
 LOG_OVERVIEW_UNREAD = ("a part of the Overview could not be read (%s; a failure of the kind %s): the page "
                        "says so; this is said once for each part and kind while the console runs (ADR-0029 "
                        "D-2)")
-LEVELS = {"high": "High", "medium": "Medium", "low": "Low", "info": "Info"}   # a finding's own level
 OPEN = "Open"
 ATTENTION = "Needs attention"
 ATTENTION_HOLE = "Hole in capture"

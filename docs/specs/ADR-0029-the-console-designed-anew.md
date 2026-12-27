@@ -637,3 +637,77 @@ overrule:
   lands and a reason that was cut (the endpoint's page, with N-1 and N-2). N-4: the policy's counts of all; the
   filters for reporting endpoints and for a place not watched (the other pages). Not measured: the cost of the
   level's filter and its count with very many alerts.
+
+## Amendment R - what P15.6 builds: an endpoint's page, ruled line by line (2026-12-27)
+
+0.27.0 is on main. "Open" on an alert, and every endpoint's name, lead to the endpoint's page, and that page is
+still the old one inside the new frame: boxes side by side in the order they were built, heads in the design's
+words, wide tables, and its lines - where "Open" leads - at the very end with nothing to bring a person there.
+Decision 6 is ruled here line by line. Taken under D-17, the commander's to overrule.
+
+- R-1 (first, Amendment Q's Q-1). Its four: "About this page" on Alerts excepts a hole's own severity; a
+  severity that differs from a level's word only by spaces, or that shows nothing, is shown so that the eye sees
+  it; a summary or a label that shows nothing, by any character that shows nothing, reads as none, and a label
+  is cut before it is judged; P-1's test gains the fixtures it lacks.
+- R-2 (the head). The page opens with one head, in sight without a scroll at 1366: the endpoint's name; its
+  state, with its mark and A-9's plain word; when it was last heard, as how long ago with the exact time
+  beneath; its group, as the link to the group; its policy's state; its record - intact, or broken and how many
+  breaks. Beneath, each alarm that stands for this endpoint today - a gap its agent found in the engine's file,
+  rules in force that are not the policy's, places not said, a group not kept, a policy refused - as one line in
+  the alarm's ink that leads to its section. Where none stands, nothing is said there: no line of calm.
+- R-3 (its acts). Withdrawing its credential and moving it to another group stand in the head as two closed
+  parts that open by the browser's own means, each holding today's form with its fields, its words of what the
+  act does and its guard, unchanged. Shown to whom they are shown today.
+- R-4 (the sections, in the order they are used). A row of plain links beneath the head, one to each section on
+  the page: Alerts; Cannot see; Machine; Policy; Runs; Lines. Then the sections, each with those few words as
+  its head and the older head's words kept as its title or in "About this page": Alerts - what this server found
+  of this endpoint, in the Alerts list's own row without the endpoint's column; Cannot see - its protected
+  places, what it names that it cannot see, what was not read; Machine - what it says of itself, its interfaces,
+  where it was heard from, its enrolment; Policy - its group, the word in force, what it holds, what it says is
+  off, a refusal; Runs; Lines - its lines, newest first, paged as today. A section with nothing in it is one
+  line that says why, not a box and not in the colour of a thing seen.
+- R-5 (its lines, and where "Open" lands). A line is read as an alert's row is: what it is, what happened with
+  its rule beneath, when, and the rest in "More"; a line that is no alarm says its kind in quiet ink. "Open" on
+  the Alerts list, the Overview's rows and the page's own "Older" lead to this section, by the same address with
+  the section's mark at its end, so that the page opens at the line.
+- R-6 (N-2, and a reason that was cut). A refusal kept while the state reads "Up to date" or "Out of date" is
+  said in the Endpoints list's row and the group's row, in sight, as it is on this page. A reason that was cut
+  is said as cut wherever it is shown.
+- R-7 (Q-2, Q-3). The Overview words a severity as the Alerts list does. On a page longer than the window the
+  frame's side stands the page's whole height.
+- R-8 (it fits the page). No table of the page runs past the page's edge at 1366 or at 420; where its columns
+  cannot stand, a row is a small block of its own. A time and an address are never broken.
+- R-9 (what does not change). Every address but R-5's mark, every act, guard and right; every value and word the
+  page shows today is still on it. The state of an endpoint that says "not the policy's" with no refusal kept
+  (N-1) is not changed here: it touches the store and the reading API, and is a task of its own. The forms' own
+  design (decision 7) is the next task's.
+- R-10 (tests). A test that holds a head's old word at its place, or the order of the page's parts, is changed
+  to this ruling and named. New: the head's alarms, each from its cause, and none where none stands; each
+  section's empty line; the acts' forms unchanged in their fields and guards; R-5's addresses; a second
+  customer's endpoint not opened by the first (rule 11); R-1's and R-6's tests.
+
+## Amendment S - P15.6 reviewed NEXT; merged as 0.28.0; a fault of the Table's; what is carried (2026-12-27)
+
+P15.6 (c49c69c) built Amendment R behind the gate green both ways (2817 tests on SQLite, 3723 with PostgreSQL in
+three parts) and on GitHub's machines. A fresh reviewer found no must (docs/review/2026-12-27-P15.6.md). An
+endpoint's page is merged as 0.28.0. Taken under D-17, the commander's to overrule:
+
+- S-1 (the fault of the forms, and what the Table changes in its own way). From 0.24.0 to 0.27.0 the frame of
+  the pages set a name the pages use for the address of their forms, and no form of an endpoint's page or of a
+  group's page did anything from a browser: a credential was not withdrawn, an endpoint not moved, a group's
+  policy not changed, and the answer was an error's page. The builder of P15.6 found it; the Table merged four
+  numbers with it, having looked at pictures and never sent a form, and four reviewers read past it; the tests
+  sent each act to its address themselves. It is mended in 0.28.0. From now the Table's own look at a page that
+  holds a form reads, in a browser, where each of its forms is sent; and the next task begins by making the
+  forms' test reach every page that holds a form, in every state that shows one, and send it.
+- S-2 (SHOULD 3 and 4, rule 4). A place "Not protected", and a notice told to nobody, stand in the head among
+  the alarms. A notice of an alarm that an act gives stands in sight, outside the closed part: J-2 holds over
+  R-3.
+- S-3 (SHOULD 9, the Table's look). The head says how many alarms the endpoint's newest lines hold, as a link to
+  its lines, and "Alerts" says it too: never "no finding" above lines that hold alarms.
+- S-4 (SHOULD 5 to 8; q-4, q-5). The words about spaces made true; a mark of direction in a text an endpoint
+  sent never moves what stands beside it; a character that shows is judged as showing; a label says none only
+  where none is in sight; the test of "Watched" holds its exact word; the three new words in the glossary; a
+  list cut at two hundred says so.
+- S-5 (where these go). S-1's test first, then S-2 to S-4, in the task of the other pages, with N-1, N-4, P-6's
+  first, H-1 and decision 7. q-1, q-3 and q-6: as built.

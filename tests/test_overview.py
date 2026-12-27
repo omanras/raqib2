@@ -163,12 +163,13 @@ def test_what_needs_attention_is_said_the_most_pressing_first_each_with_its_mark
     assert rows[0][5] == rows[5][5] == "2026-11-28 10:00:05 +00:00"   # the exact time, as the row's title
     assert rows[1][5] == "2026-11-28 10:00:00 +00:00"
     for row, wanted in ((rows[0], "a later high thing"), (rows[3], "a medium thing"), (rows[7], "a notifier")):
-        opened = c.get(row[4]).text.split('<h2 id="list">')[1]   # O-2: Alerts, from that very one on
+        opened = c.get(row[4]).text.split('<section class="part" id="lines"')[1]   # R-5: from that very one on
         first = re.search(r'<tr class="row-alarm">.*?</tr>', opened, re.S).group(0)
-        assert row[4].startswith("/findings?before=") and wanted in first, row
+        assert re.fullmatch(r"/endpoint\?name=[a-z.-]+&before=[0-9]+#lines", row[4]) and wanted in first, row
     assert rows[2][4].startswith("/findings?server_before=")
     assert "a detail of a start" in c.get(rows[2][4]).text
-    assert rows[5][4] == "/endpoint?name=c-desktop.example" and rows[6][4] == "/endpoint?name=b-laptop.example"
+    assert rows[5][4] == "/endpoint?name=c-desktop.example"   # a silence is of no line: its page's head
+    assert rows[6][4] == "/endpoint?name=b-laptop.example#lines"   # R-5: the line that breaks it is of its lines
     assert '<a href="/endpoint?name=c-desktop.example">c-desktop.example</a>' in part(text, "needs")
     assert '<a href="/findings">%s</a>' % words.ALL_ALERTS in part(text, "needs")
     assert beneath(text) == [] and "not shown" not in part(text, "needs")   # eight, and no more

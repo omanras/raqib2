@@ -3,6 +3,47 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.28.0 - 2026-12-27
+
+Mended - a fault of 0.24.0, 0.25.0, 0.26.0 and 0.27.0 (ADR-0029 Amendment S, S-1):
+- In those four numbers no form of an endpoint's page or of a group's page did anything from a browser. The
+  frame of the pages, new in 0.24.0, set a name the pages use for the address of their forms; the forms were
+  sent to the lists' addresses and answered by an error's page. Withdrawing an endpoint's credential, moving an
+  endpoint to another group, and every act of a group's page - its policy, its protected places, its notices -
+  were NOT done. Nothing wrong was done in their place, and the same acts from the command line were not
+  touched. Who used one of those pages in those numbers should look again at what they meant to change: a
+  credential they meant to withdraw is still good until it is withdrawn in 0.28.0 or from the command line. The
+  forms go to their own pages again, and a test reads the pages' forms as a browser does.
+
+What is new (ADR-0029 Amendment R; D-24):
+- An endpoint's page is made anew. It opens on one head: the endpoint's name, its state, when it was last heard,
+  its group, its policy's state and its record; beneath, each alarm that stands for it as a line that leads to
+  its section, and nothing where none stands; its two acts as closed parts that open in place. Then a row of
+  links and six sections in the order they are used: Alerts, Cannot see, Machine, Policy, Runs, Lines. A section
+  with nothing in it is one line that says why.
+- Its lines are read as an alert's row is, with the rest in "More". "Open" on the Alerts list and on the
+  Overview's rows, and the page's own "Older", open the page at its lines.
+- On the Alerts list a severity that differs from a level's word only by spaces, or that shows nothing, is shown
+  so that the eye sees it. The Overview words a severity as the list does. A refusal kept beside another state,
+  and a reason that was cut, are said wherever they are shown. On a page longer than the window the frame's side
+  stands the page's whole height.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (c49c69c), both
+  ways: 2817 passed on SQLite; with PostgreSQL in three parts (T-3) 1162, 1328 and 1233 passed, 3723 in all;
+  none of this repository's own tests skipped; the engine's own tests were not run there, nothing under engine/
+  differing from main. The merge's own tree was gated both ways too: its commit says the counts, and those of
+  GitHub's machines on that same commit.
+- One builder commit, read by a fresh reader that ran nothing and found no must. It read the fault of the forms
+  first: the account true, the mend whole - no other form's address comes from a name the frame sets.
+- The Table opened main's tree and the branch's in a browser on the rig and read where each form of an
+  endpoint's page and of a group's page is sent: on main to the lists' addresses, on the branch to the page's
+  own. It looked at the endpoint's page as pictures at 1366 and at 420, and at where "Open" lands. It did NOT
+  send a form to its end in a browser: an act asks a password and a code, which the Table does not type.
+- NOT measured: the page with any person but the commander, in any browser but the rig's Chromium, in one
+  without container queries, on paper or by a reader for the blind; the rig's reading of this page on a real
+  Windows machine before GitHub's run; the cost of the page with very many lines.
+
 ## 0.27.0 - 2026-12-27
 
 What is new (ADR-0029 Amendments O and P; D-24):
