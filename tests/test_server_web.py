@@ -616,7 +616,8 @@ def test_findings_hold_every_event_that_carries_an_alarm_newest_first_each_leadi
     assert web.ALARM_KINDS == ("finding", "source-finding", "hole")
     assert page.index("other hole detail") < page.index("other finding summary") < page.index("alpha finding summary")
     assert 'href="/endpoint?name=%s"' % first in page and 'href="/endpoint?name=%s"' % second in page
-    assert "alpha hole detail" in page and "OTHER-RULE" in page and page.count("<tr") == 1 + 4
+    assert "alpha hole detail" in page and "OTHER-RULE" in page
+    assert page.split('<h2 id="list">')[1].count("<tr") == 1 + 4   # ADR-0029 O-7: the server's has a head too
     monkeypatch.setattr(web, "PAGE", 1)
     one = alpha["client"].get("/findings").text
     assert "other hole detail" in one and "alpha finding summary" not in one

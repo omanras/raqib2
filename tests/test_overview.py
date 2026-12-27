@@ -30,6 +30,7 @@ PARTS = {"needs": words.ATTENTION, "unseen": words.UNSEEN, "glance": words.GLANC
          "started": words.STARTED}
 DAY = 24 * 3600
 SILENT, BROKEN = "/fleet?show=silent", "/fleet?show=broken"   # M-3: the lists the counts of each open
+ALARMS = "/findings?show=alarms"   # O-9: and the count of alarms
 IDENTITY = test_identity.said()
 READS = ("alarms", "events", "findings", "endpoints", "policy_states", "places_overview", "output", "passed")
 
@@ -162,7 +163,7 @@ def test_what_needs_attention_is_said_the_most_pressing_first_each_with_its_mark
     assert rows[0][5] == rows[5][5] == "2026-11-28 10:00:05 +00:00"   # the exact time, as the row's title
     assert rows[1][5] == "2026-11-28 10:00:00 +00:00"
     for row, wanted in ((rows[0], "a later high thing"), (rows[3], "a medium thing"), (rows[7], "a notifier")):
-        opened = c.get(row[4]).text.split(escaped(words.ENGINE_FINDINGS))[1]   # Alerts from that very one on
+        opened = c.get(row[4]).text.split('<h2 id="list">')[1]   # O-2: Alerts, from that very one on
         first = re.search(r'<tr class="row-alarm">.*?</tr>', opened, re.S).group(0)
         assert row[4].startswith("/findings?before=") and wanted in first, row
     assert rows[2][4].startswith("/findings?server_before=")
@@ -192,7 +193,7 @@ def test_past_the_rows_the_page_says_how_many_more_there_are_of_each_kind_each_a
     assert len(rows) == web.NEEDS_MOST == 8 and [r[3].split(" a-")[0] for r in rows[:5]] == [
         "thing %d" % n for n in range(8, 3, -1)]   # E-3: five alarms at most, though nine stand
     assert [r[0] for r in rows[5:]] == ["Silent", "Record broken", "Hole in capture"]
-    assert beneath(text) == [("4 more alarms of the last day", "/findings"),
+    assert beneath(text) == [("4 more alarms of the last day", ALARMS),
                              ("1 more hole in capture of the last day", "/findings")]
     assert words.attention_older(web.PAGE) not in text and words.attention_first_alone(web.PAGE) not in text
 
@@ -212,7 +213,7 @@ def test_beside_five_alarms_three_endpoints_not_heard_stand_in_rows_and_with_few
         finding(at(), "a fifth"), finding(at(), "a sixth")])
     text = alpha["client"].get("/overview").text
     assert [r[0] for r in needs(text)] == ["High"] * 5 + ["Silent"] * 3
-    assert beneath(text)[:2] == [("1 more alarm of the last day", "/findings"),
+    assert beneath(text)[:2] == [("1 more alarm of the last day", ALARMS),
                                  ("4 more silent endpoints", SILENT)]
 
 
@@ -236,7 +237,7 @@ def test_an_alarm_leaves_the_rows_a_day_after_its_receipt_and_is_counted_beneath
     lines_of(s, tenant, alpha["tmp"], "b-server.example", at(), [finding(at(), "a low thing", "low")])
     text = signed(alpha).get("/overview").text
     assert [r[0] for r in needs(text)] == ["Low"]   # an old high one no longer stands above it
-    assert beneath(text) == [("3 alarms older than a day among the newest alerts", "/findings")]
+    assert beneath(text) == [("3 alarms older than a day among the newest alerts", ALARMS)]
     assert strip(text) == counts(0, 2, alarms=4)   # the strip's number is the rows' and the lines' together
     assert escaped(words.OVERVIEW_ALARMS) in about(text) and "no word of an alarm" in words.OVERVIEW_ALARMS
 
@@ -258,7 +259,7 @@ def counted(text):
 
 
 def as_read(alarms, active, silent, broken):
-    return [(words.strip_alarms(alarms), "/findings")] + [
+    return [(words.strip_alarms(alarms), ALARMS)] + [
         (words.strip_said(state, n), to) for state, n, to in (   # M-3: each opens the list it counts
             ("active", active, "/fleet"), ("silent", silent, SILENT), ("break", broken, BROKEN))]
 
@@ -355,7 +356,7 @@ def test_no_word_of_calm_is_said_over_an_alarm_of_today_that_stands_past_what_wa
     for n in range(2):
         s.group_add(tenant, "%032x" % (n + 1), "group %d" % n, at(), ("alpha-admin", "a group made"))
     text = alpha["client"].get("/overview").text
-    assert needs(text) == [] and beneath(text) == [("1 alarm past the newest 2 alerts", "/findings")]
+    assert needs(text) == [] and beneath(text) == [("1 alarm past the newest 2 alerts", ALARMS)]
     assert counted(text) == as_read(0, 1, 0, 0)   # G-1: the counts, as read, and no word of what they mean
     assert not [word for word in CALM if word in part(text, "needs")]
     assert strip(text) == counts(0, 1)   # among the newest: none
@@ -436,7 +437,7 @@ def test_alerts_past_the_first_page_are_said_not_to_be_counted_and_so_are_endpoi
     text = alpha["client"].get("/overview").text
     assert [r[0] for r in needs(text)] == ["High", "High", "Silent", "Silent"]
     assert beneath(text) == [("2 more silent endpoints", SILENT),   # counted over every endpoint
-                             ("1 alarm past the newest 2 alerts", "/findings")]
+                             ("1 alarm past the newest 2 alerts", ALARMS)]
     assert words.attention_older(2) in part(text, "needs")
     assert "by name" not in part(text, "needs")   # L-7: E-5's sentence is gone, and its reason with it
     assert strip(text) == counts(4, 1, alarms=2)
@@ -825,7 +826,7 @@ def test_a_read_that_fails_is_said_in_its_place_once_in_the_journal_and_the_othe
     assert not [word for word in CALM if word in part(text, "needs")]   # G-1: whatever failed
     if name in ("events", "findings"):   # rule 4: neither nought nor quiet
         assert words.LATEST_NONE not in text and strip(text)[0] == (words.STRIP_ALERTS_UNREAD, "unseen", None,
-                                                                    "/findings")
+                                                                    ALARMS)
         assert words.FLEET_EMPTY not in part(text, "needs")
     if name == "alarms":
         assert numbers(text) == [] and words.STRIP_UNREAD in [i[0] for i in strip(text)]
@@ -1008,7 +1009,7 @@ def test_the_strip_s_alarms_not_read_are_said_on_the_page_and_once_in_the_journa
     for path in ("/record", "/accounts", "/fleet"):
         page = alpha["client"].get(path)
         assert page.status_code == 200 and strip(page.text) == [
-            (words.STRIP_ALERTS_UNREAD, "unseen", None, "/findings")] + counts(0, 0)[1:], path
+            (words.STRIP_ALERTS_UNREAD, "unseen", None, ALARMS)] + counts(0, 0)[1:], path
         assert "a detail of the store" not in page.text
     lines = [r.getMessage() for r in caplog.records]
     assert lines.count(words.LOG_STRIP_ALERTS_UNREAD % "StoreError") == 1

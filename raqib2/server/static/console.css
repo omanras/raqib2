@@ -559,6 +559,31 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
   .choose > ul { position: static; width: auto; max-width: none; margin-top: 0.35rem; box-shadow: none; }
 }
 
+/* the Alerts page's two lists (ADR-0029 Amendment O): the same table, its own columns. Every row is an alarm or was
+   found by the server, so no bar stands at a row's side: its mark and its word say what it is */
+.from-endpoints th:nth-child(1) { width: 11rem; }
+.from-endpoints th:nth-child(3) { width: 13rem; }
+.from-endpoints th:nth-child(4) { width: 15.2rem; }
+.from-endpoints th:nth-child(5) { width: 6rem; }
+.from-server th:nth-child(1) { width: 14rem; }
+.from-server th:nth-child(2) { width: 13rem; }
+.from-server th:nth-child(4) { width: auto; }
+.alerts tbody tr > :first-child { box-shadow: none; }
+.alerts td > .sev { display: block; }
+.alerts .open { display: inline-block; }
+.alerts .row-more dl { width: auto; }
+.alerts .place { margin-top: 0.4rem; font-size: 0.94em; }
+.alerts .across { grid-column: 1 / -1; }   /* a path or an address has the row's whole width */
+/* O-8: where the table stands and is too narrow for a label beside a whole time, each label is above its value */
+@container (min-width: 63.01rem) and (max-width: 69rem) {
+  .alerts .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .alerts .row-more dd { margin-bottom: 0.35rem; }
+}
+@container (max-width: 34rem) {   /* and on a phone each head too: its value has the line to itself */
+  .alerts tbody td { padding-inline-start: 0.9rem; }
+  .alerts tbody td[data-label]:before { position: static; display: block; font-size: 0.92em; }
+}
+
 /* the pages before a session, and the error page: the same colours and faces */
 
 body.door { display: flex; align-items: flex-start; justify-content: center; padding: 12vh 1rem 2rem; }

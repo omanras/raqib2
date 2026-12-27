@@ -1048,7 +1048,7 @@ WALK = {
     "endpoints": "none of the first's; then the second's own - by each filter, place and count (ADR-0029 L-3)",
     "alarms": "the second's own counts",
     "take": "the first's line, sent by the second, is the second's own and new (never answered as held)",
-    "events": "none of the first's; then the second's own",
+    "events": "none of the first's; then the second's own - by each filter, and its count (ADR-0029 O-5)",
     "record_add": "the second's record begins at first, not after the first's",
     "record": "none of the first's entries; then the second's own",
     "record_check": "the second's own record",
@@ -1395,6 +1395,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                                        for given in LIST_ASKED(alpha_group, a["endpoint"])],
                    "alarms": walk("alarms", lambda: s.alarms(b, fx.at(0, 30))),
                    "events": walk("events", lambda: s.events(b) + s.events(b, newest=True, alarmed=True)),
+                   # ADR-0029 O-5: by each filter, and the count of each
+                   "events_only": [walk("events", lambda: s.events(b, only=only, count=count)) for only in (
+                       store.ALARMS_ONLY) for count in (False, True)],
                    "record": walk("record", lambda: s.record(b) + s.record(b, newest=True)),
                    "record_check": walk("record_check", lambda: s.record_check(b)),
                    "account": walk("account", lambda: s.account(b, "beta-admin")),
@@ -1550,6 +1553,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert [[r["tenant"] for r in rows] for rows in listed[:9]] == [[b], [], [b], [], [b], [], [], [], []]
         assert listed[9:] == [len(rows) for rows in listed[:9]]
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
+        assert full["events_only"] == [[], 0] * len(store.ALARMS_ONLY)   # its one line is no alarm
         assert [r["what"] for r in full["record"]][:3] == ["beta act", "beta reading", "beta act account"]
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,

@@ -1478,7 +1478,7 @@ class Console:
                                    words.LOG_STRIP_ALERTS_UNREAD)
         alarms = given["alarms"] if "alarms" in given else self.part_read(
             lambda: self.store.alarms(seat.tenant, now()), words.LOG_STRIP_UNREAD)
-        items = [{"to": "/findings", "state": "alarm", "count": count,
+        items = [{"to": findings_at("alarms"), "state": "alarm", "count": count,   # O-9: the list it counts
                   "said": words.STRIP_ALERTS_UNREAD if count is None else words.strip_alarms(count)}]
         if alarms is None:
             items.append({"to": "/fleet", "state": "silent", "count": None, "said": words.STRIP_UNREAD})
@@ -2446,11 +2446,12 @@ class Console:
             return ahead, past
         return ahead, max(past, self.store.endpoints(seat.tenant, at=at, count=True, **chosen))
 
-    def alerts_page(self, seat, before=None, server_before=None):
+    def alerts_page(self, seat, before=None, server_before=None, only=None):
         """One page of Findings' two lists, newest first, as the store holds them - Findings' read, the
         Overview's and the strip's: {rows, more: the endpoints' lines that carry an alarm; server,
-        server_more: the server's own findings}."""
-        rows = self.store.events(seat.tenant, alarmed=True, newest=True, before=before, limit=PAGE + 1)
+        server_more: the server's own findings}. only (O-5): a word of store.ALARMS_ONLY, of the endpoints'."""
+        rows = self.store.events(seat.tenant, alarmed=True, newest=True, before=before, limit=PAGE + 1,
+                                 only=only)
         server = self.store.findings(seat.tenant, newest=True, before=server_before, limit=PAGE + 1)
         return {"rows": rows[:PAGE], "more": len(rows) > PAGE,
                 "server": server[:PAGE], "server_more": len(server) > PAGE}
@@ -2552,7 +2553,7 @@ class Console:
             name_param(request, "after"), name_param(request, "before")))
         before = before if after is None else None
         held, more = self.fleet_page(seat, at, after=after, before=before, **chosen) if listed else ([], False)
-        if (before and not more) or (after and not held):   # come to the list's start, or past its end
+        if listed and ((before and not more) or (after and not held)):   # come to its start, or past its end
             after = before = None   # from its start, whole
             held, more = self.fleet_page(seat, at, **chosen)
         placed, past = after or before, bool(before) or more
@@ -2703,19 +2704,36 @@ class Console:
         return words.moved(groups[target]["name"]), "calm", 200
 
     def findings(self, request, form, seat):
-        before = seq_param(request, "before")
-        server_before = seq_param(request, "server_before")
-        got = self.alerts_page(seat, before, server_before)
-        rows, server = [shown(r) for r in got["rows"]], [finding_shown(r) for r in got["server"]]
-        older = "/findings?" + urllib.parse.urlencode({"before": rows[-1]["seq"]}) if got["more"] else None
-        server_older = ("/findings?" + urllib.parse.urlencode({"server_before": server[-1]["seq"]})
-                        if got["server_more"] else None)
-        paged = before is not None or server_before is not None
-        newest = {} if paged else {"alerts": got}   # ADR-0029 D-8: read once for a page; an older one is not it
-        return self.page("findings.html", seat, "findings", rows=rows, older=older, kinds=ALARM_KINDS,
-                         paged=paged, server=server, server_older=server_older,
-                         count=self.store.findings_count(seat.tenant),
-                         timer=self.timer_said(seat, seconds(now())), **newest)
+        """ADR-0029 Amendment O: the Alerts page - what the server itself found, and the endpoints' lines that
+        carry an alarm, two lists kept apart. show, a word of words.ALERTS_SHOWN, chooses among the second
+        alone, and is looked up before any read of either: anything else is refused in words, 400, and no list
+        is read."""
+        t = seconds(now())
+        show = request.query_params.get("show") or None
+        values = {"kinds": ALARM_KINDS, "timer": self.timer_said(seat, t), "listed": show is None or
+                  show in words.ALERTS_SHOWN}
+        values["filters"] = [{"said": link, "to": findings_at(word), "here": word == show}
+                             for word, (link, _head) in words.ALERTS_SHOWN.items()]
+        if not values["listed"]:
+            return self.page("findings.html", seat, "findings", 400, message=words.ALERTS_FILTER_UNKNOWN,
+                             tone="alarm", show=None, all_here=False, **values)
+        before, server_before = seq_param(request, "before"), seq_param(request, "server_before")
+        got = self.alerts_page(seat, before, server_before, show)
+        rows, server = [alert_shown(r, t) for r in got["rows"]], [server_shown(r, t) for r in got["server"]]
+        counted = len(rows) if before is None and not got["more"] else self.part_read(   # else each is here
+            lambda: self.store.events(seat.tenant, alarmed=True, only=show, count=True),
+            words.LOG_ALERTS_COUNT_UNREAD, stop=store.Busy)
+        if show is None and before is None and server_before is None:
+            values["alerts"] = got   # D-8: read once for a page; an older one, or a filter's, is not it
+        said = words.alerts_list(show)
+        return self.page(
+            "findings.html", seat, "findings", rows=rows, server=server, show=show, all_here=show is None,
+            head=said if counted is None else words.fleet_count(said, counted), unread=counted is None,
+            count=self.store.findings_count(seat.tenant), newest=findings_at(show),
+            paged=before is not None, server_paged=server_before is not None,
+            older=findings_at(show, before=rows[-1]["seq"]) if got["more"] else None,
+            server_older=findings_at(show, server_before=server[-1]["seq"]) if got["server_more"] else None,
+            **values)
 
     def timer_over(self, seat, until):
         """A-1: the timer's own word (as Fleet and Findings say it) where a span reaches past the timer's last whole
@@ -5711,8 +5729,30 @@ def cut_to(text, most):
     return text if len(text) <= most else text[:most - 3].rstrip() + "..."
 
 
-def endpoint_at(name):
-    return "/endpoint?" + urllib.parse.urlencode({"name": name})
+def endpoint_at(name, **place):
+    return "/endpoint?" + urllib.parse.urlencode(dict({"name": name}, **place))
+
+
+def findings_at(show=None, **place):
+    """ADR-0029 O-5: the address of the Alerts page under a filter of the endpoints' list, and of a place in
+    it."""
+    asked = dict({"show": show} if show else {}, **place)
+    return "/findings" + ("?" + urllib.parse.urlencode(asked) if asked else "")
+
+
+def alert_shown(row, t):
+    """ADR-0029 O-3: what the Alerts list shows of an endpoint's line that carries an alarm - shown(), and with
+    it: whether it is a hole in capture; its level in a plain word (None: it says none, or is a hole that says
+    no more than that); what happened, in the words of its summary, else the line's own start, else its kind;
+    the same in few words; how long ago the server received it; and open, its endpoint's page from this very
+    line on (O-6), by the address that page's own "Older" leads by."""
+    got = shown(row)
+    hole, level = got["kind"] == "hole", got["severity"]
+    happened = got["summary"] or cut_to(got["line"], SAID_MOST) or got["kind"]
+    return dict(got, hole=hole, happened=happened, brief=cut_to(happened, SAID_MOST),
+                level=None if not level or hole and level == "hole" else words.LEVELS.get(level, level),
+                ago=words.since_ago(words.ago_short(t - seconds(row["received"]))),
+                open=endpoint_at(row["endpoint"], before=row["seq"] + 1))
 
 
 def fleet_at(show=None, group=None, text=None, **place):
@@ -5748,6 +5788,20 @@ def find_typed(text):
         words.find_too_long(size, store.NAME) if size > store.NAME else words.FIND_NOT_TEXT)
 
 
+def server_marked(row):
+    """E-4: whether one of the server's own findings wears a mark: an alarm, a silence and its end do; any other
+    is a note, and wears none - the seen mark says that a thing was seen whole."""
+    return finding_shown(row)["state"] in ("alarm", "silent") or row["kind"] == "heard again"
+
+
+def server_shown(row, t):
+    """ADR-0029 O-4: what the Alerts list shows of one of the server's own findings: finding_shown(), its kind
+    in a plain word, whether it wears a mark, how long ago, and how often its endpoint reports."""
+    return dict(finding_shown(row), plain=words.server_plain(row["kind"]), marked=server_marked(row),
+                ago=words.since_ago(words.ago_short(t - seconds(row["at"]))),
+                every=words.beat_said(row["beat"]) if row["beat"] else "")
+
+
 def server_alarm(row):
     """Whether one of the server's own findings is an alarm as Findings marks it (finding_shown): a silence is
     said as silence, by its endpoint's own state."""
@@ -5765,7 +5819,7 @@ def counts_read(alarms, alerts):
     [(words, link)], the link None where a count was not read, which its words say. alerts: alerts_page(), or
     None; alarms: the counts over every endpoint, or None."""
     n = alarms_among(alerts) if alerts is not None else None
-    out = [(words.COUNT_ALARMS_UNREAD, None) if n is None else (words.strip_alarms(n), "/findings")]
+    out = [(words.COUNT_ALARMS_UNREAD, None) if n is None else (words.strip_alarms(n), findings_at("alarms"))]
     if alarms is None:
         return out + [(words.GLANCE_COUNTS_UNREAD, None), (words.COUNT_BROKEN_UNREAD, None)]
     return out + [(words.strip_said(state, count), listed_at(state)) for state, count in (
@@ -5788,8 +5842,7 @@ def alert_row(r, t):
 def server_row(row, t):
     """One of the server's own findings, as a row of the Overview: it holds no level, and its word says what
     it is."""
-    state = finding_shown(row)["state"]
-    known = state in ("alarm", "silent") or row["kind"] == "heard again"   # else a note: no mark (E-4)
+    state, known = finding_shown(row)["state"], server_marked(row)
     return {"mark": words.MARKS[state] if known else None, "exact": words.STATES[state], "tone": "other",
             "word": words.PLAIN[state] if known else words.NOTE, "said": words.server_short(row["kind"]),
             "lead": False, "subject": "", "name": row["endpoint"] or None,
@@ -5828,7 +5881,7 @@ def attention(alarms, lines, server, silent, broken, t, past):
     def of_read(said, read):   # F-2: counted from the endpoints read alone, and said so
         return said if alarms is not None else lambda count, shown_: said(count, shown_, read=len(read))
     kinds = (
-        (of_day, len(of_day), words.attention_alarms, "/findings"),
+        (of_day, len(of_day), words.attention_alarms, findings_at("alarms")),   # O-9
         ([endpoint_row(e, t, "silent", words.attention_silent(words.ago(t - seconds(e["heard"]))),
                        words.attention_silent_sub(e["beat"])) for e in silent],
          max(len(silent), counted["silent"]), of_read(words.attention_silents, silent), listed_at("silent")),
@@ -5845,9 +5898,9 @@ def attention(alarms, lines, server, silent, broken, t, past):
             beneath.append((said(total - len(taken), len(taken)), to))
     old = len(raised) + len(holes) - len(of_day) - len(holes_of_day)
     if old:
-        beneath.append((words.attention_day_old(old), "/findings"))
+        beneath.append((words.attention_day_old(old), findings_at("alarms")))
     if past:
-        beneath.append((words.attention_past(past, PAGE), "/findings"))
+        beneath.append((words.attention_past(past, PAGE), findings_at("alarms")))
     return {"rows": rows, "beneath": beneath}
 
 
