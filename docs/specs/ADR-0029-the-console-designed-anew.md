@@ -437,3 +437,46 @@ the commit that holds this amendment. Written down, under D-17:
   next task that touches that page.
 - K-3 (not measured). The read of the endpoints enrolled since a time has no index of its own on the time; on a
   database server with very many enrolments kept its cost is NOT measured.
+
+## Amendment L - what P15.4 builds: the Endpoints list, ruled line by line (2026-12-27)
+
+0.25.0 is on main. Decision 5 named the lists; the Table's pictures of the frame showed what is left of the old
+page in them: a table of twelve columns that runs past the page's edge, heads in the design's own words ("Its
+beat", "Address it reaches the console from"), states in capitals. Decision 13's task of the lists is made two:
+the Endpoints list here, the Alerts list after it. Taken under D-17, the commander's to overrule.
+
+- L-1 (what a row shows). In sight, six things, in this order: the state, with its mark and A-9's plain word;
+  the endpoint's name, as the link to its page; when it was last heard, as how long ago, with the exact time
+  beneath it in quiet ink; its policy's state, with its mark and plain word; its record - intact, or broken and
+  how many breaks; and how many things it cannot see. Everything else the row holds today - its host name, the
+  address it reaches the console from, its system, how often it reports, its engine, its group and the rest -
+  stays in the row, in a part of the row that opens by the browser's own means, named "More", each with a plain
+  label. No value the page shows today leaves the page.
+- L-2 (the plain words). A-9's for the states, the exact word as the mark's title. The table's heads: State;
+  Endpoint; Last heard; Policy; Record; Cannot see. Inside "More": Host name; Reaches the console from; System;
+  Reports every; Engine; Group; and the others by the same rule - what a person would call it, with the page's
+  older words kept as the label's title where a test or a person looks for them.
+- L-3 (the order, and the filters). By default the endpoints that need someone come first: the silent, then
+  those whose record is broken, then the rest, each by name. Above the table, one row of filters that are plain
+  links and one field, sent by GET so that a filtered list has an address of its own: All; Silent; Record
+  broken; Policy out of date; a group; and the page's "Find". The filter chosen is marked and said in the list's
+  head ("Silent endpoints, 3"). raqib2/server/store.py is in this task's scope for the order and the filters of
+  the endpoints' read alone - bound to the customer as it is, with no table, no column and no change of a
+  store's form - so that a silent endpoint is found among any number, and not only among the first two hundred
+  by name.
+- L-4 (how many, and the pages). The head says how many endpoints the list holds and which are shown ("1 to 200
+  of 1,240"), with links to the next and the one before, as plain links that keep the filter. Where the count
+  could not be read, that is said, never a number.
+- L-5 (nothing to show). The table keeps its head. Where the organisation holds no endpoint: the line the page
+  says today, and one link, to Add machines. Where a filter holds none: that no endpoint matches it, and one
+  link that clears it - never a word that all is well (Amendment G).
+- L-6 (it fits the page). At the widths the Table looks at - 1366 and 420 - no row runs past the page's edge.
+  Below a width of 800 a row is a small block of its own, its six things one beneath the other, each with its
+  label. A name that is long breaks; it is never cut.
+- L-7 (carried: the Overview's rows). With the read of L-3, the Overview's rows of silent and broken endpoints
+  are of all the customer's endpoints, and its sentence of "the first two hundred by name" goes (E-9's q-6). Add
+  machines' carried items of K-2 are built here too.
+- L-8 (tests). A test that holds a head's old word, a state in capitals in a row, or the order by name is
+  changed to L-1 to L-3 and named. A test that looks for a value anywhere in the page holds without change. New:
+  a silent endpoint past the first two hundred is first on the default list; each filter; a second customer's
+  endpoint on no list of the first (rule 11); the count not read.

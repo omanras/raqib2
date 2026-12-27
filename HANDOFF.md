@@ -1,22 +1,27 @@
-# HANDOFF - none open  (0.25.0 on main: the first run and Add machines; 2026-12-27)
+# HANDOFF - P15.4  (the console anew: the Endpoints list; ADR-0029 Amendment L; 2026-12-27)
 
-Task: none on main. Do not build here.
+Task: build ADR-0029 Amendment L, L-1 to L-8.
 
-Where things stand (docs/DECISIONS.md D-9 to D-24, T-1, T-2; CHANGELOG.md says what each number measured):
-  - main is 0.25.0: the console's new frame, its Overview, the first run that says where its code is, and
-    Add machines in three steps.
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
-    first. The console is made for Linux alone and says so elsewhere.
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4).
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment L is the task; A's A-9, G and K
+what it stands on); raqib2/server/templates/fleet.html, overview.html, enrolment.html, base.html; the
+function of raqib2/server/web.py that serves /fleet; the endpoints' read in raqib2/server/store.py.
 
-Next, under D-17, in this order:
-  1. The console anew, ADR-0029: the lists - Endpoints and Alerts with plain words, filters, fewer columns,
-     a read of the silent endpoints first, where Open leads on Alerts; then an endpoint's page; then the
-     other pages, the step of an output (H-1), and the old names outside the pages.
-  2. The cause of the tests T-2 names.
-  3. What docs/ROADMAP.md still holds.
+Scope: raqib2/server/templates/  raqib2/server/static/console.css  raqib2/server/web.py
+       raqib2/server/words.py  raqib2/server/store.py (L-3's order and filters of the endpoints' read)
+       tests/  docs/review/2026-12-27-P15.4-questions.md
 
-Scope:
-  (none)
+In order:
+1. L-3, L-4: the read's order and filters; the filters' links; how many, and the pages.
+2. L-1, L-2: what a row shows; "More"; the plain words.
+3. L-5, L-6: nothing to show; the page's widths.
+4. L-7: the Overview's rows of all; K-2's three. L-8: the tests, each change named.
+
+Rules: no script; nothing fetched from outside; no value or word the page shows today leaves the page; no
+address, act, guard or right changes; nothing kept, chained, sent or exported changes by a byte; rule 11 at
+every read; rule 4; no verdict of calm (Amendment G); no table, no column, no change of a store's form, no
+dependency. No existing test weakened or removed. No design answered locally. No real name, host or address;
+no path of this machine. Stop only programs you started. Not pushed.
+
+Exit: tools/gate.sh green both ways, the PostgreSQL way on the committed tree itself (write your paper
+before the gate; the gate's results in the commit's body alone); T-2 for the tests it names. ONE commit
+`landed: P15.4 ...` or `STOP: P15.4 ...`, the tree clean.
