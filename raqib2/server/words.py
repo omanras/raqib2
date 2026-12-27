@@ -61,7 +61,8 @@ STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break
 # ADR-0029 A-9: each state's plain word, beside its exact one above; the Endpoints list shows them (L-2)
 PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
          "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
-         "refused": "Policy refused", "none": "No policy", "lost": "Group missing"}
+         "refused": "Policy refused", "none": "No policy", "lost": "Group missing",
+         "unwatched": "Places not watched", "unsaid": "Not said"}   # M-6: what it said of its protected places
 
 # ADR-0029 A-5, D-8: the strip beneath the head of every page of a customer
 STRIP = "The organisation's endpoints now, and the alarms among its newest alerts"
@@ -133,7 +134,6 @@ ROW_FROM = "Reaches the console from"
 ROW_EVERY = "Reports every"
 ROW_HOLDS = "Policy it holds"
 ROW_REFUSED = "Why it refused"
-PLAIN_PLACES = {"unwatched": "Places not watched", "unsaid": "Not said"}   # beside STATES' exact ones
 # L-3: the filters, each by the store's own word (store.ENDPOINTS_ONLY): its link, and the list's head
 FLEET_FILTERS = "Filters of the list"
 FLEET_ALL = "All"
@@ -148,10 +148,24 @@ FLEET_NONE_MATCH = "No endpoint matches this filter."
 FLEET_NONE_FOUND = "No endpoint matches this filter and what was typed together."
 FLEET_CLEAR = "Clear the filter"
 FLEET_FIND_BY = "Name, address or system"
+FIND_NOT_TEXT = ("What was typed holds a character that is no part of a text (a control character): nothing "
+                 "was looked for, and no list is shown. Type it again.")
 PREVIOUS = "Previous"
 LOG_FLEET_COUNT_UNREAD = ("how many endpoints a list on the Endpoints page holds could not be read (a failure "
                           "of the kind %s): the page says so; this is said once for each kind while the "
                           "console runs (ADR-0029 L-4)")
+
+
+def find_too_long(taken, most):
+    """ADR-0029 M-4: the one bound of what is typed in the field, said as the field counts it."""
+    return ("Too long to find by: it takes %d of the field's %d places. A Latin letter or a digit takes one, "
+            "an Arabic letter two, other signs up to four. Nothing was looked for, and no list is shown: type "
+            "less of it." % (taken, most))
+
+
+def places_in_sight(count):
+    """M-5: a protected place not watched, in the row's own sight."""
+    return "%s: %d" % (PLAIN["unwatched"], count)
 
 
 def fleet_list(show=None, group=None, text=None):
@@ -4380,11 +4394,14 @@ MEANINGS = {
     "behind": "What it said it judges with is another word than its group's policy.",
     "refused": "Its engine refused its group's policy and holds the one before.",
     "none": "Its agent says nothing of policies.",
-    "lost": _sentence(POLICY_LOST)}
+    "lost": _sentence(POLICY_LOST),
+    # M-6: what it said of its protected places: fleet_unwatched, PLACES_NOT_SAID
+    "unwatched": "It has a protected place not watched - said NOT protected, or not said watched.",
+    "unsaid": PLACES_NOT_SAID}
 # A-7: which of the three marks each state stands with: seen, not seen, or an alarm
 MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", "never": "unseen",
          "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
-         "refused": "alarm"}
+         "refused": "alarm", "unwatched": "unseen", "unsaid": "unseen"}
 GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN)
 
 
@@ -4468,10 +4485,12 @@ def endpoints_said(count):
 def overview_bounds(most):
     """D-2, D-3: what the page's counts are counted over."""
     return ("The newest alerts are the first page of Alerts: at most %d of the endpoints' and %d of the "
-            "server's own. How many endpoints are reporting, silent or broken is counted over all of them, and "
-            "the rows of silent and broken ones are found among all of them; what is said of their policies "
-            "and of what they cannot see is read from the first %d as the Endpoints page lists them."
-            % (most, most, most))
+            "server's own. How many endpoints are reporting, silent or broken is counted over all of them. The "
+            "rows of silent endpoints, and those of broken records, are the first of the Endpoints page's two "
+            "lists of them, in the order it lists them: by name, and among the broken records the silent "
+            "endpoints first. Where there are more, how many stands beneath the rows, as a link to that list. "
+            "What is said of the endpoints' policies and of what they cannot see is read from the first %d as "
+            "the Endpoints page lists them." % (most, most, most))
 
 
 def overview_first(most):
@@ -4552,9 +4571,9 @@ ATTENTION_PAST_UNREAD = "How many alarms stand past the newest alerts could not 
 
 
 def attention_first_alone(most):
-    """F-2, L-7: where the counts of all could not be read."""
-    return ("The lines that count silent and broken endpoints are of the first %d as the Endpoints page lists "
-            "them: the counts of all the endpoints could not be read." % most)
+    """F-2, M-2: where the counts of all could not be read, and there are more than were read."""
+    return ("The lines that count silent and broken endpoints are of the first %d of each as the Endpoints "
+            "page lists them: the counts of all the endpoints could not be read." % most)
 
 
 # G-1: no row, and no verdict: the counts as they were read, each said as not read where it was not

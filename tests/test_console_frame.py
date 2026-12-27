@@ -87,10 +87,10 @@ def strip(text):
 
 def counts(silent, active, alarms=0, broken=0):
     """D-8: the alarms among the newest alerts first; E-4: the broken records after the silent endpoints; B-1:
-    none is said never to have reported."""
+    none is said never to have reported. ADR-0029 M-3: each opens the list it counts."""
     return [(words.strip_alarms(alarms), "alarm", "ALARM", "/findings"),
-            (words.strip_said("silent", silent), "unseen", "SILENT", "/fleet"),
-            (words.strip_said("break", broken), "unseen", "BREAK", "/fleet"),
+            (words.strip_said("silent", silent), "unseen", "SILENT", "/fleet?show=silent"),
+            (words.strip_said("break", broken), "unseen", "BREAK", "/fleet?show=broken"),
             (words.strip_said("active", active), "seen", "ACTIVE", "/fleet")]
 
 
@@ -470,7 +470,10 @@ TAKEN = {"active": ("heard within three of its own beats", words.fleet_heard(1))
                      words.POLICY_STATES_SAID),
          "none": ("its agent says nothing of policies", words.POLICY_STATES_SAID),
          "lost": ("Its group is not one this console keeps: it is given no policy, and no group's policy is "
-                  "taken for it.", words.POLICY_LOST)}
+                  "taken for it.", words.POLICY_LOST),
+         "unwatched": ("a protected place not watched - said NOT protected, or not said watched",
+                       words.fleet_unwatched(1, 1)),   # ADR-0029 M-6
+         "unsaid": (words.PLACES_NOT_SAID, words.PLACES_NOT_SAID)}
 
 
 def test_the_glossary_gives_each_plain_word_its_exact_one_and_a_sentence_taken_from_the_pages(alpha):
@@ -481,7 +484,8 @@ def test_the_glossary_gives_each_plain_word_its_exact_one_and_a_sentence_taken_f
     rows = {plain: (html.unescape(exact), html.unescape(meaning)) for plain, exact, meaning in found}
     ruled = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
              "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
-             "refused": "Policy refused", "none": "No policy", "lost": "Group missing"}   # A-9
+             "refused": "Policy refused", "none": "No policy", "lost": "Group missing",   # A-9
+             "unwatched": "Places not watched", "unsaid": "Not said"}   # M-6
     assert words.PLAIN == ruled and set(TAKEN) == set(ruled)
     for key, plain in ruled.items():
         exact, meaning = rows.pop(plain)

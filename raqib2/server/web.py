@@ -1483,7 +1483,7 @@ class Console:
         if alarms is None:
             items.append({"to": "/fleet", "state": "silent", "count": None, "said": words.STRIP_UNREAD})
         else:   # the store holds an endpoint from its enrolment, a hearing: none is never heard (B-1)
-            items += [{"to": "/fleet", "state": state, "count": n, "said": words.strip_said(state, n)}
+            items += [{"to": listed_at(state), "state": state, "count": n, "said": words.strip_said(state, n)}
                       for state, n in (("silent", alarms["silent"]), ("break", alarms["broken"]),
                                        ("active", alarms["endpoints"] - alarms["silent"]))]
         return [dict(i, mark="unseen" if i["count"] is None else words.MARKS[i["state"]]) for i in items]
@@ -2467,8 +2467,10 @@ class Console:
             return self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
         alarms = read("endpoints counted", lambda: self.store.alarms(seat.tenant, at))
         alerts = read("newest alerts", lambda: self.alerts_page(seat))
-        fleet = read("endpoints", lambda: self.fleet_page(seat, at))   # L-7: the silent first, of all there are
+        fleet = read("endpoints", lambda: self.fleet_page(seat, at))
         held, more = fleet if fleet is not None else (None, False)
+        silent, broken = [read("endpoints", lambda only=only: self.fleet_page(seat, at, only=only))
+                          for only in ("silent", "broken")]   # M-2: the rows, by the list's own two filters
         names = [e["name"] for e in held or ()]
         states = read("policies", lambda: self.store.policy_states(seat.tenant, names)) if (
             held is not None) else None
@@ -2484,11 +2486,15 @@ class Console:
             past = max(0, total - alarms_among(alerts)) if total is not None else None
         return self.page(
             "overview.html", seat, "overview", alarms=alarms, alerts=alerts, most=PAGE,
-            needs=attention(alarms, lines, server, held, t, past),
+            needs=attention(alarms, lines, server, *(got and got[0] for got in (silent, broken)), t, past),
             read={"alerts": alerts is not None, "counts": alarms is not None, "endpoints": held is not None,
-                  "places": places is not None, "timer": timer is not None, "past": past is not None},
+                  "rows": silent is not None and broken is not None, "places": places is not None,
+                  "timer": timer is not None, "past": past is not None},
             counted=counts_read(alarms, alerts),
-            older=older, first=more, timer=timer,
+            older=older, first=more, timer=timer, cut=any(got and got[1] for got in (silent, broken)),
+            numbers=[(state, count, listed_at(state)) for state, count in (
+                ("active", alarms["endpoints"] - alarms["silent"]), ("silent", alarms["silent"]))] if (
+                    alarms is not None) else None,
             policies=policies_counted(held, states) if states is not None else None,
             latest=latest(lines, server, t) if alerts is not None else None,
             unseen=unseen_kinds(held or (), places, lines), holds=bool(held),
@@ -2528,29 +2534,30 @@ class Console:
         """ADR-0029 Amendment L: the Endpoints list. What of the address chooses the list is taken from fixed
         words - show, of words.FLEET_SHOWN; among, of store.ENDPOINTS_FIRST, which beside a name (after, before)
         is a place in it - and from the tenant's own groups (group): anything else is refused in words, 400, and
-        no list is read. q: what was typed, as before."""
+        no list is read. q: what was typed; M-4: what cannot be looked for is refused beside its field, 400, and
+        no list is read either - never the whole list as if nothing was typed."""
         at = now()
         t = seconds(at)
         alarms = self.store.alarms(seat.tenant, at)
         groups = {g["id"]: g["name"] for g in self.store.group_list(seat.tenant)}
-        q = request.query_params.get("q", "").strip()
-        q = q if q and name_problem(q) is None else None
+        q, typed, wrong = find_typed(request.query_params.get("q", ""))
         show, group, among = (request.query_params.get(key) or None for key in ("show", "group", "among"))
         known = (show is None or show in words.FLEET_SHOWN) and (group is None or group in groups) and (
             among is None or among in store.ENDPOINTS_FIRST)
         if not known:
             show = group = among = None
+        listed = known and wrong is None
         chosen = {"search": q, "only": show, "group": group}
         after, before = ((among, name) if among and name else None for name in (
             name_param(request, "after"), name_param(request, "before")))
         before = before if after is None else None
-        held, more = self.fleet_page(seat, at, after=after, before=before, **chosen) if known else ([], False)
+        held, more = self.fleet_page(seat, at, after=after, before=before, **chosen) if listed else ([], False)
         if (before and not more) or (after and not held):   # come to the list's start, or past its end
             after = before = None   # from its start, whole
             held, more = self.fleet_page(seat, at, **chosen)
         placed, past = after or before, bool(before) or more
         counted = self.part_read(lambda: self.fleet_counted(seat, at, held, placed, past, chosen),
-                                 words.LOG_FLEET_COUNT_UNREAD, stop=store.Busy) if known else None
+                                 words.LOG_FLEET_COUNT_UNREAD, stop=store.Busy) if listed else None
         states = self.store.policy_states(seat.tenant, [e["name"] for e in held])   # ADR-0012 decision 6
         seen = self.places_counted(seat, names={e["name"] for e in held})   # ADR-0014 E-4: the whole fleet's
         rows = []
@@ -2563,24 +2570,25 @@ class Console:
                          "breaks": words.many(e["breaks"], "break") if e["breaks"] else None,
                          "engine": e["engine"], "policy": policy_shown(states.get(e["name"])),
                          "blind": blind_named(e["blind"]), "names": bool(e["blind"]), "host": e["host"],
-                         "address": e["address"], "os": e["os"], "places": seen["rows"].get(e["name"])})
+                         "address": e["address"], "os": e["os"], "places": seen["rows"].get(e["name"]),
+                         "unwatched": unwatched_of(seen["rows"].get(e["name"]))})
 
         def place(key, e):
             return fleet_at(show, group, q, among=e["first"], **{key: e["name"]})
         said = words.fleet_list(show, groups.get(group), q)
         return self.page(
-            "fleet.html", seat, "fleet", 200 if known else 400, rows=rows, alarms=alarms, known=known,
+            "fleet.html", seat, "fleet", 200 if listed else 400, rows=rows, alarms=alarms, listed=listed,
             message=None if known else words.FLEET_FILTER_UNKNOWN, tone="calm" if known else "alarm",
-            timer=self.timer_said(seat, t), q=q or "", show=show, group=group,
+            timer=self.timer_said(seat, t), q=typed, wrong=wrong, show=show, group=group,
             filters=[{"said": link, "to": fleet_at(word, group, q), "here": word == show}
                      for word, (link, _head) in words.FLEET_SHOWN.items()],
             groups=[{"said": name, "to": fleet_at(show, id_, q), "here": id_ == group}
                     for id_, name in groups.items()],
-            chosen=bool(show or group or q), chosen_group=groups.get(group),
+            chosen=not known or bool(show or group or typed), chosen_group=groups.get(group),
             head=said if counted is None else words.fleet_count(said, counted[1]),
             range=words.fleet_range(counted[0] + 1, counted[0] + len(rows), counted[1]) if (
                 counted and rows) else None,
-            unread=known and counted is None,
+            unread=listed and counted is None,
             previous=place("before", held[0]) if placed and held else None,
             more=place("after", held[-1]) if past and held else None,
             unwatched=seen["count"], apart=seen["apart"])
@@ -5714,6 +5722,32 @@ def fleet_at(show=None, group=None, text=None, **place):
     return "/fleet" + ("?" + urllib.parse.urlencode(asked) if asked else "")
 
 
+LISTED = {"silent": "silent", "break": "broken"}   # M-3: a counted state, and the filter of the list it counts
+
+
+def listed_at(state):
+    """M-3: the address of the list a count of endpoints counts, by the state it counts."""
+    return fleet_at(LISTED.get(state))
+
+
+def unwatched_of(places):
+    """M-5: how many protected places of an endpoint are not watched (places_seen), as its "More" counts them; 0
+    where its system has none, or it was not read."""
+    return places["count"] if places is not None and not places["apart"] else 0
+
+
+def find_typed(text):
+    """ADR-0029 M-4: what was typed in the list's Find: (the text to look for, or None: nothing to; the text as
+    its field shows it again, a control character in its mark's place; why it is refused, in words, or None).
+    The bound is one, the store's own of a name, counted here alone: the field itself cuts nothing."""
+    text = text.strip()
+    if not text or name_problem(text) is None:
+        return text or None, text, None
+    size = len(text.encode("utf-8", "surrogatepass"))
+    return None, "".join("\ufffd" if ord(ch) < 32 or ord(ch) == 127 else ch for ch in text), (
+        words.find_too_long(size, store.NAME) if size > store.NAME else words.FIND_NOT_TEXT)
+
+
 def server_alarm(row):
     """Whether one of the server's own findings is an alarm as Findings marks it (finding_shown): a silence is
     said as silence, by its endpoint's own state."""
@@ -5734,7 +5768,7 @@ def counts_read(alarms, alerts):
     out = [(words.COUNT_ALARMS_UNREAD, None) if n is None else (words.strip_alarms(n), "/findings")]
     if alarms is None:
         return out + [(words.GLANCE_COUNTS_UNREAD, None), (words.COUNT_BROKEN_UNREAD, None)]
-    return out + [(words.strip_said(state, count), "/fleet") for state, count in (
+    return out + [(words.strip_said(state, count), listed_at(state)) for state, count in (
         ("active", alarms["endpoints"] - alarms["silent"]), ("silent", alarms["silent"]),
         ("break", alarms["broken"]))]
 
@@ -5771,14 +5805,14 @@ def endpoint_row(e, t, state, said, sub):
             "href": endpoint_at(e["name"]), "at": e["heard"], "sub": sub, "open": endpoint_at(e["name"])}
 
 
-def attention(alarms, lines, server, held, t, past):
+def attention(alarms, lines, server, silent, broken, t, past):
     """D-3, E-3: what needs attention, the most pressing first - the alarms among the newest alerts (lines:
     shown(); server: the server's findings) received in the last RECENT seconds by the server's clock, the
-    highest level first and the newest first in each, ALARMS_MOST at most; the silent endpoints, the latest
-    to fall silent first; the broken records; the holes in capture of the same time: NEEDS_MOST rows in all.
-    held: the endpoints read, or None; alarms: the counts over every endpoint, or None; past: how many alarms
-    stand past the newest alerts, or None. {rows, beneath: [(words, link)], what the rows do not show, a line
-    for each kind there is of it - none where nothing is}."""
+    highest level first and the newest first in each, ALARMS_MOST at most; the silent endpoints; the broken
+    records; the holes in capture of the same time: NEEDS_MOST rows in all. silent, broken (M-2): the first of
+    the Endpoints page's own list of each, in its order, or None: not read; alarms: the counts over every
+    endpoint, or None; past: how many alarms stand past the newest alerts, or None. {rows, beneath: [(words,
+    link)], what the rows do not show, a line for each kind there is of it - none where nothing is}."""
     def recent(at):
         return t - seconds(at) <= RECENT
     raised = [(LEVEL_ORDER.get(r["severity"], 1), alert_row(r, t)) for r in lines if r["kind"] != "hole"]
@@ -5788,21 +5822,20 @@ def attention(alarms, lines, server, held, t, past):
     holes = [alert_row(r, t) for r in lines if r["kind"] == "hole"]
     of_day = [row for _level, row in raised if recent(row["at"])]
     holes_of_day = [row for row in holes if recent(row["at"])]
-    silent = sorted((e for e in held or () if state_of(e["heard"], e["quiet"], t) == "silent"),
-                    key=lambda e: e["quiet"], reverse=True)
-    broken = [e for e in held or () if e["breaks"]]
-    counted = alarms or {"silent": 0, "broken": 0}   # over every endpoint, past those read by name
+    silent, broken = silent or (), broken or ()
+    counted = alarms or {"silent": 0, "broken": 0}   # over every endpoint, past those read
 
-    def of_read(said):   # F-2: counted from the endpoints read alone, and said so
-        return said if alarms is not None else lambda count, shown_: said(count, shown_, read=len(held or ()))
+    def of_read(said, read):   # F-2: counted from the endpoints read alone, and said so
+        return said if alarms is not None else lambda count, shown_: said(count, shown_, read=len(read))
     kinds = (
         (of_day, len(of_day), words.attention_alarms, "/findings"),
         ([endpoint_row(e, t, "silent", words.attention_silent(words.ago(t - seconds(e["heard"]))),
                        words.attention_silent_sub(e["beat"])) for e in silent],
-         max(len(silent), counted["silent"]), of_read(words.attention_silents), "/fleet"),
+         max(len(silent), counted["silent"]), of_read(words.attention_silents, silent), listed_at("silent")),
         ([endpoint_row(e, t, "break", words.ATTENTION_BROKEN, "%s; %s" % (
             words.attention_broken_sub(e["breaks"]), words.heard_ago(words.ago(t - seconds(e["heard"])))))
-          for e in broken], max(len(broken), counted["broken"]), of_read(words.attention_brokens), "/fleet"),
+          for e in broken], max(len(broken), counted["broken"]), of_read(words.attention_brokens, broken),
+         listed_at("break")),
         (holes_of_day, len(holes_of_day), words.attention_holes, "/findings"))
     rows, beneath = [], []
     for of_kind, total, said, to in kinds:

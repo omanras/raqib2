@@ -1,8 +1,10 @@
 {% extends "base.html" %}
+{% from "parts.html" import not_policys %}
 {% macro state(name, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
 {% macro line(name, plain, said) %}<p{% if name != "active" %} role="alert"{% endif %}><span class="state state-{{ name }}" title="{{ w.STATES[name] }}">{{ plain }}</span> <span>{{ said }}</span></p>{% endmacro %}
 {% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
 {% macro pages() %}{% if previous %} <a href="{{ previous }}">{{ w.PREVIOUS }}</a>{% endif %}{% if more %} <a href="{{ more }}">{{ w.NEXT }}</a>{% endif %}{% endmacro %}
+{% macro none_heard() %}<p class="notice alarm" role="alert"><span class="state state-never" title="{{ w.STATES.never }}">{{ w.PLAIN.never }}</span> {{ w.FLEET_EMPTY }} <a href="/enrolment">{{ w.TITLES["enrolment"] }}</a></p>{% endmacro %}
 {% block body %}
 {% if timer %}
 <p class="notice alarm" role="alert"><span class="state state-alarm" title="{{ w.STATES["alarm"] }}">{{ w.PLAIN["alarm"] }}</span> {{ timer }}</p>
@@ -11,13 +13,13 @@
 <div class="of-all">
 {% if alarms.silent %}{{ line("silent", w.PLAIN["silent"], w.fleet_silent(alarms.silent, alarms.endpoints)) }}{% else %}{{ line("active", w.PLAIN["active"], w.fleet_heard(alarms.endpoints)) }}{% endif %}
 {% if alarms.broken %}{{ line("break", w.PLAIN["break"], w.fleet_broken(alarms.broken, alarms.endpoints)) }}{% endif %}
-{% if unwatched %}{{ line("unwatched", w.PLAIN_PLACES["unwatched"], w.fleet_unwatched(unwatched, alarms.endpoints)) }}{% endif %}
+{% if unwatched %}{{ line("unwatched", w.PLAIN["unwatched"], w.fleet_unwatched(unwatched, alarms.endpoints)) }}{% endif %}
 {% if apart %}<p><span>{{ w.fleet_apart(apart) }}</span></p>{% endif %}
 </div>
 {% endif %}
 <div class="filters">
 <nav aria-label="{{ w.FLEET_FILTERS }}">
-<a href="/fleet" title="{{ w.SEARCH_ALL }}"{% if known and not chosen %} class="here" aria-current="true"{% endif %}>{{ w.FLEET_ALL }}</a>
+<a href="/fleet" title="{{ w.SEARCH_ALL }}"{% if not chosen %} class="here" aria-current="true"{% endif %}>{{ w.FLEET_ALL }}</a>
 {% for f in filters %}
 <a href="{{ f.to }}"{% if f.here %} class="here" aria-current="true"{% endif %}>{{ f.said }}</a>
 {% endfor %}
@@ -33,11 +35,12 @@
 <form method="get" action="/fleet" class="search">
 {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
 {% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
-<input name="q" type="search" maxlength="200" value="{{ q }}" aria-label="{{ w.SEARCH_LABEL }}" title="{{ w.SEARCH_LABEL }}" placeholder="{{ w.FLEET_FIND_BY }}">
+<input name="q" type="search" value="{{ q }}"{% if wrong %} aria-invalid="true" aria-describedby="find-wrong"{% endif %} aria-label="{{ w.SEARCH_LABEL }}" title="{{ w.SEARCH_LABEL }}" placeholder="{{ w.FLEET_FIND_BY }}">
 <button type="submit">{{ w.FLEET_FIND }}</button>
+{% if wrong %}<p class="unread-part" id="find-wrong" role="alert"><span class="mark unseen" aria-hidden="true"></span> <span>{{ wrong }}</span></p>{% endif %}
 </form>
 </div>
-{% if known %}
+{% if listed %}
 <div class="list-head">
 <h2 id="list">{{ head }}</h2>
 {% if unread %}
@@ -63,7 +66,7 @@
 {{ field(w.ROW_HEARD, w.HEARD) }}<dd>{{ told(w.silent_since, r.heard|kept) }}</dd>
 {% endif %}
 {{ field(w.HOST) }}<dd class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
-{{ field(w.ROW_FROM, w.ADDRESS) }}<dd class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
+{{ field(w.ROW_FROM, w.ADDRESS) }}<dd class="mono whole">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
 {{ field(w.OS) }}<dd class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
 {{ field(w.ROW_EVERY, w.BEAT) }}<dd title="{{ r.beat }}">{{ r.every }}</dd>
 {{ field(w.ENGINE) }}<dd class="mono">{{ r.engine }}</dd>
@@ -74,21 +77,24 @@
 {% if r.policy.state == "behind" %}
 {{ field(w.POLICY_GROUP_WORD) }}<dd><span class="mono">{{ r.policy.word }}</span> <span class="quiet">{{ told(w.behind_since, r.policy.since|kept) }}</span></dd>
 {% endif %}
-{% if r.policy.state == "refused" %}
+{% if r.policy.state == "refused" and r.policy.refused %}
 {{ field(w.ROW_REFUSED, w.POLICY_REFUSAL) }}<dd>{{ r.policy.refused.why }}</dd>
 {% endif %}
-{{ field(w.PLACES_COLUMN) }}<dd>{% if r.places is none %}<span class="quiet">-</span>{% elif r.places.apart %}<span class="quiet">{{ r.places.apart }}</span>{% elif r.places.count %}{{ state("unwatched", w.places_unwatched_count(r.places.count)) }}{% elif r.places.said is none %}{{ state("unsaid", w.PLAIN_PLACES["unsaid"]) }}{% elif r.places.named or r.places.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}</dd>
+{% if r.policy.not_policy %}
+{{ field(w.NOT_POLICY_SHOWN) }}<dd>{{ not_policys(r.policy, w) }}</dd>
+{% endif %}
+{{ field(w.PLACES_COLUMN) }}<dd>{% if r.places is none %}<span class="quiet">-</span>{% elif r.places.apart %}<span class="quiet">{{ r.places.apart }}</span>{% elif r.places.count %}{{ state("unwatched", w.places_unwatched_count(r.places.count)) }}{% elif r.places.said is none %}{{ state("unsaid") }}{% elif r.places.named or r.places.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}</dd>
 </dl>
 </details></td>
 <td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
-<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}</td>
+<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}{% if r.policy.not_policy %} <span class="exact">{{ state("alarm") }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}</td>
 <td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ state("break") }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ state("whole") }}{% endif %}</td>
-<td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}</td>
+<td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ state("unwatched", w.places_in_sight(r.unwatched)) }}</span>{% endif %}</td>
 </tr>
 {% else %}
 <tr><td colspan="6" class="none">
 {% if not alarms.endpoints %}
-<p class="notice alarm" role="alert"><span class="state state-never" title="{{ w.STATES.never }}">{{ w.PLAIN.never }}</span> {{ w.FLEET_EMPTY }} <a href="/enrolment">{{ w.TITLES["enrolment"] }}</a></p>
+{{ none_heard() }}
 {% endif %}
 {% if chosen %}
 <p>{{ w.FLEET_NONE_MATCH if not q else w.FLEET_NONE_FOUND if show or group else w.SEARCH_NONE }} <a href="/fleet">{{ w.FLEET_CLEAR }}</a></p>
@@ -99,6 +105,8 @@
 </table>
 </div>
 {% if previous or more %}<p class="pager">{{ pages() }}</p>{% endif %}
+{% elif not alarms.endpoints %}
+{{ none_heard() }}
 {% endif %}
 {% endblock %}
 {% block about %}

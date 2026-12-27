@@ -501,8 +501,9 @@ td button:hover, .out button:hover, .pager button:hover, .withdrawing button:hov
   box-shadow: 0 6px 20px var(--shade);
 }
 .choose li { padding: 0.2rem 0; overflow-wrap: anywhere; }
-.filters form.search { flex-wrap: nowrap; align-items: center; gap: 0.6rem; margin: 0; }
-.filters input { min-width: 0; width: 15rem; }
+.filters form.search { flex: 0 1 auto; min-width: 0; align-items: center; gap: 0.6rem; margin: 0; }
+.filters input { flex: 0 1 15rem; min-width: 0; }
+.filters form.search > p { flex: 1 1 100%; max-width: 60ch; margin: 0; }
 .list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.25rem; margin: 0 0 0.6rem; }
 .list-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .list-head p { margin: 0; }
@@ -514,20 +515,26 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
 .fleet th:nth-child(1) { width: 7.6rem; }
 .fleet th:nth-child(3) { width: 15.2rem; }
 .fleet th:nth-child(4), .fleet th:nth-child(5) { width: 9.6rem; }
-.fleet th:nth-child(6) { width: 8.4rem; }
+.fleet th:nth-child(6) { width: 9.6rem; }
 .fleet td { overflow-wrap: anywhere; }
 .fleet .state { white-space: normal; }
 .fleet td:nth-child(2) > a { font-weight: 600; }
 .exact { display: block; color: var(--quiet); font-size: 0.92em; }
+.also { display: block; }
+.also .state { align-items: baseline; }
 .row-more > summary { cursor: pointer; width: fit-content; color: var(--quiet); font-size: 0.92em; }
-.row-more dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: 0.2rem 0.8rem; margin: 0.4rem 0 0.3rem; font-size: 0.94em; }
+/* M-8: opened, it lies across its own column and the next, beneath the two lines the next one holds, so that a time
+   or an address stands whole on its line */
+.row-more dl { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: 0.2rem 0.8rem; width: calc(100% + 15.2rem); margin: 0.4rem 0 0.3rem; font-size: 0.94em; }
+.row-more time { display: inline-block; }   /* it goes to the next line whole */
+.row-more .whole { white-space: nowrap; }
 .row-more dt { color: var(--quiet); overflow-wrap: break-word; }
 .row-more dd { margin: 0; min-width: 0; }
 .fleet .none p { margin: 0.2rem 0; padding: 0; border: 0; background: none; }
 /* L-6: where the list is too narrow for six columns a row is a small block, each thing beneath the other with its
-   label. The list's own width is asked, not the window's: below a window of 800 it is never wider than 52rem, and
-   beside the places at the side it is as narrow in a window somewhat wider */
-@container (max-width: 52rem) {
+   label. The list's own width is asked, not the window's: below a window of 800 it is always a block, and it is one
+   up to a window of about 1240, where the places at the side leave the name less room than it needs */
+@container (max-width: 63rem) {
   .fleet-list .fleet, .fleet tbody, .fleet tr, .fleet td { display: block; }
   .fleet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .fleet tbody tr { padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
@@ -538,6 +545,18 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
   .fleet tbody td.none:before { content: none; }
   .fleet tbody tr > :first-child { box-shadow: none; }
   .fleet tbody tr.row-silent { box-shadow: inset 3px 0 0 var(--unseen); }
+  .row-more dl { width: auto; }
+}
+@container (max-width: 34rem) {   /* a label above its value, which has the line to itself */
+  .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .row-more dd { margin-bottom: 0.35rem; }
+  .row-more .whole { white-space: normal; }
+}
+/* M-8: where the filters take more than one line the groups open in the page's own flow, never past its edge */
+@media (max-width: 1099px) {
+  .choose { flex: 1 1 100%; min-width: 0; }
+  .choose > summary { width: fit-content; }
+  .choose > ul { position: static; width: auto; max-width: none; margin-top: 0.35rem; box-shadow: none; }
 }
 
 /* the pages before a session, and the error page: the same colours and faces */

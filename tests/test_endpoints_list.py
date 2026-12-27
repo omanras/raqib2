@@ -3,7 +3,9 @@ someone first, its filters, its places and its count (L-3, L-4), on SQLite and o
 RAQIB2_TEST_DATABASES names, each true to the judgement a page shows; the six things a row shows and the rest in
 its "More" (L-1, L-2); the filters' links, the head and the pages (L-3, L-4); nothing to show (L-5); the
 stylesheet's own words for the page's widths (L-6: how it looks is judged by no test); and a second customer's
-endpoints on no list of the first (rule 11)."""
+endpoints on no list of the first (rule 11). Amendment M (P15.4b): no endpoint's words take a page away (M-1);
+the Overview's rows by the list's own two filters (M-2); a Find that cannot be used said beside its field (M-4);
+a protected place not watched in the row's sight (M-5); none heard said whatever was asked (M-7)."""
 
 import html
 import logging
@@ -13,7 +15,7 @@ import pytest
 
 import server_fixtures as fx
 import test_identity
-from raqib2.server import policy, store, web, words
+from raqib2.server import api, policy, store, web, words
 from test_console_frame import about, between, body, css
 from test_overview import failing, said
 from test_server_web import (add_account, alpha, client, clock, escaped, fast_digests, first_run,  # noqa: F401
@@ -437,6 +439,13 @@ def test_an_empty_list_keeps_its_head_says_why_and_gives_one_link_and_never_that
     assert empty_of(text) == ("%s %s %s" % (words.PLAIN["never"], words.FLEET_EMPTY, words.TITLES["enrolment"]),
                               ["/enrolment"])
     assert head_of(text) == ("All endpoints, 0", "")
+    for query in ("?show=silent", "?q=none-such", "?show=made-up", "?group=" + OTHER,
+                  "?q=" + "x" * 201):   # M-7
+        page = c.get("/fleet" + query)
+        heard_none = re.findall(r'<p class="notice alarm" role="alert"><span class="state state-never"[^>]*>'
+                                r'([^<]*)</span> ([^<]*) <a href="([^"]*)">', body(page.text))
+        assert heard_none == [(words.PLAIN["never"], words.FLEET_EMPTY, "/enrolment")], query
+        assert page.status_code == (200 if query in ("?show=silent", "?q=none-such") else 400), query
     heard(alpha["store"], alpha["tenant"], "a.example", alpha["clock"]())
     for query, why in (("?show=silent", words.FLEET_NONE_MATCH), ("?show=broken", words.FLEET_NONE_MATCH),
                        ("?show=behind", words.FLEET_NONE_MATCH), ("?q=none-such", words.SEARCH_NONE),
@@ -463,10 +472,19 @@ def test_no_row_runs_past_the_page_by_the_stylesheet_s_own_widths_and_a_narrow_r
     fixed = sum(float(width) * (2 if "," in one else 1) for one, width in re.findall(
         r"\n(\.fleet th:nth-child[^{]*)\{ width: ([0-9.]+)rem; \}", text)) * rem
     assert 1366 - (side + 2 * wide) * rem - fixed > 200   # what is left for the name
-    block = text.split("@container (max-width: 52rem) {", 1)[1].split("\n}", 1)[0]
+    assert bound - fixed > 150   # nor is the name's column pressed to nothing in the narrowest table
+    block = text.split("@container (max-width: 63rem) {", 1)[1].split("\n}", 1)[0]
     assert ".fleet tr, .fleet td { display: block; }" in block and "content: attr(data-label)" in block
     part = text.split("/* the Endpoints list (ADR-0029 Amendment L)", 1)[1].split("/* the pages before", 1)[0]
-    assert "text-overflow" not in part and "nowrap;" not in part.replace("flex-wrap: nowrap;", "")
+    whole = ".row-more .whole { white-space: nowrap; }"   # M-8: an address on one line, and a time as one piece
+    assert whole in part and "text-overflow" not in part and "nowrap" not in part.replace(whole, "")
+    assert ".row-more time { display: inline-block; }" in part
+    assert ".row-more .whole { white-space: normal; }" in part.split("34rem) {", 1)[1]
+    over = float(re.search(r"\.row-more dl \{[^}]*width: calc\(100% \+ ([0-9.]+)rem\)", part).group(1))
+    heard_ = float(re.search(r"\.fleet th:nth-child\(3\) \{ width: ([0-9.]+)rem; \}", part).group(1))
+    assert over == heard_ and ".row-more dl { width: auto; }" in block   # opened: across the next column alone
+    flow = part.split("@media (max-width: 1099px) {", 1)[1]   # M-8: the groups in the page's flow, not over it
+    assert re.search(r"\.choose > ul \{ position: static; width: auto; max-width: none;", flow)
 
 
 # --- rule 11 ---
@@ -508,12 +526,182 @@ def test_a_second_customer_s_endpoints_are_on_no_list_of_the_first(url, clock):
 
 # --- L-7: the Overview's rows ---
 
-def test_where_the_silent_are_more_than_one_page_reads_the_overview_s_rows_and_counts_agree(alpha, monkeypatch):
-    monkeypatch.setattr(web, "PAGE", 3)
+def needing(text):
+    """The endpoints of the Overview's rows, in their order, and the lines beneath them: (words, address)."""
+    part = between(text, 'aria-labelledby="needs"', "</section>")
+    return "".join(re.findall(r'<li class="need".*?<a href="/endpoint\?name=([a-z])', part, re.S)), [
+        (html.unescape(line), html.unescape(to)) for to, line in re.findall(
+            r'<li><a href="([^"]*)">([^<]*)</a></li>', part)]
+
+
+def test_the_overview_s_rows_are_the_first_of_the_list_s_own_two_filters_and_the_rest_a_link_to_them(
+        alpha, monkeypatch):
+    """M-2: of all the endpoints, though more are silent than one page reads; and what the page says of it."""
     organised(alpha)
-    text = alpha["client"].get("/overview").text
-    assert [n[0] for n in re.findall(r'<li class="need".*?<a href="/endpoint\?name=([a-z])', text, re.S)] == [
-        "b", "d", "f", "d"]   # each silent one of all, then the broken among those read
-    assert "1 more broken record" in said(text) and "by name" not in said(text)
+    c = alpha["client"]
+    for size, rows, more in ((200, "bdfdc", []), (3, "bdfdc", []), (2, "bddc", [
+            ("1 more silent endpoint", "/fleet?show=silent")])):
+        monkeypatch.setattr(web, "PAGE", size)
+        text = c.get("/overview").text
+        assert needing(text) == (rows, more), size
+        for query in ("silent", "broken"):
+            listed = "".join(n[0] for n in rows_of(c.get("/fleet?show=" + query).text))
+            assert listed in rows, query   # the same endpoints in the same order as that list's first page
+    monkeypatch.setattr(web, "PAGE", 200)
+    monkeypatch.setattr(web, "NEEDS_MOST", 3)
+    assert needing(c.get("/overview").text) == ("bdf", [
+        ("2 broken records not shown here", "/fleet?show=broken")])
+    monkeypatch.setattr(web, "NEEDS_MOST", 2)
+    text = c.get("/overview").text
+    assert needing(text) == ("bd", [("1 more silent endpoint", "/fleet?show=silent"),
+                                    ("2 broken records not shown here", "/fleet?show=broken")])
+    assert escaped(words.overview_bounds(200)) in about(text)
+    assert "first of the Endpoints page's two lists of them" in words.overview_bounds(200)
+    monkeypatch.setattr(web, "PAGE", 2)   # and where the counts of all are not read, the lines say of how many
     failing(monkeypatch, "alarms")
-    assert escaped(words.attention_first_alone(3)) in alpha["client"].get("/overview").text
+    assert escaped(words.attention_first_alone(2)) in c.get("/overview").text
+
+
+def test_past_two_hundred_silent_endpoints_a_broken_one_that_reports_is_still_read_and_counted(alpha):
+    """M-2, the review's own: more silent endpoints than one page reads."""
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    for n in range(web.PAGE + 5):
+        heard(s, tenant, "s-%03d.example" % n, at(), beat=20)
+    heard(s, tenant, "a-broken.example", at(), breaks=1)
+    at.t += 61
+    text = alpha["client"].get("/overview").text
+    assert needing(text) == ("s" * 8, [("197 more silent endpoints", "/fleet?show=silent"),
+                                       ("1 broken record not shown here", "/fleet?show=broken")])
+    assert [n for n in rows_of(alpha["client"].get("/fleet?show=broken").text)] == ["a-broken.example"]
+
+
+# --- M-1: no endpoint's words take a page away ---
+
+def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_not(alpha):
+    """M-1, the must: each way an endpoint can say what it holds, what it refused and that the rules in force
+    are not the policy's, in a group kept, in another and in one not kept - on the list, on its group's page and
+    on its own."""
+    s, tenant, at, c = alpha["store"], alpha["tenant"], alpha["clock"], alpha["client"]
+    old = s.policy_add(tenant, store.ALL, 1, DOCUMENT, at(), WHO)["word"]
+    word = s.policy_add(tenant, store.ALL, 2, DOCUMENT, at(), WHO)["word"]
+    s.group_add(tenant, LAB, "lab", at(), WHO)
+    s.group_add(tenant, OTHER, "gone", at(), WHO)
+    labs = s.policy_add(tenant, LAB, 1, DOCUMENT, at(), WHO)["word"]
+    whys = {"plain": "its engine says no", "own": store.NOT_POLICY_SAID + "a made-up <why>",
+            "before": store.NOT_POLICY_BEFORE + ": a made-up <why>"}
+    made_ = {}
+    for group in (store.ALL, LAB, OTHER):
+        for holds in (old, word, labs, None):
+            for of in (None, old, word, labs):
+                for kind in ("plain", "own", "before") if of and holds else (None,):
+                    if of and not holds:
+                        continue
+                    given = {"off": []}
+                    if of:   # as the beat's own reading takes it (api.said_of), by either of its two fields
+                        given["not_policy" if kind == "own" else "refused"] = {"policy": of, "why": whys[kind]}
+                    name = "e-%03d.example" % len(made_)
+                    made_[name] = (group, holds, of, kind)
+                    heard(s, tenant, name, at(), beat=20 if len(made_) % 2 else 3600, policy_=holds or "none",
+                          said=api.said_of(given) if holds else None)
+                    if group != store.ALL:
+                        s.endpoint_move(tenant, name, group, at(), WHO)
+    fx.tamper(fx.store_url(s, tenant), lambda st: st.delete(st.GROUPS).where(st.GROUPS.c.id == OTHER))
+    assert len(made_) == 3 * (3 * (1 + 3 * 3) + 1)
+    states = {n: web.policy_shown(got) for n, got in s.policy_states(tenant, list(made_)).items()}
+    held = [n for n, p in states.items() if p["state"] == "refused" and p["refused"] is None]
+    assert len(held) == 2 * (2 + 2)   # the must's class: in each group kept, of two words held, both sayings
+    for past in (0, 61):
+        at.t += past
+        fleet = rows_of(c.get("/fleet").text)
+        assert set(fleet) == set(made_)
+        assert sum(1 for r in fleet.values() if r["cells"]["State"] == "Silent") == (47 if past else 0)
+        members = {}
+        for group in (store.ALL, LAB):
+            page = c.get("/group?id=" + group)
+            assert page.status_code == 200
+            members.update((name, row) for row, name in re.findall(
+                r'(<tr class="row-[a-z]+"><td><a href="/endpoint\?name=([^"]*)">.*?</tr>)', page.text, re.S))
+        assert set(members) == {n for n, (group, *_rest) in made_.items() if group != OTHER}
+        for name, p in states.items():
+            page = c.get("/endpoint?name=" + name)
+            assert page.status_code == 200, (name, made_[name])
+            row = fleet[name]
+            assert row["cells"]["Policy"].startswith(words.PLAIN[p["state"]]), made_[name]
+            for shown, where in ((row["row"], "list"), (page.text, "own"), (members.get(name), "group")):
+                if shown is None:   # its group is not kept: it has no page
+                    continue
+                told_ = p["not_policy"] is not None   # what it said, as its own page says it
+                assert (escaped(words.NOT_POLICY_SHOWN) in shown) == told_, (where, made_[name])
+                assert ("a made-up &lt;why&gt;" in shown) == told_ and "<why>" not in shown, made_[name]
+            if p["not_policy"] is not None:   # in sight: an alarm, beside whatever state it stands in
+                assert words.PLAIN["alarm"] + " " + words.NOT_POLICY_SHOWN in row["cells"]["Policy"]
+                assert row["more"][words.NOT_POLICY_SHOWN] == "%s %s" % (p["not_policy"]["word"],
+                                                                          p["not_policy"]["why"])
+            if p["state"] == "refused":
+                assert ("Why it refused" in row["more"]) == (p["refused"] is not None)
+
+
+# --- M-4: a Find that cannot be used ---
+
+ARABIC = chr(0x645)
+
+
+@pytest.mark.parametrize("typed, why", [
+    ("x" * 201, words.find_too_long(201, 200)), (ARABIC * 101, words.find_too_long(202, 200)),
+    ("a\tb", words.FIND_NOT_TEXT), ("a\x00b", words.FIND_NOT_TEXT),
+    ("y" * 300 + "\x1b" + "z", words.find_too_long(302, 200))])
+def test_a_find_that_cannot_be_used_is_said_beside_its_field_and_never_as_the_whole_list(
+        alpha, monkeypatch, typed, why):
+    organised(alpha)
+    c, asked, real = alpha["client"], [], store.Store.endpoints
+    monkeypatch.setattr(store.Store, "endpoints", lambda self, *given, **named: asked.append(named) or real(
+        self, *given, **named))
+    for more, marked in (({}, []), ({"show": "silent", "group": LAB}, ["Silent", "lab & <b>"])):
+        page = c.get("/fleet", params=dict(more, q=typed))
+        assert page.status_code == 400 and asked == []   # nothing was looked for
+        form = between(page.text, '<form method="get" action="/fleet" class="search">', "</form>")
+        assert 'role="alert"' in form and escaped(why) in form and 'aria-invalid="true"' in form
+        field = html.unescape(re.search(r'name="q" type="search" value="([^"]*)"', form).group(1))
+        assert field == re.sub(r"[\x00-\x1f]", "\ufffd", typed)   # kept as typed, whole
+        assert 'id="list"' not in page.text and '<table class="fleet"' not in page.text
+        assert words.fleet_list() not in said(body(page.text))
+        assert escaped(words.fleet_silent(3, 6)) in page.text   # what is said of all stands
+        links, here = filters_of(page.text)
+        assert here == marked and all("q=" not in to for _words, to in links)   # each leads to a list
+        assert re.findall(r'type="hidden" name="([a-z]+)"', form) == list(more)
+
+
+def test_the_field_of_find_has_one_bound_and_what_fits_in_it_is_looked_for(alpha):
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    longest = ARABIC * 100
+    assert len(longest.encode("utf-8")) == store.NAME == 200
+    heard(s, tenant, longest, alpha["clock"]())
+    text = c.get("/fleet", params={"q": longest}).text
+    assert list(rows_of(text)) == [longest] and "maxlength" not in between(
+        text, '<form method="get" action="/fleet" class="search">', "</form>")   # the field cuts nothing unsaid
+    for blank in ("", "  "):   # nothing typed: the whole list, as before
+        assert head_of(c.get("/fleet", params={"q": blank}).text)[0] == "All endpoints, 1"
+
+
+# --- M-5: a protected place not watched ---
+
+def test_a_place_not_watched_stands_in_sight_in_cannot_see_with_its_mark_and_never_in_quiet_ink(alpha):
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+
+    def said_(*states):
+        return {"places": [{"label": "p-%d" % n, "state": state, "why": None if state == "watched" else "a why",
+                            "cut": False} for n, state in enumerate(states)], "more": 0, "other": 0}
+    heard(s, tenant, "a-two.example", at(), said=takes(), blind=["a thing"], places=said_(
+        "watched", "not protected", "not protected"))
+    heard(s, tenant, "b-whole.example", at(), said=takes(), places=said_("watched"))
+    heard(s, tenant, "c-unsaid.example", at(), said=takes())
+    text = alpha["client"].get("/fleet").text
+    rows = rows_of(text)
+    seen = {name: row["cells"]["Cannot see"] for name, row in rows.items()}
+    assert seen == {"a-two.example": "1 named Places not watched: 2", "b-whole.example": "nothing named",
+                    "c-unsaid.example": "nothing named"}
+    cell = re.search(r'<td data-label="Cannot see">(.*?)</td>', rows["a-two.example"]["row"], re.S).group(1)
+    assert '<span title="%s"><span class="state state-unwatched">' % words.STATES["unwatched"] in cell
+    assert "quiet" not in cell   # nor inside "More" alone: that says it too
+    assert rows["a-two.example"]["more"]["Protected places"] == words.places_unwatched_count(2)
+    assert escaped(words.fleet_unwatched(1, 3)) in text

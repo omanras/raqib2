@@ -16,7 +16,7 @@
 <section class="card needs" aria-labelledby="needs">
 <h2 id="needs">{{ w.ATTENTION }}</h2>
 {% if not read.alerts %}{{ unread(w.ATTENTION_ALERTS_UNREAD) }}{% endif %}
-{% if not (read.counts and read.endpoints) %}{{ unread(w.ATTENTION_SILENT_UNREAD) }}{% endif %}
+{% if not (read.counts and read.rows) %}{{ unread(w.ATTENTION_SILENT_UNREAD) }}{% endif %}
 {% if needs.rows %}
 <ul class="lines">
 {% for r in needs.rows %}
@@ -28,7 +28,7 @@
 {% endfor %}
 </ul>
 {% else %}
-{% set own = read.alerts and read.counts and read.endpoints and read.past %}
+{% set own = read.alerts and read.counts and read.rows and read.past %}
 {% if own and not alarms.endpoints %}
 <p class="calm-line"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_EMPTY }}{% if adds %} <a href="/enrolment">{{ w.ADD_MACHINE }}</a>{% endif %}</p>
 {% endif %}
@@ -48,7 +48,7 @@
 {% endif %}
 {% if not read.past %}{{ unread(w.ATTENTION_PAST_UNREAD) }}{% endif %}
 {% if older %}<p class="after">{{ w.attention_older(most) }}</p>{% endif %}
-{% if first and not read.counts %}<p class="after">{{ w.attention_first_alone(most) }}</p>{% endif %}
+{% if cut and not read.counts %}<p class="after">{{ w.attention_first_alone(most) }}</p>{% endif %}
 <p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a></p>
 </section>
 <section class="card unseen-part" aria-labelledby="unseen">
@@ -71,10 +71,10 @@
 <div class="column">
 <section class="card glance" aria-labelledby="glance">
 <h2 id="glance">{{ w.GLANCE }}</h2>
-{% if alarms %}
+{% if numbers %}
 <div class="numbers">
-{% for state, count in (("active", alarms.endpoints - alarms.silent), ("silent", alarms.silent)) %}
-<a class="number" href="/fleet"><strong>{{ count }}</strong> <span><span class="mark {{ w.MARKS[state] }}" title="{{ w.STATES[state] }}"></span> {{ w.PLAIN[state] }}</span></a>
+{% for state, count, to in numbers %}
+<a class="number" href="{{ to }}"><strong>{{ count }}</strong> <span><span class="mark {{ w.MARKS[state] }}" title="{{ w.STATES[state] }}"></span> {{ w.PLAIN[state] }}</span></a>
 {% endfor %}
 </div>
 {% else %}
