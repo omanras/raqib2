@@ -494,6 +494,10 @@ TAKEN = {"active": ("heard within three of its own beats", words.fleet_heard(1))
          "unwatched": ("a protected place not watched - said NOT protected, or not said watched",
                        words.fleet_unwatched(1, 1)),   # ADR-0029 M-6
          "unsaid": (words.PLACES_NOT_SAID, words.PLACES_NOT_SAID)}
+OF_A_PLACE = {   # ADR-0029 U-6: the three words of one protected place: its exact word, and what is said of it
+    "Watched": ("watched", "nothing is prevented"),
+    "Not protected": ("unprotected", "is not protected, and why"),
+    "Not watched there": ("unwatched", "its group's policy names this place for its system")}
 
 
 def test_the_glossary_gives_each_plain_word_its_exact_one_and_a_sentence_taken_from_the_pages(alpha):
@@ -512,6 +516,10 @@ def test_the_glossary_gives_each_plain_word_its_exact_one_and_a_sentence_taken_f
         said, held = TAKEN[key]
         assert exact == words.STATES[key] and said in held, key
         assert said.replace("carry an", "carries an").lower() in meaning.lower(), key
+    assert set(OF_A_PLACE) == set(words.PLACE_PLAIN.values())
+    for plain, (key, said) in OF_A_PLACE.items():
+        exact, meaning = rows.pop(plain)
+        assert exact == words.STATES[key] and words.PLACE_PLAIN[key] == plain and said in meaning.lower(), key
     renamed = {"Endpoints": ("Fleet", words.FLEET_INTRO),
                "Alerts": ("Findings", words.findings_intro(web.ALARM_KINDS)),
                "Add machines": ("Enrolment", words.ENROLMENT_INTRO),

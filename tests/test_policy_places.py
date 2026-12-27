@@ -577,6 +577,7 @@ import re  # noqa: E402
 from raqib2.server import words  # noqa: E402
 from test_ingest import PASSWORD, alpha, form_of  # noqa: E402,F401
 from test_policy import escaped, group_page, said  # noqa: E402
+from test_endpoints_list import rows_of as list_rows  # noqa: E402
 import test_alarms_stored  # noqa: E402
 
 
@@ -825,7 +826,9 @@ def test_e2_i4_i5_each_endpoint_shows_its_places_from_what_it_said_under_the_ver
         page = c.get("/endpoint?name=a.example").text
         assert rows_of(page, "places-said") == [["contracts", "Watched", ""],   # ADR-0029 R-4: plain
                                                 [ARABIC, "Not protected", "not there (ENOENT) <b>"]]
-        assert words.STATES["watched"] in page and words.STATES["unprotected"] in page   # the exact words
+        for exact in ("watched", "unprotected"):   # the exact words, each whole as its plain word's title (U-6)
+            assert '<span title="%s"><span class="state state-%s">' % (
+                words.STATES[exact], exact) in page, exact
         assert escaped("not there (ENOENT) <b>") in page and "(ENOENT) <b>" not in page   # escaped, the reason
         assert rows_of(page, "places-unwatched") == [[ARABIC, "/srv/keys", "Not watched there not there (ENOENT) <b>"]]
         assert 'title="%s"' % words.STATES["unwatched"] in page
@@ -854,9 +857,12 @@ def test_e2_i4_i5_each_endpoint_shows_its_places_from_what_it_said_under_the_ver
         assert escaped(words.PLACES_COUNTS_SAID) in fleet
         group = c.get(group_page()).text
         assert escaped(words.group_unwatched(7, 10)) in group and escaped(words.fleet_apart(1)) in group
-        members = {r[0]: r[-1] for r in rows_of(group, "members")}
+        rows = list_rows(group, "fleet members")   # ADR-0029 U-5: the Endpoints list's own row
+        members = {name: row["more"][words.PLACES_COLUMN] for name, row in rows.items()}
         assert members["b.example"] == words.PLACES_ALL_WATCHED and members["mac.example"] == "darwin"
-        assert members["behind.example"] == "NOT WATCHED THERE " + words.places_unwatched_count(2)
+        assert members["behind.example"] == words.places_unwatched_count(2)
+        assert '<span title="NOT WATCHED THERE"><span class="state state-unwatched">%s</span></span>' % (
+            words.places_unwatched_count(2)) in group
     finally:
         s.close()
 
@@ -879,8 +885,8 @@ def test_e5_i8_a_finding_of_a_protected_place_is_shown_by_its_label_only_where_t
     test_alarms_stored.send(s, tenant, "alpha-laptop.example", "agent-run-place", lines)
     for path in ("/findings", "/endpoint?name=alpha-laptop.example"):
         page = alpha["client"].get(path).text
-        shown = re.findall(r'<div class="place"><span class="label">%s</span> ([^<]*)</div>' % re.escape(
-            words.EVENT_PLACE), page)
+        shown = re.findall(r'<div class="place"><span class="label">%s</span> (?:<bdi class="sent">)?([^<]*)'
+                           r'(?:</bdi>)?</div>' % re.escape(words.EVENT_PLACE), page)   # ADR-0029 U-6
         assert sorted(shown) == sorted([ARABIC, "keys 2", escaped(words.EVENT_PLACE_UNBELIEVED)]), (path, shown)
         assert "<b>x</b>" not in page and "&lt;b&gt;x&lt;/b&gt;" in page   # its summary escaped all the same
     row = {"seq": 1, "received": "x", "endpoint": "e.example", "broken": None, "digest": None, "line": json.dumps(

@@ -1,8 +1,5 @@
 {% extends "base.html" %}
-{% macro confirm() %}
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-{% endmacro %}
+{% from "parts.html" import guard, does %}
 {% macro enrolled() %}
 {% if lately is none %}
 <p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ unread }}</p>
@@ -52,8 +49,8 @@
 <input type="hidden" name="act" value="machine">
 <input type="hidden" name="system" value="{{ one.name }}">
 <label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in one.offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
-{{ confirm() }}
-<button type="submit">{{ w.MACHINE_MAKE }}</button>
+{{ guard(w, not seat.provider) }}
+{{ does(w.DOES["enrolment.machine"], w.MACHINE_MAKE) }}
 </form>
 {% else %}
 <p>{{ w.STAGE_SYSTEM_NOT_HERE }}</p>
@@ -121,8 +118,8 @@
 <input type="hidden" name="act" value="make">
 <label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
 <label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
-{{ confirm() }}
-<button type="submit">{{ w.MAKE }}</button>
+{{ guard(w, not seat.provider) }}
+{{ does(w.DOES["enrolment.make"], w.MAKE) }}
 </form>
 {% endif %}
 {% if rows %}

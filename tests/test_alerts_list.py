@@ -307,8 +307,8 @@ def test_a_summary_that_shows_nothing_is_none_and_no_label_is_blank(alpha, blank
 
 
 def test_a_label_is_cut_before_it_is_judged_and_is_never_of_dots_alone(alpha):
-    """R-1: a summary that first shows something past what a label holds is whole in sight, and its labels say
-    that the line gives none; spaces, however many, are one."""
+    """R-1: a summary that first shows something past what a label holds is whole in sight; U-6: so its labels
+    do not say that the line gives none, but begin where it first shows something. Its spaces are one each."""
     s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
     s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], alpha["clock"](), beat=3600)
     late, spaced, long_ = "\u200b" * 300 + "late", " " * 300 + "spaced  out", "y" * 400
@@ -317,12 +317,12 @@ def test_a_label_is_cut_before_it_is_judged_and_is_never_of_dots_alone(alpha):
     text, overview = c.get("/findings").text, c.get("/overview").text
     rows = alerts(text)[::-1]
     assert rows[0]["cells"]["What happened"] == late and web.SAID_MOST == 240
-    for row, label in zip(rows, (words.no_summary(), "spaced out", "y" * 237 + "...")):
+    for row, label in zip(rows, ("late", "spaced out", "y" * 237 + "...")):
         assert re.findall(r'aria-label="(?:More|Open): ([^"]*)"', row["row"]) == [label, label]
-    assert re.findall(r'aria-label="Open: ([^"]*)"', overview) == ["y" * 237 + "...", "spaced out", "finding"]
+    assert re.findall(r'aria-label="Open: ([^"]*)"', overview) == ["y" * 237 + "...", "spaced out", "late"]
     for text_, wanted in (("a  b ", "a b"), ("x" * 240, "x" * 240), ("x" * 241, "x" * 237 + "..."),
-                          ("\u3164" * 238 + "x", "\u3164" * 238 + "x"), ("\u3164" * 240 + "x", ""),
-                          ("...", "..."), ("", "")):
+                          ("\u3164" * 238 + "x", "\u3164" * 238 + "x"), ("\u3164" * 240 + "x", "x"),
+                          ("\u3164" * 240, ""), ("...", "..."), ("", "")):
         assert web.label_of(text_) == wanted
 
 

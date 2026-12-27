@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "parts.html" import guard, does %}
 {% block body %}
 <table class="accounts settings">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
@@ -67,19 +68,17 @@
 <label>{{ w.SSO_GROUP_CLAIM }} <input name="group_claim" value="{{ sso_form.group_claim }}" maxlength="194" autocomplete="off" spellcheck="false"></label>
 <fieldset><legend>{{ w.SSO_SCOPES }}</legend>{{ w.SSO_OPENID }} {% for sc in scopes_ticked %}<label><input type="checkbox" name="scope_{{ sc }}" value="on"{% if sc in sso_form.scopes %} checked{% endif %}> {{ sc }}</label> {% endfor %}<label>{{ w.SSO_SCOPE_MORE }} <input name="scope_more" value="{{ sso_form.scope_more }}" maxlength="64" autocomplete="off"></label></fieldset>
 <label><input type="checkbox" name="enabled" value="on"{% if sso_form.enabled %} checked{% endif %}> {{ w.SSO_ENABLED }}</label>
-<label>{{ w.OWN_PASSWORD }} <input type="password" name="mine" autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }} <input name="code" maxlength="32" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit" name="act" value="sso_discover">{{ w.SSO_DISCOVER }}</button>
-<button type="submit" name="act" value="sso_set">{{ w.SSO_SET }}</button>
+{{ guard(w, most=32) }}
+{{ does(w.DOES["settings.sso_discover"], w.SSO_DISCOVER, act="sso_discover") }}
+{{ does(w.DOES["settings.sso_set"], w.SSO_SET, act="sso_set") }}
 </form>
 {% if sso %}
 <form method="post" action="/settings" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="sso_roles">
 <label>{{ w.SSO_ROLES_TABLE }} <textarea name="roles" rows="4" spellcheck="false">{{ sso_roles_text }}</textarea></label>
-<label>{{ w.OWN_PASSWORD }} <input type="password" name="mine" autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }} <input name="code" maxlength="32" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.SSO_ROLES_SET }}</button>
+{{ guard(w, most=32) }}
+{{ does(w.DOES["settings.sso_roles"], w.SSO_ROLES_SET) }}
 </form>
 {% endif %}
 {% endif %}
@@ -98,9 +97,8 @@
 <fieldset><legend>{{ w.READ_FORM_KINDS }}</legend>{% for k in read_kinds %}<label><input type="checkbox" name="kind_{{ k }}" value="yes"> {{ k }}</label> {% endfor %}</fieldset>
 <label>{{ w.READ_FORM_QUIET }} <input name="quiet" maxlength="4" inputmode="numeric"> (1 - {{ read_quiet_most }})</label>
 <label><input type="checkbox" name="unset" value="yes"> {{ w.READ_FORM_UNSET }}</label>
-<label>{{ w.OWN_PASSWORD }} <input type="password" name="mine" autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }} <input name="code" maxlength="32" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.READ_FORM_MAKE }}</button>
+{{ guard(w, most=32) }}
+{{ does(w.DOES["settings.read_make"], w.READ_FORM_MAKE) }}
 </form>
 {% endif %}
 {% if read_more %}<p class="notice alarm" role="status">{{ read_more }}</p>{% endif %}

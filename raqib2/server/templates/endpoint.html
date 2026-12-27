@@ -1,6 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import server_row, line_row, pages, plain_state, refusal, cut, not_policys, guard %}
-{% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
+{% from "parts.html" import field, server_row, line_row, pages, plain_state, refusal, cut, not_policys, reason, guard, does %}
 {% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
 {% macro alarm(said) %}{{ plain_state("alarm", w) }} {{ said }}{% endmacro %}
 {% macro unknown(said) %}<span class="quiet">{{ said }}</span>{% endmacro %}
@@ -25,28 +24,28 @@
 {% endfor %}
 </ul>
 {% endif %}
+{% if move_said %}<p class="notice alarm">{{ move_said }}</p>{% endif %}
 {% if movable or (enrolled and may and not enrolled.withdrawn) %}
 <div class="acts">
 {% if enrolled and may and not enrolled.withdrawn %}
-<details class="opens">
+<details class="opens"{% if refused_act == "withdraw" %} open{% endif %}>
 <summary>{{ w.WITHDRAW_CREDENTIAL }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
-<p class="quiet">{{ w.WITHDRAW_SAYS }}</p>
-<button type="submit">{{ w.WITHDRAW_CREDENTIAL }}</button>
+{{ does(w.WITHDRAW_SAYS, w.WITHDRAW_CREDENTIAL) }}
 </form>
 </details>
 {% endif %}
 {% if movable %}
-<details class="opens">
+<details class="opens"{% if refused_act == "move" %} open{% endif %}>
 <summary>{{ w.MOVE_ENDPOINT }}</summary>
-{% if move_said %}<p class="notice alarm">{{ move_said }}</p>{% endif %}
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="move">
 <label>{{ w.GROUP }}<select name="group">{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
+{{ reason(w) }}
 {{ guard(w) }}
-<button type="submit">{{ w.MOVE_DO }}</button>
+{{ does(w.DOES["endpoint.move"], w.MOVE_DO) }}
 </form>
 </details>
 {% endif %}
@@ -73,9 +72,11 @@
 </tbody>
 </table>
 </div>
+{% if server_cut %}<p>{{ server_cut }} <a href="/findings">{{ w.ALL_ALERTS }}</a></p>{% endif %}
 {% else %}
 <p>{{ w.SERVER_FINDINGS_NONE }}</p>
 {% endif %}
+{% if alarmed %}<p>{{ plain_state("alarm", w) }} <a href="{{ '#lines' }}">{{ alarmed }}</a></p>{% endif %}
 </section>
 <section class="part" id="cannot-see" aria-labelledby="cannot-see-head">
 {{ head("cannot-see") }}
@@ -97,7 +98,7 @@
 <tbody>
 {% for e in places.said %}
 {% set state = w.PLACE_STATE_KEYS[e.state] %}
-<tr class="{% if e.state != "watched" %}row-alarm{% endif %}"><td data-label="{{ w.PLACE_LABEL }}">{{ e.label }}</td><td data-label="{{ w.PLACE_STATE }}">{{ plain_state(state, w, w.PLACE_PLAIN[state]) }}</td><td data-label="{{ w.PLACE_REASON }}">{{ e.why or "" }}{{ cut(e, w) }}</td></tr>
+<tr class="{% if e.state != "watched" %}row-alarm{% endif %}"><td data-label="{{ w.PLACE_LABEL }}">{{ e.label|sent }}</td><td data-label="{{ w.PLACE_STATE }}">{{ plain_state(state, w, w.PLACE_PLAIN[state]) }}</td><td data-label="{{ w.PLACE_REASON }}">{{ (e.why or "")|sent }}{{ cut(e, w) }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -114,7 +115,7 @@
 <thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_PATH }}</th><th scope="col">{{ w.PLACE_STATE }}</th></tr></thead>
 <tbody>
 {% for u in places.unwatched %}
-<tr class="row-alarm"><td data-label="{{ w.PLACE_LABEL }}">{{ u.label }}</td><td data-label="{{ w.PLACE_PATH }}" class="mono">{{ u.path }}</td><td data-label="{{ w.PLACE_STATE }}">{{ plain_state("unwatched", w, w.PLACE_PLAIN["unwatched"]) }} {{ u.why }}{{ cut(u, w) }}</td></tr>
+<tr class="row-alarm"><td data-label="{{ w.PLACE_LABEL }}">{{ u.label|sent }}</td><td data-label="{{ w.PLACE_PATH }}" class="mono">{{ u.path }}</td><td data-label="{{ w.PLACE_STATE }}">{{ plain_state("unwatched", w, w.PLACE_PLAIN["unwatched"]) }} {{ u.why|sent }}{{ cut(u, w) }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -124,7 +125,7 @@
 {% if about.blind %}
 <p>{{ about.blind_count }}</p>
 <ul class="blind">
-{% for b in about.blind %}<li>{{ b }}</li>{% endfor %}
+{% for b in about.blind %}<li>{{ b|sent }}</li>{% endfor %}
 </ul>
 {% else %}
 <p>{{ w.BLIND_NONE }}</p>
@@ -132,7 +133,7 @@
 {% if nots %}
 <h3>{{ w.NOT_READ_SAID }}</h3>
 <ul class="blind">
-{% for line in nots %}<li>{{ line }}</li>{% endfor %}
+{% for line in nots %}<li>{{ line|sent }}</li>{% endfor %}
 </ul>
 {% endif %}
 {% endif %}
@@ -144,9 +145,9 @@
 <h3>{{ w.IDENTITY }}</h3>
 {% if about.identity %}
 <dl class="facts">
-{{ field(w.HOST_NAME) }}<dd class="mono">{% if about.identity.host %}{{ about.identity.host }}{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</dd>
-{{ field(w.OS) }}<dd class="mono">{{ about.identity.system }}</dd>
-{{ field(w.VERSION) }}<dd class="mono">{% if about.identity.version %}{{ about.identity.version }}{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</dd>
+{{ field(w.HOST_NAME) }}<dd class="mono">{% if about.identity.host %}{{ about.identity.host|sent }}{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</dd>
+{{ field(w.OS) }}<dd class="mono">{{ about.identity.system|sent }}</dd>
+{{ field(w.VERSION) }}<dd class="mono">{% if about.identity.version %}{{ about.identity.version|sent }}{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</dd>
 {{ field(w.IDENTITY_AT) }}<dd>{{ about.identity_at|when }}</dd>
 </dl>
 {% else %}
@@ -156,13 +157,13 @@
 <div>
 <h3>{{ w.SAID }}</h3>
 <dl class="facts">
-{{ field(w.ENGINE) }}<dd class="mono">{{ about.engine }}</dd>
+{{ field(w.ENGINE) }}<dd class="mono">{{ about.engine|sent }}</dd>
 {% if about.policy != policy.held %}
-{{ field(w.POLICY) }}<dd class="mono">{{ about.policy }}</dd>
+{{ field(w.POLICY) }}<dd class="mono">{{ about.policy|sent }}</dd>
 {% endif %}
 {{ field(w.ROW_EVERY, w.BEAT) }}<dd title="{{ about.beat }}">{{ about.every }}</dd>
 {{ field(w.WAITING) }}<dd>{% if about.more %}{{ w.more_than(about.waiting) }}{% else %}{{ about.waiting }}{% endif %}</dd>
-{{ field(w.FILE) }}<dd>{% if about.file %}{{ alarm(about.file) }}{% else %}{{ w.FILE_READ }}{% endif %}</dd>
+{{ field(w.FILE) }}<dd>{% if about.file %}{{ alarm(about.file|sent) }}{% else %}{{ w.FILE_READ }}{% endif %}</dd>
 </dl>
 </div>
 </div>
@@ -174,7 +175,7 @@
 <thead><tr><th scope="col">{{ w.INTERFACE }}</th><th scope="col">{{ w.DEVICE }}</th><th scope="col">{{ w.HARDWARE }}</th><th scope="col">{{ w.IPV4 }}</th><th scope="col">{{ w.IPV6 }}</th></tr></thead>
 <tbody>
 {% for i in about.identity.interfaces %}
-<tr><td data-label="{{ w.INTERFACE }}" class="mono">{{ i.name }}</td><td data-label="{{ w.DEVICE }}">{% if i.device %}{{ w.DEVICE_YES }}{% elif i.device is sameas false %}{{ w.DEVICE_NO }}{% else %}{{ unknown(w.NOT_SAID) }}{% endif %}</td><td data-label="{{ w.HARDWARE }}" class="mono">{% if i.mac %}<span class="whole">{{ i.mac }}</span>{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</td>
+<tr><td data-label="{{ w.INTERFACE }}" class="mono">{{ i.name|sent }}</td><td data-label="{{ w.DEVICE }}">{% if i.device %}{{ w.DEVICE_YES }}{% elif i.device is sameas false %}{{ w.DEVICE_NO }}{% else %}{{ unknown(w.NOT_SAID) }}{% endif %}</td><td data-label="{{ w.HARDWARE }}" class="mono">{% if i.mac %}<span class="whole">{{ i.mac }}</span>{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</td>
 {% for label, held in ((w.IPV4, i.ipv4), (w.IPV6, i.ipv6)) %}
 <td data-label="{{ label }}" class="mono">{% for one in held %}<span class="whole">{{ one }}{% if not loop.last %},{% endif %}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
 {% endfor %}
@@ -204,7 +205,7 @@
 <h3>{{ w.ENROLLED }}</h3>
 {% if enrolled %}
 <dl class="facts">
-{{ field(w.SYSTEM) }}<dd class="mono">{{ enrolled.system }}</dd>
+{{ field(w.SYSTEM) }}<dd class="mono">{{ enrolled.system|sent }}</dd>
 {{ field(w.ENROLLED_AT) }}<dd>{{ enrolled.made|when }}</dd>
 {{ field(w.CREDENTIAL) }}<dd>{% if enrolled.withdrawn %}{{ told(w.credential_withdrawn_at, enrolled.withdrawn|kept) }}{% else %}{{ w.CREDENTIAL_GOOD }}{% endif %}</dd>
 </dl>
@@ -237,7 +238,7 @@
 {{ field(w.POLICY_GROUP_WORD) }}<dd class="mono">{{ policy.word or w.GROUP_NOT_KEPT }}</dd>
 {{ field(w.POLICY_STATE) }}<dd>{{ plain_state(policy.state, w) }}{% if policy.state == "behind" %} <span class="quiet">{{ told(w.behind_since, policy.since|kept) }}</span>{% endif %}</dd>
 {% if policy.held %}
-{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ policy.held }}</span>{% if not policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
+{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ policy.held|sent }}</span>{% if not policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
 {% endif %}
 {% if policy.since %}{{ field(w.POLICY_SINCE) }}<dd>{{ policy.since|when }}</dd>{% endif %}
 {% if policy.refused %}{{ field(w.POLICY_REFUSAL) }}<dd>{{ alarm(refusal(policy, w)) }}</dd>{% endif %}
@@ -259,7 +260,7 @@
 <thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.DETAIL }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
 <tbody>
 {% for o in policy.off %}
-<tr><td data-label="{{ w.POLICY_RULE }}" class="mono">{{ o.rule }}</td><td data-label="{{ w.DETAIL }}">{{ o.why }}{{ cut(o, w) }}</td><td data-label="{{ w.POLICY_REASON_GIVEN }}">{{ o.reason or "" }}</td></tr>
+<tr><td data-label="{{ w.POLICY_RULE }}" class="mono">{{ o.rule|sent }}</td><td data-label="{{ w.DETAIL }}">{{ o.why|sent }}{{ cut(o, w) }}</td><td data-label="{{ w.POLICY_REASON_GIVEN }}">{{ o.reason or "" }}</td></tr>
 {% endfor %}
 </tbody>
 </table>
@@ -278,7 +279,7 @@
 <thead><tr><th scope="col">{{ w.RUN }}</th><th scope="col">{{ w.BEGUN }}</th><th scope="col">{{ w.RUN_COUNTED }}</th><th scope="col">{{ w.HELD_WHOLE }}</th><th scope="col">{{ w.ONLY_COUNTED }}</th><th scope="col">{{ w.CHAIN_VALUE }}</th></tr></thead>
 <tbody>
 {% for r in runs %}
-<tr><td data-label="{{ w.RUN }}" class="mono">{{ r.run }}</td><td data-label="{{ w.BEGUN }}">{{ r.begun|when }}</td><td data-label="{{ w.RUN_COUNTED }}">{{ r.count }}</td>
+<tr><td data-label="{{ w.RUN }}" class="mono">{{ r.run|sent }}</td><td data-label="{{ w.BEGUN }}">{{ r.begun|when }}</td><td data-label="{{ w.RUN_COUNTED }}">{{ r.count }}</td>
 {% if r.whole is none %}
 <td data-label="{{ w.HELD_WHOLE }}" colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>
 {% else %}

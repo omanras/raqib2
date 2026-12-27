@@ -208,7 +208,8 @@ def test_its_two_acts_are_closed_parts_of_the_head_with_the_fields_the_words_and
     withdraw, move = forms(text)
     assert withdraw[:3] == (words.WITHDRAW_CREDENTIAL, '<form method="post" action="%s" class="stack">' % here,
                             ["form"])
-    assert '<p class="quiet">%s</p>' % escaped(words.WITHDRAW_SAYS) in withdraw[3]
+    assert '<p>%s</p><button type="submit">%s</button>' % (   # U-3: beside its button
+        escaped(words.WITHDRAW_SAYS), words.WITHDRAW_CREDENTIAL) in withdraw[3]
     assert move[:2] == (words.MOVE_ENDPOINT, withdraw[1])
     assert move[2] == ["form", "act", "group", "reason", "mine", "code"]
     for kept in ('<input type="hidden" name="act" value="move">',
@@ -308,7 +309,9 @@ def test_a_row_of_links_leads_to_each_section_in_the_order_they_are_used_and_no_
         for one in held:
             assert one in said(section(text, key)), (key, one)
     assert 'title="%s"' % words.beat(300) in section(text, "machine")
-    assert standing(text) == [(words.STANDING_FILE, "#machine"), (words.refused_shown(word), "#policy")]
+    assert standing(text) == [(words.standing_lines(2), "#lines"), (words.STANDING_FILE, "#machine"),   # U-6
+                              (words.standing_unprotected(1), "#cannot-see"),
+                              (words.refused_shown(word), "#policy"), (words.standing_nobody(2), "#machine")]
 
 
 def test_the_server_s_own_findings_stand_in_the_alerts_list_s_row_without_the_endpoint(alpha):
@@ -494,7 +497,8 @@ def test_each_table_of_the_page_is_the_lists_own_and_becomes_blocks_where_its_co
     block = float(re.search(r"@container \(max-width: ([0-9.]+)rem\)", part).group(1))
     assert block == 63 < 1366 / rem - side - 2 * wide
     assert ".own th:nth-child(n) { width: auto; }" in part
-    fixed = {"from-server": 0, "from-endpoints": 0, "interfaces": 0, "runs": 0, "places-said": 0}
+    fixed = dict.fromkeys(("from-server", "from-endpoints", "interfaces", "runs", "places-said",
+                           "groups", "places", "added", "catalog", "history"), 0)   # U-5: a group's among them
     for chosen, width in re.findall(r"\n(\.own\.[^{]*)\{ width: ([0-9.]+)rem; \}", part):
         for one in chosen.split(","):
             fixed[re.match(r"\s*\.own\.([a-z-]+) th", one).group(1)] += float(width)
@@ -504,6 +508,100 @@ def test_each_table_of_the_page_is_the_lists_own_and_becomes_blocks_where_its_co
     assert "text-overflow" not in part and "overflow: hidden" not in part   # nothing is cut
     assert '<span class="whole">2001:db8::10</span>' in text and '<dd class="mono whole">192.0.2.9</dd>' in text
     assert "<script" not in text and " style=" not in text and "://" not in body(text)
+
+
+# --- ADR-0029 U-6: what the review of this page carried ---
+
+NOTICES = {"made": 3, "policy": 1, "nobody": 0, "since": "2026-11-28T10:00:00.000Z", "before": 0, "road": None}
+
+
+def test_a_place_not_protected_a_notice_to_nobody_and_the_newest_lines_alarms_stand_in_the_head(alpha):
+    """Each from its own cause, and none where it is not; the alarms are the newest lines', whatever place of
+    them the page shows, and "Alerts" says them above lines that hold them."""
+    s, tenant = alpha["store"], alpha["tenant"]
+    bare = {"label": "p-1", "state": "not protected", "why": "a why", "cut": False}
+    kept = {"label": "p-0", "state": "watched", "why": None, "cut": False}
+    for name, places, nobody, wanted in (
+            ("a.example", [kept], 0, None),
+            ("b.example", [kept, bare], 0, [("1 place not protected, as it said", "#cannot-see")]),
+            ("c.example", [bare, dict(bare, label="p-2")], 1, [
+                ("2 places not protected, as it said", "#cannot-see"),
+                ("1 finding told to nobody", "#machine")])):
+        heard(alpha, name, said=takes(), places=dict(WHOLE, places=places),
+              notices=dict(NOTICES, nobody=nobody))
+        assert standing(opened(alpha, name)) == wanted, name
+    heard(alpha, places=WHOLE)
+    send(s, tenant, NAME, "sent-1", chained("run-1", ["finding", "hole", "finding"]))
+    text = opened(alpha)
+    assert standing(text) == [("3 alarms among its newest lines", "#lines")]
+    alerts = said(section(text, "alerts").split("</h2>")[1])
+    assert alerts == words.SERVER_FINDINGS_NONE + " Alarm 3 alarms among its newest lines"   # both, or neither
+    assert '<a href="#lines">3 alarms among its newest lines</a>' in section(text, "alerts")
+    past = opened(alpha, before=1)   # a place past them all: they are the newest lines' still
+    assert standing(past) == standing(text) and words.LINES_NONE_OLDER in html.unescape(past)
+    heard(alpha, "d.example", places=WHOLE)   # none: no line of it, and no nought
+    assert "among its newest lines" not in opened(alpha, "d.example")
+
+
+def test_the_server_s_findings_cut_at_what_a_page_shows_say_so(alpha, monkeypatch):
+    s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
+    monkeypatch.setattr(web, "PAGE", 2)
+    heard(alpha, places=WHOLE)
+    for n in range(2):
+        s.gap_add(tenant, NAME, "gap-%d" % n, at())
+    assert "The newest 2 of" not in opened(alpha)   # as many as are shown: nothing is cut
+    s.gap_add(tenant, NAME, "gap-2", at())
+    part = section(opened(alpha), "alerts")
+    assert escaped(words.server_cut(2)) in part and '<a href="/findings">' in part
+    assert "gap-0" not in part and "gap-1" in part and "gap-2" in part
+
+
+def test_the_notice_the_move_gives_stands_in_sight_and_a_refused_act_s_part_is_open_on_its_answer(alpha):
+    """S-2, U-3: J-2 holds over R-3."""
+    s, tenant, c, at = alpha["store"], alpha["tenant"], alpha["client"], alpha["clock"]
+    s.group_add(tenant, LAB, "lab", at(), WHO)
+    s.policy_add(tenant, LAB, 1, policy.canonical(dict(policy.empty(), places=[
+        {"label": "p-0", "names_leave": False, "path": "/srv/p-0", "system": "linux"}])), at(), WHO)
+    heard(alpha)   # its agent says nothing of its places
+    head = at_once(opened(alpha))
+    notice = '<p class="notice alarm">%s</p>' % escaped(words.move_unsaid_says(["lab"]))
+    assert notice in head and notice not in "".join(re.findall(r"<details.*?</details>", head, re.S))
+    here = "/endpoint?name=" + NAME
+    refused = c.post(here, data={"form": form_of(c.get(here)), "act": "move", "group": LAB, "mine": "not it"})
+    assert refused.status_code == 403
+    assert re.findall(r"<details class=\"opens\"[^>]*>", refused.text) == ['<details class="opens" open>']
+    done = c.post(here, data={"form": form_of(c.get(here)), "act": "move", "group": LAB, "mine": PASSWORD})
+    assert done.status_code == 200 and '<details class="opens" open>' not in done.text
+
+
+def test_a_mark_of_direction_in_what_an_endpoint_sent_moves_nothing_beside_it(alpha):
+    """A text with a character that can turn a line stands in an element of its own, which the stylesheet sets
+    as a line of its own; the text is as it came; one with none stands as it did."""
+    turned, letters = "\u202ea why\u2069", chr(0x639) + chr(0x642) + chr(0x62F)
+    heard(alpha, blind=[turned], places=dict(WHOLE, places=[
+        {"label": letters, "state": "not protected", "why": turned, "cut": True}]))
+    send(alpha["store"], alpha["tenant"], NAME, "sent-1", chained("run-1", ["finding"] * 2, said={
+        0: {"summary": turned, "severity": "high\u202e"}, 1: {"summary": "a plain one", "severity": "high "}}))
+    text = opened(alpha)
+    apart = '<bdi class="sent">%s</bdi>'
+    assert apart % letters + "</td>" in text and "<li>%s</li>" % (apart % turned) in text
+    assert '%s %s</td>' % (apart % turned, words.POLICY_WHY_CUT) in text   # the reason's cut, beside it
+    why = escaped(' (%s)' % words.SEVERITY_UNSEEN)
+    assert '<dd class="as-came">&#34;%s&#34;%s</dd>' % (apart % "high\u202e", why) in text
+    assert '<dd class="as-came">&#34;high &#34;%s</dd>' % why in text   # no mark: as it was
+    assert '<td data-label="What happened">a plain one' in text
+    assert re.search(r"\n\.sent \{ display: inline-block; max-width: 100%;", css())
+    assert web.sent_shown("a b <c>") == "a b <c>" and web.sent_shown(None) is None
+    assert web.sent_shown(letters + "<b>").__html__() == apart % (letters + "&lt;b&gt;")
+
+
+def test_a_character_that_shows_is_judged_as_showing_though_it_is_a_mark_of_format():
+    for shown_ in (0x600, 0x605, 0x6DD, 0x70F, 0x8E2, 0x110BD, 0x110CD):
+        assert web.shows(chr(shown_)) and web.label_of(chr(shown_)) == chr(shown_), hex(shown_)
+        assert web.summary_of({"summary": chr(shown_)}) == chr(shown_)
+    for not_shown in (0x200B, 0x200E, 0x202E, 0x2066, 0xFEFF, 0x61C, 0x13430, 0x1D173, 0xE0001):
+        assert not web.shows(chr(not_shown)), hex(not_shown)
+    assert "a space at an end, two spaces together" in words.ALERTS_FILTERS_SAID
 
 
 # --- rule 11 ---

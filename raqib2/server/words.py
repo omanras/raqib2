@@ -307,8 +307,8 @@ ALERTS_FILTERS_SAID = ("Every line of the list from the endpoints is an alarm, a
                        "- reads \"Other severity\" and stands under none of the three; but not a hole's own: a "
                        "hole in capture whose severity is hole, as the engine writes it, reads \"Hole in "
                        "capture\" alone. The text as it came is in the row's \"More\": between marks where it "
-                       "holds spaces or characters that show nothing, and said as empty where nothing of it "
-                       "shows.")
+                       "holds a space at an end, two spaces together or a character that shows nothing, and "
+                       "said as empty where nothing of it shows.")
 SEVERITY_EMPTY = "empty: it shows nothing"   # R-1
 SEVERITY_UNSEEN = "as it came, with spaces or characters that show nothing"
 ALERTS_FILTER_UNKNOWN = ("The address of this page asks for a filter that this page does not know, so no list "
@@ -471,6 +471,29 @@ SECTIONS_SAID = "The parts of this page"
 STANDING_FILE = "Its agent found a gap in the engine's file"
 STANDING_PLACES = "It has not said its protected places"
 STANDING_LOST = "Its group is not one this console keeps"
+
+
+def standing_lines(count):
+    """U-6: the alarms among the endpoint's newest lines."""
+    return "%s among its newest lines" % many(count, "alarm")
+
+
+def standing_unprotected(count):
+    """U-6: the places the endpoint itself says are not protected."""
+    return "%s, as it said" % many(count, "place not protected", "places not protected")
+
+
+def standing_nobody(count):
+    """U-6: the findings nobody at the machine was told of (notices_nobody)."""
+    return "%s told to nobody" % many(count, "finding")
+
+
+def server_cut(most):
+    """U-6: the server's findings of an endpoint, where it holds more than its page shows."""
+    return ("The newest %d of what the server found of this endpoint are shown here, and there are older ones: "
+            "the Alerts page goes on past them." % most)
+
+
 KIND_NONE = "No kind given"   # R-5: a line held whole that says no kind
 LINES_SAID = ("A line that carries an alarm reads here as it does on the Alerts page; any other says its kind "
               "alone, and what severity it gave is in its \"More\".")
@@ -889,7 +912,7 @@ SIGN_IN_AS = "Its people sign in as name@"
 REQUIRED_ON = "Every account of the organisation must have a second factor."
 REQUIRED_OFF = "A second factor is not required of the organisation's accounts."
 REQUIRE = "Require a second factor of every account of the organisation"
-REQUIRE_SET = "Set"
+REQUIRE_SET = "Set whether one is required"
 REQUIRED_SET = "The setting was changed, and the act is in the record."
 
 
@@ -1143,13 +1166,13 @@ FACTOR_KEYS_UNOPENED = ("The server's key that seals second factors opens none o
                         "console is started with that key.")
 FACTOR_RESET = "The second factor was reset, and the act is in the record."
 RESET_FACTOR = "Reset the second factor of another account"
-RESET = "Reset"
+RESET = "Reset the second factor"
 ACCOUNT_NOT_HELD = "No other account of that name; nothing was changed."
 ENTER_MOVED = "The session was moved elsewhere at the same moment; it is not in this customer, and its record says so."
 CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open",
                "closed": "closed: an account stood"}   # ADR-0024 E-1: by the console, not taken by a giving
 CUSTOMER_CODE = "First administrator's code"
-MAKE_CODE = "Make another"
+MAKE_CODE = "Make another code"
 CODE_WITHDRAWN = "The code was withdrawn, and the act is in the records."
 CODE_NOT_OPEN = "No open code of that customer; nothing was changed."
 CODE_NOT_OPEN_OPERATOR = "No open code of that digest; nothing was changed."
@@ -1165,7 +1188,7 @@ OPERATOR_CODE_MADE = ("A one-time code for a new operator, shown once and good f
                       "on the first-run page and chooses its own name and password there:")
 RECORD_OPERATOR_CODE = "a code for a new operator made"
 REMOVE_OPERATOR = "Remove another operator"
-REMOVE = "Remove"
+REMOVE_OPERATOR_DO = "Remove the operator"
 RESET_OPERATOR = "Reset another operator's second factor"
 OPERATOR_REMOVED = "The operator was removed - its entries left, each in its customer's record - and its sessions ended."
 OPERATOR_NOT_REMOVED = ("Not another operator of that name, or the last; nothing was changed.")
@@ -1681,7 +1704,7 @@ GROUP_ACT_REFUSED = ("Refused: the group all keeps its name and is never removed
 REASON_FIELD = "The reason, in words (required where a rule is turned off or removed)"
 REASON_WRONG = "A reason of at most 1000 bytes, with no control character; nothing was changed."
 RENAME_GROUP = "Name the group anew"
-RENAME = "Name it"
+RENAME, RENAME_DID = "Rename the group", "Name it"
 REMOVE_GROUP = "Remove the group"
 REMOVE_GROUP_SAYS = "A group is removed only when it holds no endpoint; its policies stay held, and the record says it."
 GROUP_ALL_SAYS = "The group all is every organisation's from its making: it keeps its name and is never removed."
@@ -1710,16 +1733,17 @@ POLICY_HISTORY_NONE = "No policy was made for this group."
 POLICY_KIND = "How it was made"
 POLICY_KINDS = {"change": "a change", "back": "a way back", "copy": "copied"}
 POLICY_FROM = "Holding the document of"
-POLICY_BACK = "Back to this one"
+POLICY_BACK = "Go back to an earlier policy"
+POLICY_BACK_DO, POLICY_BACK_DID = "Go back to the policy chosen", "Back to this one"
 POLICY_COPY = "Copy this group's policy to another group"
-POLICY_COPY_DO = "Copy"
+POLICY_COPY_DO = "Copy the policy"
 POLICY_COPY_TO = "The group it is copied to"
 POLICY_SWITCH = "Turn a rule off, or on as its YAML says"
-POLICY_SWITCH_DO = "Switch"
+POLICY_SWITCH_DO = "Switch the rule"
 POLICY_SWITCH_OFF = "off"
 POLICY_SWITCH_ON = "on, as its YAML says"
 POLICY_THRESHOLD = "Set a declared threshold (left empty: as its YAML says)"
-POLICY_THRESHOLD_DO = "Set"
+POLICY_THRESHOLD_DO = "Set the threshold"
 POLICY_THRESHOLD_NAME = "Threshold's name"
 POLICY_THRESHOLD_VALUE = "Value"
 POLICY_ADD = "Add a rule by the engine's form"
@@ -1729,7 +1753,7 @@ POLICY_ADD_SAYS = ("The engine's form makes the rule from these answers, with th
                    "has a home of its own. No rule's file is taken.")
 POLICY_ADD_DO = "Add the rule"
 POLICY_REMOVE_RULE = "Remove a rule this policy adds"
-POLICY_REMOVE_RULE_DO = "Remove"
+POLICY_REMOVE_RULE_DO = "Remove the rule"
 POLICY_SET_BEAT = "Set the agent's beat, in seconds (left empty: the agent's own)"
 POLICY_SET_BEAT_DO = "Set the beat"
 POLICY_RULE = "Rule"
@@ -1764,7 +1788,7 @@ POLICY_STATES_SAID = ("What an endpoint judges with is what it said, never what 
                       "the word of its group's policy; BEHIND, another word; REFUSED, its engine refused its group's "
                       "policy and holds the one before; TAKING NONE, its agent says nothing of policies.")
 MOVE_ENDPOINT = "Move it to another group"
-MOVE_DO = "Move"
+MOVE_DO = "Move the endpoint"
 MOVE_REFUSED = "It is in that group already, or no such group is held; nothing was changed."
 
 
@@ -2374,11 +2398,11 @@ PLACE_NAMES_LEAVE = "may leave the machine"
 PLACE_NAMES_CHOICES = (("kept", PLACE_NAMES_KEPT), ("leave", PLACE_NAMES_LEAVE))
 PLACE_SYSTEMS = {"linux": "Linux", "windows": "Windows"}
 PLACE_ADD = "Protect a place"
-PLACE_ADD_DO = "Protect it"
+PLACE_ADD_DO, PLACE_ADD_DID = "Protect the place", "Protect it"
 PLACE_CHANGE = "Change a protected place: its whole path, or whether the names inside it leave"
-PLACE_CHANGE_DO = "Change it"
+PLACE_CHANGE_DO, PLACE_CHANGE_DID = "Change the place", "Change it"
 PLACE_REMOVE = "Take a protected place away"
-PLACE_REMOVE_DO = "Take it away"
+PLACE_REMOVE_DO, PLACE_REMOVE_DID = "Take the place away", "Take it away"
 PLACE_WHICH = "The place"
 PLACE_WATCHED_SAYS = (
     "Watched means told: each reach of a protected place by a process of an AI agent's tree is a finding of the "
@@ -2498,7 +2522,7 @@ TRUST_LET_GO_SAYS = (
     "longer counted when a new certificate is judged, so a certificate it does not cover is no longer asked to be "
     "confirmed for them, and they may not hear this console after it changes. Let one go only where no endpoint holds "
     "it now. The trust handed to new machines now is never let go, nor the last one kept.")
-TRUST_LET_GO_DO = "Let it go"
+TRUST_LET_GO_DO, TRUST_LET_GO_DID = "Let the trust go", "Let it go"
 TRUST_NOT_KEPT = "No such trust is kept; nothing was changed."
 TRUST_IN_FORCE = "The trust handed to new machines now is never let go; nothing was changed."
 TRUST_LAST = ("The last trust kept is not let go: with none kept, the unit's own certificate would be counted in its "
@@ -4109,7 +4133,7 @@ SSO_SCOPES = "Scopes"
 SSO_SCOPE_MORE = "one more"
 SSO_ENABLED = "On"
 SSO_DISCOVER = "Fetch the provider's addresses"
-SSO_SET = "Set"
+SSO_SET = "Set single sign-on"
 SSO_ROLES_TABLE = "Role table: one row a line - the role, a space, the value (compared exactly)"
 SSO_ROLES_SET = "Set the role table"
 SSO_FOUND_SAYS = ("The provider's discovery document names these addresses. Read them; Set below, with the client "
@@ -4278,7 +4302,7 @@ BREAK_GLASS_SAYS = ("A break-glass account is an administrator with a password a
                     "in without the provider, at most three. Each of its sign-ins while single sign-on is on is an "
                     "alarm.")
 BREAK_GLASS_ON = "Break-glass"
-BREAK_GLASS_SET = "Set"
+BREAK_GLASS_SET = "Set the break-glass mark"
 BREAK_GLASS_DONE = "The mark is set, and the act is in the record."
 BREAK_GLASS_REFUSED = ("Refused: a break-glass account is an administrator with a confirmed second factor, at most "
                        "three, and while single sign-on is on the last is kept; nothing was changed.")
@@ -4487,12 +4511,20 @@ MEANINGS = {
     "lost": _sentence(POLICY_LOST),
     # M-6: what it said of its protected places: fleet_unwatched, PLACES_NOT_SAID
     "unwatched": "It has a protected place not watched - said NOT protected, or not said watched.",
-    "unsaid": PLACES_NOT_SAID}
+    "unsaid": PLACES_NOT_SAID,
+    # U-6: what is said of one protected place (PLACE_PLAIN): PLACE_WATCHED_SAYS, places_not_watched_there
+    "place-watched": ("The endpoint said that it watches this place: a reach of it by an AI agent is told, and "
+                      "nothing is prevented."),
+    "place-unprotected": "The endpoint said that this place is not protected, and why.",
+    "place-unwatched": ("Its group's policy names this place for its system, and the endpoint does not say "
+                        "that it watches it under that policy.")}
 # A-7: which of the three marks each state stands with: seen, not seen, or an alarm
 MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", "never": "unseen",
          "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
          "refused": "alarm", "unwatched": "unseen", "unsaid": "unseen"}
-GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN)
+GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN) + tuple(
+    (mark, PLACE_PLAIN[key], STATES[key], MEANINGS["place-" + key]) for key, mark in (
+        ("watched", "seen"), ("unprotected", "alarm"), ("unwatched", "unseen")))   # U-6
 
 
 # --- the Overview (ADR-0029 Amendment D) ----------------------------------------------------------------------
@@ -4801,3 +4833,151 @@ def enrolled_ago(ago_):
 
 def enrolled_more(most):
     return "More than %d were enrolled in the last hour: the %d latest are shown." % (most, most)
+
+
+# --- the forms, and Groups and policies (ADR-0029 Amendment U) ------------------------------------------------
+# U-2: the one block of every guarded act, at its form's end
+CONFIRM_YOU = "Confirm it is you"
+CONFIRM_YOU_SAYS = ("An open session alone is not enough for this act: it asks for your own password again,"
+                    " and for your code where your second factor is on.")
+# U-3: beside each guarded act's button, in one sentence, what will change; by the page and the act
+DOES = {
+    "accounts.add": "The account is made in that role, and signs in with this password.",
+    "accounts.provider": "The account is made in that role, and signs in through the provider alone.",
+    "accounts.unbind": "The account's next sign-in through the provider binds it again.",
+    "accounts.way": ("The account is marked as break-glass where the box is ticked, and the mark is taken "
+                     "away where it is not."),
+    "accounts.role": "The account has that role from now on, and every session of it is ended.",
+    "accounts.remove": "The account is removed, and every session of it is ended.",
+    "accounts.require": ("Where the box is ticked, an account with no second factor opens no other page "
+                         "until it has turned one on."),
+    "accounts.reset": "The account's second factor is off until its person turns one on again.",
+    "password": "Your password is the new one from now on.",
+    "second-factor.off": "Signing in, and every act that asks your own password, no longer ask a code.",
+    "second-factor.begin": ("A key is made and shown this once; it counts only once you confirm it with a "
+                            "code."),
+    "enrolment.make": "The token is made and shown this once.",
+    "enrolment.machine": ("A token is made for one machine, one use and one hour, with the script that "
+                          "machine runs."),
+    "output.set": ("Where the box is ticked, what leaves goes to this address from now on; where it is not,"
+                   " nothing does."),
+    "output.trial": ("One trial event, which holds no line of any endpoint, is sent to the address that is "
+                     "set."),
+    "case.collect": ("The endpoint is asked for these lines, and the person at the machine is told before a"
+                     " line leaves."),
+    "endpoint.move": ("The endpoint takes that group's policy with its next beat, if it takes policies, "
+                      "once its own engine has judged it."),
+    "groups.make": ("The group is made with no endpoint and no policy; an endpoint is moved to it on its "
+                    "own page."),
+    "group.switch": "The group's next policy turns this rule off, or on again as its YAML says.",
+    "group.threshold": "The group's next policy judges the rule with this value.",
+    "group.add": "The group's next policy holds this rule as well, once the engine has judged it.",
+    "group.remove-rule": "The group's next policy no longer holds this rule.",
+    "group.beat": "The group's next policy sets how often its endpoints report.",
+    "group.back": ("The group's next policy holds the document of the one chosen, and the history keeps "
+                   "them all."),
+    "group.copy": ("That group's next policy is this group's own as it stands now; this group's is not "
+                   "changed."),
+    "group.place-add": ("The group's next policy names this place: its endpoints of that system watch it "
+                        "and tell of each reach, and prevent none."),
+    "group.place-change": ("The group's next policy names the place by this path, with its names as chosen "
+                           "here."),
+    "group.place-remove": ("The group's next policy no longer names this place, and no endpoint watches it "
+                           "for it."),
+    "group.notices": ("The group's next policy shows the person at each of its machines this much of what "
+                      "is found."),
+    "group.confirm": "The same act is done, as it was given, and makes the group's next policy.",
+    "group.rename": "The group has this name from now on; its endpoints and its policies stay as they are.",
+    "installation.confirm": "The act asked above is done, as its words above say.",
+    "installation.certificate": ("This certificate is judged and tried, and then takes the place of the one"
+                                 " in force, which is kept for the way back."),
+    "installation.pair": ("This certificate and its key are judged and tried, and then take the place of "
+                          "those in force, which are kept for the way back."),
+    "installation.request": ("A key is made and kept on this server, with a request to show an authority; "
+                             "the certificate in force does not change."),
+    "installation.back": "The certificate before this one is tried, and is then in force again.",
+    "installation.address": "The address, the port and the proxy take force at the service's next start.",
+    "installation.trust": "Machines added from now on are given this to trust the console by.",
+    "installation.letgo": "The trust is no longer kept, nor counted when a new certificate is judged.",
+    "installation.restart": ("Every connection is cut, and this page answers again once the service has "
+                             "started."),
+    "provider.code": ("Another one-time code for this customer's first administrator is made and shown this"
+                      " once."),
+    "provider.enter": ("You act inside this customer as an administrator until you leave it, and its record"
+                       " holds the reason."),
+    "provider.private": ("The customer's output may go to an address of a private network where the box is "
+                         "ticked, and may not where it is not."),
+    "provider.sso_private": ("The customer's sign-in provider may stand at an address of a private network "
+                             "where the box is ticked, and may not where it is not."),
+    "provider.customer": ("The customer is made, with a one-time code for its first administrator that is "
+                          "shown this once."),
+    "provider.operator": "A one-time code for a new operator is made and shown this once.",
+    "provider.remove": "The operator is removed, and every session of it is ended.",
+    "provider.reset": "The operator's second factor is off until its person turns one on again.",
+    "settings.sso_discover": "The provider's addresses are fetched and shown here; nothing is set.",
+    "settings.sso_set": "Single sign-on is set as this form gives it.",
+    "settings.sso_roles": "The role table is this one from now on, in place of the one before.",
+    "settings.read_make": "The token is made and shown this once."}
+PRIVATE_DO, SSO_PRIVATE_DO = "Set it for the output", "Set it for the sign-in provider"
+REMOVE_ACCOUNT_DO = "Remove the account"
+# U-4: the list of groups
+GROUPS_LIST = "Groups"
+GROUPS_SAY = "What its endpoints say of it"
+GROUPS_SAID_NONE = "it holds no endpoint"
+GROUPS_SAY_UNREAD = "What the endpoints say of their groups' policies could not be read."
+LOG_GROUPS_UNREAD = ("what the endpoints say of their groups' policies could not be read (a failure of the "
+                     "kind %s): the page says so; this is said once for each kind while the console runs "
+                     "(ADR-0029 U-4)")
+GROUP_ONE = "Group"
+GROUP_POLICY_SINCE = "In force since"
+GROUP_POLICY_NEVER = "no policy was made"
+GROUP_MADE = "Group made"
+GROUP_MADE_BY = "Group made by"
+
+
+def group_said(state, count):
+    """U-4: how many of a group's endpoints stand so with its policy, in the Overview's own words of it."""
+    return "%d %s" % (count, GLANCE_POLICY_SAID[state])
+
+
+# U-5: a group's page: its sections, in the order they are used: each one's mark in the address, and its head
+GROUP_SECTIONS = (("endpoints", GROUP_ENDPOINTS), ("policy", POLICY), ("places", PLACES_TITLE),
+                  ("notices", "Notices"), ("remove", REMOVE_GROUP))
+GROUP_ALL_LISTED = "Open them in the Endpoints list"
+GROUP_FIRST = "Back to the first"
+GROUP_MEMBERS_PAST = "No endpoint of this group stands past the place this page's address names."
+GROUP_CHANGE = "Change the policy"
+GROUP_CHANGE_SAYS = ("Each of these makes the group's next policy: the engine judges it here before it is "
+                     "kept, and again on each endpoint that takes it with its next beat.")
+GROUP_REMOVE_NONE = "The group holds %s: it is removed only when it holds none."
+GROUP_REMOVE_LAST = "This cannot be undone: a group made later under the same name is another group."
+POLICY_HISTORY_PAST = "No policy of this group is older than the place this page's address names."
+FORM_AGAIN = "Go to the form of this act again"
+
+
+def group_catalog(on, off):
+    """U-5: the rules in force, in one line; each one stands beneath it."""
+    return "The engine's rules: %d on, %d off" % (on, off)
+
+
+def group_silent(count):
+    return "%s of this group %s silent" % (many(count, "endpoint"), "is" if count == 1 else "are")
+
+
+def group_broken(count):
+    return "%s of this group %s a broken record" % (many(count, "endpoint"), "has" if count == 1 else "have")
+
+
+def group_refused(count):
+    return ("%s of this group refused a policy, or %s that the rules in force are not the policy's" % (
+        many(count, "endpoint"), "says" if count == 1 else "say"))
+
+
+def group_strange(count):
+    return "%s of its policy %s no rule this console knows" % (many(count, "entry", "entries"),
+                                                               "names" if count == 1 else "name")
+
+
+def group_holds(count):
+    """Why a group is not removed now."""
+    return GROUP_REMOVE_NONE % many(count, "endpoint")
