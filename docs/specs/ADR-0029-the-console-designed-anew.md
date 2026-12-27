@@ -711,3 +711,52 @@ endpoint's page is merged as 0.28.0. Taken under D-17, the commander's to overru
   list cut at two hundred says so.
 - S-5 (where these go). S-1's test first, then S-2 to S-4, in the task of the other pages, with N-1, N-4, P-6's
   first, H-1 and decision 7. q-1, q-3 and q-6: as built.
+
+## Amendment U - what P15.7 builds: the forms, and Groups and policies (2026-12-27)
+
+0.28.0 is on main. (No amendment is lettered T: T-1 to T-3 are the Table's own rules in docs/DECISIONS.md.) Four
+numbers went out with forms that did nothing from a browser (S-1), so this task begins with the test that would
+have seen it, then gives every act the form decision 7 ruled, then makes anew the pages that hold the most acts:
+Groups and policies. Taken under D-17, the commander's to overrule.
+
+- U-1 (first: every form, sent as a browser sends it). One test walks every page that holds a form, in every
+  state that shows one - each role, a group with a policy and without, an endpoint enrolled and not, a case with
+  rows and without, an output, the installation's states, the provider's pages, the pages before a session, the
+  error's page, the frame's own forms - reads each form as a browser does (its method; its address resolved
+  against the page's own; every field it would send) and sends it. The console must answer as that act answers:
+  never 404 or 405, never the refusal of another act. A form of GET is read and sent the same way. The test
+  holds the list of every `<form` in the templates and is red where one is not reached; a form it truly cannot
+  send is named there with why.
+- U-2 (decision 7: confirming that it is you). In every guarded act the act's own fields come first; the
+  password and the code stand once, at the form's end, in one block headed "Confirm it is you" with one sentence
+  of why it is asked; the button is last and is named for what it does. The guard itself, the names of its
+  fields and what the server asks do not change by a byte.
+- U-3 (what an act does, and what it did). Beside each act's button stands, in one sentence, what will change,
+  as today's words say it (Amendment C). The page that answers an act says at its head, in sight, with its mark,
+  what was done or why it was not - never inside a closed part (J-2, S-2).
+- U-4 (Groups and policies: the list). A row is a group: its name as the link to its page, how many endpoints it
+  holds as the link to the Endpoints list of that group, its policy's word, and what its endpoints say of that
+  policy as the page can say it today. Making a group is one closed part at the head, with today's fields. The
+  plain words of A-9; the head says how many groups.
+- U-5 (a group's page). It opens on one head: the group's name, how many endpoints as that same link, the word
+  in force and since when; beneath, each alarm that stands for the group as a line that leads to its section,
+  and nothing where none stands. Then a row of links and the sections in the order they are used: Endpoints -
+  what each says of the policy, in the Endpoints list's own row; Policy - the rules in force, what is off and
+  why, the acts that change it; Protected places; Notices; and last, apart, the acts that cannot be undone. Each
+  act is a closed part in its own section, named for what it does, holding today's fields exactly. A section
+  with nothing in it is one line that says why.
+- U-6 (S-2, S-3, S-4, on an endpoint's page). A place "Not protected" and a notice told to nobody stand in the
+  head among the alarms. The head says how many alarms the endpoint's newest lines hold, as a link to its lines,
+  and "Alerts" says it too. The words about spaces made true; a mark of direction in a text an endpoint sent
+  never moves what stands beside it; a character that shows is judged as showing; a label says none only where
+  none is in sight; the test of "Watched" holds its exact word; the three words in the glossary; a list cut at
+  two hundred says so.
+- U-7 (it fits the page). As before: nothing past the page's edge at 1366 or at 420; a row a small block where
+  its columns cannot stand; a time and an address never broken.
+- U-8 (what does not change). Every address, act, guard and right; every value and word a page shows today is
+  still on it; nothing kept, chained, sent or exported. The other pages - Accounts, Settings, Outputs, the
+  Activity record, Search, Cases, Reports, the installation, the provider's - take U-2 and U-3 through the
+  forms' shared parts and are otherwise the next task's.
+- U-9 (tests). U-1's test. Each guarded form holds its own fields before the block and the block once. A test
+  that holds a head's old word at its place or the order of a page's parts is changed to this ruling and named.
+  Rule 11: a second customer's group not opened, and not changed, by the first.
