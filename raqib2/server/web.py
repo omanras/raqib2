@@ -1452,12 +1452,16 @@ class Console:
         except stop:
             raise
         except Exception as exc:
-            said = (log,) + part + (type(exc).__name__,)
-            with self.strips_unread_lock:
-                known, self.strips_unread = said in self.strips_unread, self.strips_unread | {said}
-            if not known:
-                LOG.error(*said)
+            self.part_unread(exc, log, *part)
             return None
+
+    def part_unread(self, exc, log, *part):
+        """The journal's line of a part of a page not read, once for each part and kind of failure."""
+        said = (log,) + part + (type(exc).__name__,)
+        with self.strips_unread_lock:
+            known, self.strips_unread = said in self.strips_unread, self.strips_unread | {said}
+        if not known:
+            LOG.error(*said)
 
     def strip(self, seat, given=None):
         """ADR-0029 A-5, D-8, E-4, E-6: the strip of a customer's page - how many alarms stand among its newest
@@ -2424,11 +2428,23 @@ class Console:
         """ADR-0029 A-8: each plain word with the design's exact one and what it means; read from no store."""
         return self.page("glossary.html", seat, "glossary", kinds=ALARM_KINDS)
 
-    def fleet_page(self, seat, after=None, search=None):
-        """One page of the tenant's endpoints by name - the Fleet's read, and the Overview's: (rows, whether
-        there are more)."""
-        held = self.store.endpoints(seat.tenant, after=after, limit=PAGE + 1, search=search)
-        return held[:PAGE], len(held) > PAGE
+    def fleet_page(self, seat, at, after=None, before=None, **chosen):
+        """One page of the tenant's endpoints, those that need someone first (ADR-0029 L-3) - the Endpoints
+        page's read, and the Overview's: (rows, whether there are more on the side it was read towards). after,
+        before: a place in that order, (one of store.ENDPOINTS_FIRST, a name); chosen: the read's filters."""
+        held = self.store.endpoints(seat.tenant, at=at, after=after, before=before, limit=PAGE + 1, **chosen)
+        return held[-PAGE:] if before is not None else held[:PAGE], len(held) > PAGE
+
+    def fleet_counted(self, seat, at, held, placed, more, chosen):
+        """L-4: (how many of the list stand ahead of the rows read, how many it holds), counted by the same read
+        under the same filters - and only what the rows do not say themselves: a list whose end was read holds
+        those ahead of its rows, and its rows."""
+        ahead = self.store.endpoints(seat.tenant, at=at, count=True, before=(held[0]["first"], held[0]["name"]),
+                                     **chosen) if placed else 0
+        past = ahead + len(held)
+        if not more:
+            return ahead, past
+        return ahead, max(past, self.store.endpoints(seat.tenant, at=at, count=True, **chosen))
 
     def alerts_page(self, seat, before=None, server_before=None):
         """One page of Findings' two lists, newest first, as the store holds them - Findings' read, the
@@ -2451,7 +2467,7 @@ class Console:
             return self.part_read(reading_, words.LOG_OVERVIEW_UNREAD, part, stop=store.Busy)
         alarms = read("endpoints counted", lambda: self.store.alarms(seat.tenant, at))
         alerts = read("newest alerts", lambda: self.alerts_page(seat))
-        fleet = read("endpoints", lambda: self.fleet_page(seat))
+        fleet = read("endpoints", lambda: self.fleet_page(seat, at))   # L-7: the silent first, of all there are
         held, more = fleet if fleet is not None else (None, False)
         names = [e["name"] for e in held or ()]
         states = read("policies", lambda: self.store.policy_states(seat.tenant, names)) if (
@@ -2509,27 +2525,65 @@ class Console:
                  "link": said[2]} for done, said, unread, to in steps_]
 
     def fleet(self, request, form, seat):
+        """ADR-0029 Amendment L: the Endpoints list. What of the address chooses the list is taken from fixed
+        words - show, of words.FLEET_SHOWN; among, of store.ENDPOINTS_FIRST, which beside a name (after, before)
+        is a place in it - and from the tenant's own groups (group): anything else is refused in words, 400, and
+        no list is read. q: what was typed, as before."""
         at = now()
         t = seconds(at)
         alarms = self.store.alarms(seat.tenant, at)
+        groups = {g["id"]: g["name"] for g in self.store.group_list(seat.tenant)}
         q = request.query_params.get("q", "").strip()
         q = q if q and name_problem(q) is None else None
-        held, more = self.fleet_page(seat, after=name_param(request, "after"), search=q)
+        show, group, among = (request.query_params.get(key) or None for key in ("show", "group", "among"))
+        known = (show is None or show in words.FLEET_SHOWN) and (group is None or group in groups) and (
+            among is None or among in store.ENDPOINTS_FIRST)
+        if not known:
+            show = group = among = None
+        chosen = {"search": q, "only": show, "group": group}
+        after, before = ((among, name) if among and name else None for name in (
+            name_param(request, "after"), name_param(request, "before")))
+        before = before if after is None else None
+        held, more = self.fleet_page(seat, at, after=after, before=before, **chosen) if known else ([], False)
+        if (before and not more) or (after and not held):   # come to the list's start, or past its end
+            after = before = None   # from its start, whole
+            held, more = self.fleet_page(seat, at, **chosen)
+        placed, past = after or before, bool(before) or more
+        counted = self.part_read(lambda: self.fleet_counted(seat, at, held, placed, past, chosen),
+                                 words.LOG_FLEET_COUNT_UNREAD, stop=store.Busy) if known else None
         states = self.store.policy_states(seat.tenant, [e["name"] for e in held])   # ADR-0012 decision 6
         seen = self.places_counted(seat, names={e["name"] for e in held})   # ADR-0014 E-4: the whole fleet's
         rows = []
         for e in held:
-            rows.append({"name": e["name"], "href": "/endpoint?" + urllib.parse.urlencode({"name": e["name"]}),
-                         "state": state_of(e["heard"], e["quiet"], t), "heard": e["heard"],
-                         "since": words.ago(t - seconds(e["heard"])), "beat": words.beat(e["beat"]),
-                         "breaks": e["breaks"], "engine": e["engine"], "policy": policy_shown(states.get(e["name"])),
-                         "blind": blind_named(e["blind"]), "host": e["host"], "address": e["address"],
-                         "os": e["os"], "places": seen["rows"].get(e["name"])})
-        rows.sort(key=lambda r: (r["state"] == "active" and not r["breaks"], r["name"]))
-        after = "/fleet?" + urllib.parse.urlencode(dict({"after": held[-1]["name"]}, **({"q": q} if q else {}))) if (
-            more) else None
-        return self.page("fleet.html", seat, "fleet", rows=rows, alarms=alarms, more=after,
-                         timer=self.timer_said(seat, t), q=q or "", unwatched=seen["count"], apart=seen["apart"])
+            since = t - seconds(e["heard"])
+            rows.append({"name": e["name"], "href": endpoint_at(e["name"]), "heard": e["heard"],
+                         "state": "silent" if e["first"] == "silent" else "active",   # as the read judged it
+                         "since": words.ago(since), "ago": words.since_ago(words.ago_short(since)),
+                         "beat": words.beat(e["beat"]), "every": words.beat_said(e["beat"]),
+                         "breaks": words.many(e["breaks"], "break") if e["breaks"] else None,
+                         "engine": e["engine"], "policy": policy_shown(states.get(e["name"])),
+                         "blind": blind_named(e["blind"]), "names": bool(e["blind"]), "host": e["host"],
+                         "address": e["address"], "os": e["os"], "places": seen["rows"].get(e["name"])})
+
+        def place(key, e):
+            return fleet_at(show, group, q, among=e["first"], **{key: e["name"]})
+        said = words.fleet_list(show, groups.get(group), q)
+        return self.page(
+            "fleet.html", seat, "fleet", 200 if known else 400, rows=rows, alarms=alarms, known=known,
+            message=None if known else words.FLEET_FILTER_UNKNOWN, tone="calm" if known else "alarm",
+            timer=self.timer_said(seat, t), q=q or "", show=show, group=group,
+            filters=[{"said": link, "to": fleet_at(word, group, q), "here": word == show}
+                     for word, (link, _head) in words.FLEET_SHOWN.items()],
+            groups=[{"said": name, "to": fleet_at(show, id_, q), "here": id_ == group}
+                    for id_, name in groups.items()],
+            chosen=bool(show or group or q), chosen_group=groups.get(group),
+            head=said if counted is None else words.fleet_count(said, counted[1]),
+            range=words.fleet_range(counted[0] + 1, counted[0] + len(rows), counted[1]) if (
+                counted and rows) else None,
+            unread=known and counted is None,
+            previous=place("before", held[0]) if placed and held else None,
+            more=place("after", held[-1]) if past and held else None,
+            unwatched=seen["count"], apart=seen["apart"])
 
     def endpoint(self, request, form, seat):
         name = name_param(request, "name")
@@ -3352,8 +3406,9 @@ class Console:
         try:
             lately = self.part_read(lambda: self.enrolled_lately(seat, t), words.LOG_ENROLLED_UNREAD,
                                     stop=store.Busy)
-        except store.Busy:   # J-4: a page opened stops at its first wait; the answer to an act, which can
-            if request.method != "POST":   # hold a token shown this once, says it in the step's own place
+        except store.Busy as exc:   # J-4: a page opened stops at its first wait; the answer to an act, which
+            self.part_unread(exc, words.LOG_ENROLLED_UNREAD)   # K-2: its line, as any other failure's
+            if request.method != "POST":   # can hold a token shown this once, says it in the step's own place
                 raise
             unread = words.ENROLLED_BUSY
         return self.page("enrolment.html", seat, "enrolment", status, rows=rows, may=may, made=made, more=more,
@@ -3396,9 +3451,14 @@ class Console:
 
     def machine_reasons(self):
         """ADR-0029 J-4: each reason for which a system is not offered, and not the first alone, by which
-        machine_offered refuses: [(the system, in words - None: every system -, the reason's words)]."""
+        machine_offered refuses: [(the system, in words - None: every system -, the reason's words)]. K-2: what
+        is wrong with the certificate too, where the console is reached on its machine alone or by a proxy."""
         every, names = self.console_refused(), machine.offered(self.facts) if self.facts is not None else []
-        found = [(None, every or "NO_ADDRESS")] if every or not names else []
+        found = [(None, every)] if every else []
+        if self.facts is not None and not names:
+            found.append((None, "NO_ADDRESS"))
+        elif self.facts is None and self.cert is not None and every != "CERTIFICATE_NOT_READ":
+            found.append((None, "CERTIFICATE_NOT_READ"))
         if self.bundle is None:
             found.append((words.MACHINE_LINUX, self.bundle_said or "NO_BUNDLE"))
         if self.windows is None:
@@ -5645,6 +5705,13 @@ def cut_to(text, most):
 
 def endpoint_at(name):
     return "/endpoint?" + urllib.parse.urlencode({"name": name})
+
+
+def fleet_at(show=None, group=None, text=None, **place):
+    """ADR-0029 L-3, L-4: the address of the Endpoints list under a filter, a group and what was typed, and of a
+    place in it."""
+    asked = {key: value for key, value in dict(show=show, group=group, q=text, **place).items() if value}
+    return "/fleet" + ("?" + urllib.parse.urlencode(asked) if asked else "")
 
 
 def server_alarm(row):

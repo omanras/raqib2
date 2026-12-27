@@ -1027,6 +1027,13 @@ def test_the_copy_s_methods_are_named_as_the_copy_s():
 
 # --- decision 3 and ADR-0003 A-2, B-1: tenancy is the store's - the walk of every public method -------------------
 
+def LIST_ASKED(group, name):
+    """ADR-0029 L-3, L-4: every way the Endpoints list is asked for, by a group and an endpoint of another's."""
+    ways = [{}, {"group": group}, {"group": store.ALL}, {"search": name}, {"after": ("silent", name)},
+            {"before": ("rest", name)}] + [{"only": word} for word in store.ENDPOINTS_ONLY]
+    return ways + [dict(way, count=True) for way in ways]
+
+
 WALK = {
     "provider_tenants": "the installation's (A-2), the provider's own list: the ids and nothing else",
     "tenant_add": "the installation's: the first's id or name given again is refused; the first is unchanged",
@@ -1038,7 +1045,7 @@ WALK = {
     "tenant": "the second's own row only",
     "endpoint_heard": "the second's endpoint of the first's name is its own; the first's is unchanged",
     "endpoint": "the first's endpoint, asked by its name, is not found; then the second's own",
-    "endpoints": "none of the first's; then the second's own",
+    "endpoints": "none of the first's; then the second's own - by each filter, place and count (ADR-0029 L-3)",
     "alarms": "the second's own counts",
     "take": "the first's line, sent by the second, is the second's own and new (never answered as held)",
     "events": "none of the first's; then the second's own",
@@ -1382,6 +1389,10 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             got = {"tenant": walk("tenant", lambda: s.tenant(b)),
                    "endpoint": walk("endpoint", lambda: s.endpoint(b, "beta-endpoint.example")),
                    "endpoints": walk("endpoints", lambda: s.endpoints(b) + s.endpoints(b, after="z")),
+                   # ADR-0029 L-3, L-4: in the order of who needs someone, by each filter, the first's group and
+                   # its endpoint's place among them, and the count of each
+                   "endpoints_first": [walk("endpoints", lambda: s.endpoints(b, at=fx.at(0, 30), **given))
+                                       for given in LIST_ASKED(alpha_group, a["endpoint"])],
                    "alarms": walk("alarms", lambda: s.alarms(b, fx.at(0, 30))),
                    "events": walk("events", lambda: s.events(b) + s.events(b, newest=True, alarmed=True)),
                    "record": walk("record", lambda: s.record(b) + s.record(b, newest=True)),
@@ -1459,6 +1470,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         empty = reads()
         assert empty["tenant"]["name"] == "Beta organisation" and empty["endpoints"] == [] and empty["events"] == []
         assert empty["enrolled_since"] == {"rows": [], "more": False}
+        assert empty["endpoints_first"] == [[]] * 9 + [0] * 9
         assert [e["name"] for e in s.enrolled_since(first, fx.at(0))["rows"]] == [a["endpoint"]]   # its own
         assert empty["copy_count"] == [1] + [0] * (len(store.ORDER) - 1) and empty["copy_heads"] == {}
         assert isinstance(walk("session_used", lambda: s.session_used(b, digest, fx.at(1, 5))), store.Unknown)
@@ -1534,6 +1546,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
 
         full = reads()   # every read again, now the second holds rows of the same shape as the first's
         assert [e["tenant"] for e in full["endpoints"]] == [b] and full["endpoint"]["policy"] == "beta-policy"
+        listed = full["endpoints_first"]   # its own one, reporting and whole, and by the first's group nothing
+        assert [[r["tenant"] for r in rows] for rows in listed[:9]] == [[b], [], [b], [], [b], [], [], [], []]
+        assert listed[9:] == [len(rows) for rows in listed[:9]]
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
         assert [r["what"] for r in full["record"]][:3] == ["beta act", "beta reading", "beta act account"]
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"

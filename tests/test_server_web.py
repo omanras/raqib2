@@ -5,6 +5,7 @@ a fixture, and one test holds the ruled ones."""
 
 import ast
 import asyncio
+import html
 import io
 import logging
 import os
@@ -562,11 +563,15 @@ def test_the_fleet_says_silence_and_breaks_of_the_whole_organisation_whatever_pa
     assert escaped(words.fleet_heard(2)) in page and "row-silent" not in page
     clock.t += 1
     monkeypatch.setattr(web, "PAGE", 1)
-    page = alpha["client"].get("/fleet").text
-    assert "z-quiet.example" not in page and escaped(words.fleet_silent(1, 2)) in page   # beyond the page shown
-    later = re.search(r'href="(/fleet\?after=[^"]+)"', page).group(1)
-    row = alpha["client"].get(later).text.split("z-quiet.example</a>", 1)
+    page = alpha["client"].get("/fleet").text   # ADR-0029 L-3: the silent one first, whatever its name
+    assert "a-steady.example" not in page and escaped(words.fleet_silent(1, 2)) in page
+    later = html.unescape(re.search(r'href="(/fleet\?[^"]*after=[^"]+)"', page).group(1))
+    other = alpha["client"].get(later).text   # beyond the page it is shown on
+    assert "a-steady.example</a>" in other and "row-silent" not in other
+    assert escaped(words.fleet_silent(1, 2)) in other
+    row = page.split("z-quiet.example</a>", 1)
     assert "row-silent" in row[0].rsplit("<tr", 1)[1] and words.STATES["silent"] in row[0].rsplit("<tr", 1)[1]
+    assert ">%s<" % words.PLAIN["silent"] in row[0].rsplit("<tr", 1)[1]   # L-2
     assert fx.told(words.silent_since, heard) in row[1] and words.ago(61) in row[1] and words.beat(20) in row[1]
     fill(s, tenant, alpha["tmp"], "zz", clock())
     page = alpha["client"].get("/fleet").text
@@ -942,8 +947,15 @@ def test_one_stylesheet_of_our_own_light_and_dark_and_no_script_or_anything_from
 
 def test_every_state_is_a_word_beside_its_colour():
     for name, text in templates():
-        for match in re.finditer(r'class="state state-([^"]+)">([^<]*)<', text):
-            assert "w.STATES" in match.group(2), (name, match.group(0))
+        for match in re.finditer(r'(<span title="[^"]*(?:"[a-z]+"[^"]*)?">)?<span class="state state-([^"]+)"'
+                                 r'( title="[^>]*")?>([^<]*)<', text):   # an old word and all: none passed by
+            around, _state, title, word = match.groups()
+            if "w.STATES" not in word:   # ADR-0029 L-2: its plain word, and the exact one as its title
+                assert "w.STATES[" in (title or around or "") or "w.STATES.never" in (title or ""), (
+                    name, match.group(0))
+                assert re.search(r"plain|w\.PLAIN", word), (name, match.group(0))
+        assert text.count('class="state state-') == len(re.findall(
+            r'<span class="state state-[^"]+"(?: title="[^>]*")?>[^<]+<', text)), name
     assert set(words.STATES.values()) == {"ACTIVE", "SILENT", "NEVER HEARD", "BREAK", "WHOLE", "ALARM",
                                           "HELD", "BEHIND", "REFUSED", "TAKING NONE",   # ADR-0012 decision 6
                                           "GROUP NOT KEPT",                             # and A-6

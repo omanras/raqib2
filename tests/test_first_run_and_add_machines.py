@@ -313,6 +313,22 @@ def test_step_two_names_each_reason_a_system_cannot_be_offered_and_sends_nobody_
         assert stages(text)[0].count(words.STAGE_SYSTEM_NOT_HERE) == 2 and "<form" not in stages(text)[0]
 
 
+@pytest.mark.parametrize("how, first", [({"listen": ("127.0.0.1", 8443)}, "LOOPBACK_ALONE"),
+                                        ({"origin": "https://console.example"}, "BEHIND_ORIGIN")])
+def test_step_two_names_the_certificate_too_where_no_other_machine_reaches_the_console_itself(
+        windows, how, first):
+    """K-2: whoever mends the one is not met by the other."""
+    nameless, unread = made_certificate(["localhost"], ["127.0.0.1"]), "not a certificate"
+    for pem, wanted in ((nameless, ["NO_ADDRESS"]), (unread, ["CERTIFICATE_NOT_READ"]),
+                        (made_certificate(OFFERED[:1], []), [])):   # nothing is wrong with it: none named
+        console = console_of(windows["store"], windows["tmp"], pem=pem, **how).console
+        named = [why for system, why in console.machine_reasons() if system is None]
+        assert named == [getattr(words, key) for key in [first] + wanted], pem
+    text = signed_to(windows["store"], windows["tmp"], pem=nameless, listen=("127.0.0.1", 8443)).get(
+        "/enrolment").text
+    assert reasons(text)[:2] == [(None, words.LOOPBACK_ALONE), (None, words.NO_ADDRESS)]
+
+
 @pytest.mark.parametrize("system", ["linux", "windows"])
 def test_the_reasons_named_hold_the_one_an_act_is_refused_by_in_every_state_of_the_console(windows, system):
     s, tmp = windows["store"], windows["tmp"]
@@ -467,6 +483,26 @@ def test_the_read_of_the_endpoints_enrolled_since_a_time_is_of_each_one_s_latest
         assert s.enrolled_since(store.new_tenant_id(), fx.at(0)) == {"rows": [], "more": False}
 
 
+def test_the_edges_of_twenty_enrolled_are_the_same_on_each_database(url):
+    """K-2: exactly twenty are all there are, and twenty-one are twenty and others."""
+    with store.open(url) as s:
+        tenant, other = store.new_tenant_id(), store.new_tenant_id()
+        for one, name in ((tenant, "Alpha organisation"), (other, "Beta organisation")):
+            s.tenant_add(one, name, fx.at(0))
+            s.token_add(one, one[:32] * 2, fx.at(0, 59), 40, fx.at(0), ("an-admin", "a token"))
+
+        def enrolled(one, n):
+            s.enrol(one, one[:32] * 2, "m-%02d.example" % n, "linux", "0.19.0", "%032x" % (n + 1), "55" * 32,
+                    fx.at(n), ("enrolment", "enrolled"))
+        for n in range(30):   # another customer's, in no count of this one's
+            enrolled(other, n)
+        for n in range(store.ENROLLED_MOST + 1):
+            enrolled(tenant, n)
+            got = s.enrolled_since(tenant, fx.at(0))
+            assert [r["name"] for r in got["rows"]] == ["m-%02d.example" % i for i in range(n, -1, -1)][:20], n
+            assert got["more"] is (n + 1 > 20), n
+
+
 def test_step_three_not_read_is_said_there_never_as_none_and_a_token_just_made_is_still_shown(
         reachable, monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="raqib2.server.web")
@@ -486,8 +522,9 @@ def test_step_three_not_read_is_said_there_never_as_none_and_a_token_just_made_i
 
 
 def test_a_busy_store_ends_a_plain_opening_at_its_first_wait_and_is_said_as_busy_beside_a_token_just_made(
-        reachable, monkeypatch):
+        reachable, monkeypatch, caplog):
     """J-4, as the Overview does (E-6)."""
+    caplog.set_level(logging.INFO, logger="raqib2.server.web")
     c, asked = reachable["client"], []
 
     def busy(name):
@@ -509,6 +546,8 @@ def test_a_busy_store_ends_a_plain_opening_at_its_first_wait_and_is_said_as_busy
     assert got.status_code == 200 and "sudo python3 -I -c " in stages(got.text)[1]
     assert words.ENROLLED_BUSY in three and "The store is busy now" in three
     assert words.ENROLLED_UNREAD not in three and words.ENROLLED_NONE not in three
+    lines = [r.getMessage() for r in caplog.records if "last hour" in r.getMessage()]
+    assert lines == [words.LOG_ENROLLED_UNREAD % "Busy"]   # K-2: its line, once, as any other failure leaves
 
 
 def test_step_three_names_no_endpoint_of_another_customer_nor_to_an_operator_entered_in_one(url, clock, capsys):

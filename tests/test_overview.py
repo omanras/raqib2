@@ -193,7 +193,7 @@ def test_past_the_rows_the_page_says_how_many_more_there_are_of_each_kind_each_a
     assert [r[0] for r in rows[5:]] == ["Silent", "Record broken", "Hole in capture"]
     assert beneath(text) == [("4 more alarms of the last day", "/findings"),
                              ("1 more hole in capture of the last day", "/findings")]
-    assert words.attention_older(web.PAGE) not in text and words.attention_first(web.PAGE) not in text
+    assert words.attention_older(web.PAGE) not in text and words.attention_first_alone(web.PAGE) not in text
 
 
 def test_beside_five_alarms_three_endpoints_not_heard_stand_in_rows_and_with_fewer_alarms_more(alpha):
@@ -364,8 +364,8 @@ def test_no_word_of_calm_is_said_over_an_alarm_of_today_that_stands_past_what_wa
     assert not [word for word in CALM if word in part(text, "needs")]
 
 
-def test_no_word_of_calm_is_said_where_an_endpoint_past_the_first_two_hundred_is_silent_or_broken(alpha):
-    """F-1: neither stands among those read by name; each is in the counts, which are of all."""
+def test_an_endpoint_past_the_first_two_hundred_by_name_has_its_row_where_it_is_silent_or_broken(alpha):
+    """L-7 (E-9's q-6): the rows are of all the endpoints; and still no word of calm (F-1, G-1)."""
     s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
     for n in range(web.PAGE):
         heard(s, tenant, "a-%03d.example" % n, at(), beat=3600)
@@ -375,14 +375,14 @@ def test_no_word_of_calm_is_said_where_an_endpoint_past_the_first_two_hundred_is
     lines_of(s, tenant, alpha["tmp"], "z-broken.example", at(), [
         ("watch", at(), None), ("watch", at(), None)], skip=(1,))
     heard(s, tenant, "z-silent.example", at(), beat=20)
-    for past, wanted in ((0, [("1 broken record not shown here", "/fleet")]),
-                         (61, [("1 silent endpoint not shown here", "/fleet"),
-                               ("1 broken record not shown here", "/fleet")])):
+    for past, wanted in ((0, [("Record broken", "z-broken.example")]),
+                         (61, [("Silent", "z-silent.example"), ("Record broken", "z-broken.example")])):
         at.t += past
         text = c.get("/overview").text
-        assert needs(text) == [] and beneath(text) == wanted
-        assert counted(text) == as_read(0, 202 - bool(past), int(bool(past)), 1)
+        assert [(r[0], r[3].split()[0]) for r in needs(text)] == wanted and beneath(text) == []
+        assert strip(text) == counts(int(bool(past)), 202 - bool(past), broken=1)
         assert not [word for word in CALM if word in part(text, "needs")], past
+        assert "by name" not in text   # no row is said to be of the first of them
 
 
 @pytest.mark.parametrize("name", READS)
@@ -409,13 +409,12 @@ def test_where_the_counts_are_not_read_a_line_counted_from_the_endpoints_read_sa
     at.t += 61
     text = alpha["client"].get("/overview").text
     assert beneath(text) == [("4 more silent endpoints", "/fleet")]
-    assert words.attention_first(10) in text and "the counts are of all the endpoints" in text
+    assert words.attention_first_alone(10) not in text   # L-7: the rows and the counts are of all
     failing(monkeypatch, "alarms")
     text = alpha["client"].get("/overview").text
     assert len(needs(text)) == 8
     assert beneath(text) == [("2 more silent endpoints among the 10 endpoints read", "/fleet")]
     assert words.attention_first_alone(10) in part(text, "needs")
-    assert "the counts are of all the endpoints" not in text
 
 
 def test_about_this_page_and_the_strip_say_no_more_than_the_page_does(alpha):
@@ -430,15 +429,15 @@ def test_alerts_past_the_first_page_are_said_not_to_be_counted_and_so_are_endpoi
     s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
     lines_of(s, tenant, alpha["tmp"], "a-server.example", at(), [
         finding(at(), "thing %d" % n) for n in range(3)])
-    for n in range(4):   # four silent ones, one of them among the two read by name
+    for n in range(4):   # four silent ones, two of them on the first page of the list: the silent first (L-3)
         heard(s, tenant, "b-%d.example" % n, at(), beat=20)
     at.t += 61
     text = alpha["client"].get("/overview").text
-    assert [r[0] for r in needs(text)] == ["High", "High", "Silent"]
-    assert beneath(text) == [("3 more silent endpoints", "/fleet"),   # counted over every endpoint
+    assert [r[0] for r in needs(text)] == ["High", "High", "Silent", "Silent"]
+    assert beneath(text) == [("2 more silent endpoints", "/fleet"),   # counted over every endpoint
                              ("1 alarm past the newest 2 alerts", "/findings")]
     assert words.attention_older(2) in part(text, "needs")
-    assert words.attention_first(2) in part(text, "needs")   # E-5: the rows are of the first by name
+    assert "by name" not in part(text, "needs")   # L-7: E-5's sentence is gone, and its reason with it
     assert strip(text) == counts(4, 1, alarms=2)
     for name in ("glance", "unseen"):
         assert words.overview_first(2) in part(text, name)

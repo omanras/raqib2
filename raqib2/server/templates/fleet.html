@@ -1,62 +1,109 @@
 {% extends "base.html" %}
-{% from "parts.html" import policy_state, places_cell %}
+{% macro state(name, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
+{% macro line(name, plain, said) %}<p{% if name != "active" %} role="alert"{% endif %}><span class="state state-{{ name }}" title="{{ w.STATES[name] }}">{{ plain }}</span> <span>{{ said }}</span></p>{% endmacro %}
+{% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
+{% macro pages() %}{% if previous %} <a href="{{ previous }}">{{ w.PREVIOUS }}</a>{% endif %}{% if more %} <a href="{{ more }}">{{ w.NEXT }}</a>{% endif %}{% endmacro %}
 {% block body %}
 {% if timer %}
-<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+<p class="notice alarm" role="alert"><span class="state state-alarm" title="{{ w.STATES["alarm"] }}">{{ w.PLAIN["alarm"] }}</span> {{ timer }}</p>
 {% endif %}
-{% if not alarms.endpoints %}
-<p class="notice alarm" role="alert"><span class="state state-never">{{ w.STATES.never }}</span> {{ w.FLEET_EMPTY }}</p>
-{% elif alarms.silent %}
-<p class="notice alarm" role="alert"><span class="state state-silent">{{ w.STATES.silent }}</span> {{ w.fleet_silent(alarms.silent, alarms.endpoints) }}</p>
-{% else %}
-<p class="notice calm"><span class="state state-active">{{ w.STATES.active }}</span> {{ w.fleet_heard(alarms.endpoints) }}</p>
+{% if alarms.endpoints %}
+<div class="of-all">
+{% if alarms.silent %}{{ line("silent", w.PLAIN["silent"], w.fleet_silent(alarms.silent, alarms.endpoints)) }}{% else %}{{ line("active", w.PLAIN["active"], w.fleet_heard(alarms.endpoints)) }}{% endif %}
+{% if alarms.broken %}{{ line("break", w.PLAIN["break"], w.fleet_broken(alarms.broken, alarms.endpoints)) }}{% endif %}
+{% if unwatched %}{{ line("unwatched", w.PLAIN_PLACES["unwatched"], w.fleet_unwatched(unwatched, alarms.endpoints)) }}{% endif %}
+{% if apart %}<p><span>{{ w.fleet_apart(apart) }}</span></p>{% endif %}
+</div>
 {% endif %}
-{% if unwatched %}
-<p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.fleet_unwatched(unwatched, alarms.endpoints) }}</p>
-{% endif %}
-{% if apart %}<p class="notice calm">{{ w.fleet_apart(apart) }}</p>{% endif %}
-{% if alarms.broken %}
-<p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.fleet_broken(alarms.broken, alarms.endpoints) }}</p>
-{% endif %}
+<div class="filters">
+<nav aria-label="{{ w.FLEET_FILTERS }}">
+<a href="/fleet" title="{{ w.SEARCH_ALL }}"{% if known and not chosen %} class="here" aria-current="true"{% endif %}>{{ w.FLEET_ALL }}</a>
+{% for f in filters %}
+<a href="{{ f.to }}"{% if f.here %} class="here" aria-current="true"{% endif %}>{{ f.said }}</a>
+{% endfor %}
+<details class="choose">
+<summary{% if chosen_group %} class="here"{% endif %}>{{ w.GROUP }}{% if chosen_group %}: {{ chosen_group }}{% endif %}</summary>
+<ul>
+{% for g in groups %}
+<li><a href="{{ g.to }}"{% if g.here %} class="here" aria-current="true"{% endif %}>{{ g.said }}</a></li>
+{% endfor %}
+</ul>
+</details>
+</nav>
 <form method="get" action="/fleet" class="search">
-<label>{{ w.SEARCH_LABEL }} <input name="q" type="search" maxlength="200" value="{{ q }}"></label>
-<button type="submit">{{ w.FLEET_FIND }}</button>{% if q %} <a href="/fleet">{{ w.SEARCH_ALL }}</a>{% endif %}
+{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+{% if group %}<input type="hidden" name="group" value="{{ group }}">{% endif %}
+<input name="q" type="search" maxlength="200" value="{{ q }}" aria-label="{{ w.SEARCH_LABEL }}" title="{{ w.SEARCH_LABEL }}" placeholder="{{ w.FLEET_FIND_BY }}">
+<button type="submit">{{ w.FLEET_FIND }}</button>
 </form>
-{% if q %}
-<p class="notice calm" role="status">{% if rows %}{{ w.search_found(rows|length, q, more) }}{% else %}{{ w.SEARCH_NONE }}{% endif %}</p>
+</div>
+{% if known %}
+<div class="list-head">
+<h2 id="list">{{ head }}</h2>
+{% if unread %}
+<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ w.FLEET_COUNT_UNREAD }}</p>
 {% endif %}
-{% if rows %}
-<table class="fleet">
+{% if range or previous or more %}
+<p class="shown">{{ range or "" }}{{ pages() }}</p>
+{% endif %}
+</div>
+<div class="fleet-list">
+<table class="fleet" aria-labelledby="list">
 <thead><tr>
-<th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HOST }}</th><th scope="col">{{ w.ADDRESS }}</th><th scope="col">{{ w.OS }}</th><th scope="col">{{ w.HEARD }}</th><th scope="col">{{ w.SINCE }}</th>
-<th scope="col">{{ w.BEAT }}</th><th scope="col">{{ w.CHAIN }}</th><th scope="col">{{ w.ENGINE }}</th><th scope="col">{{ w.GROUP }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th><th scope="col">{{ w.BLIND }}</th>
+<th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col" title="{{ w.HEARD }}">{{ w.ROW_HEARD }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col" title="{{ w.CHAIN }}">{{ w.ROW_RECORD }}</th><th scope="col">{{ w.BLIND }}</th>
 </tr></thead>
 <tbody>
 {% for r in rows %}
 <tr class="row-{{ r.state }}">
-<td><span class="state state-{{ r.state }}">{{ w.STATES[r.state] }}</span></td>
-<td><a href="{{ r.href }}">{{ r.name }}</a></td>
-<td class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
-<td class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</td>
-<td class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td>
-<td class="time">{% if r.state == "silent" %}{{ told(w.silent_since, r.heard|kept) }}{% else %}{{ r.heard|when }}{% endif %}</td>
-<td class="num">{{ r.since }}</td>
-<td class="num">{{ r.beat }}</td>
-<td>{% if r.breaks %}<span class="state state-break">{{ w.STATES["break"] }}</span> {{ r.breaks }}{% else %}<span class="state state-whole">{{ w.STATES.whole }}</span>{% endif %}</td>
-<td class="mono">{{ r.engine }}</td>
-<td>{% if r.policy.href %}<a href="{{ r.policy.href }}">{{ r.policy.group }}</a>{% elif r.policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</td>
-<td>{{ policy_state(r.policy, w) }}</td>
-<td>{{ places_cell(r.places, w) }}</td>
-<td>{{ r.blind }}</td>
+<td data-label="{{ w.STATE }}">{{ state(r.state) }}</td>
+<td data-label="{{ w.ENDPOINT }}"><a href="{{ r.href }}">{{ r.name }}</a>
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.name }}">{{ w.ROW_MORE }}</summary>
+<dl>
+{% if r.state == "silent" %}
+{{ field(w.ROW_HEARD, w.HEARD) }}<dd>{{ told(w.silent_since, r.heard|kept) }}</dd>
+{% endif %}
+{{ field(w.HOST) }}<dd class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
+{{ field(w.ROW_FROM, w.ADDRESS) }}<dd class="mono">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
+{{ field(w.OS) }}<dd class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
+{{ field(w.ROW_EVERY, w.BEAT) }}<dd title="{{ r.beat }}">{{ r.every }}</dd>
+{{ field(w.ENGINE) }}<dd class="mono">{{ r.engine }}</dd>
+{{ field(w.GROUP) }}<dd>{% if r.policy.href %}<a href="{{ r.policy.href }}">{{ r.policy.group }}</a>{% elif r.policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
+{% if r.policy.held and r.policy.state != "none" %}
+{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ r.policy.held }}</span>{% if not r.policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
+{% endif %}
+{% if r.policy.state == "behind" %}
+{{ field(w.POLICY_GROUP_WORD) }}<dd><span class="mono">{{ r.policy.word }}</span> <span class="quiet">{{ told(w.behind_since, r.policy.since|kept) }}</span></dd>
+{% endif %}
+{% if r.policy.state == "refused" %}
+{{ field(w.ROW_REFUSED, w.POLICY_REFUSAL) }}<dd>{{ r.policy.refused.why }}</dd>
+{% endif %}
+{{ field(w.PLACES_COLUMN) }}<dd>{% if r.places is none %}<span class="quiet">-</span>{% elif r.places.apart %}<span class="quiet">{{ r.places.apart }}</span>{% elif r.places.count %}{{ state("unwatched", w.places_unwatched_count(r.places.count)) }}{% elif r.places.said is none %}{{ state("unsaid", w.PLAIN_PLACES["unsaid"]) }}{% elif r.places.named or r.places.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}</dd>
+</dl>
+</details></td>
+<td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
+<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}</td>
+<td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ state("break") }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ state("whole") }}{% endif %}</td>
+<td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}</td>
 </tr>
+{% else %}
+<tr><td colspan="6" class="none">
+{% if not alarms.endpoints %}
+<p class="notice alarm" role="alert"><span class="state state-never" title="{{ w.STATES.never }}">{{ w.PLAIN.never }}</span> {{ w.FLEET_EMPTY }} <a href="/enrolment">{{ w.TITLES["enrolment"] }}</a></p>
+{% endif %}
+{% if chosen %}
+<p>{{ w.FLEET_NONE_MATCH if not q else w.FLEET_NONE_FOUND if show or group else w.SEARCH_NONE }} <a href="/fleet">{{ w.FLEET_CLEAR }}</a></p>
+{% endif %}
+</td></tr>
 {% endfor %}
 </tbody>
 </table>
+</div>
+{% if previous or more %}<p class="pager">{{ pages() }}</p>{% endif %}
 {% endif %}
-{% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.FLEET_INTRO }}</p>
+<p class="aside">{{ w.FLEET_ORDER }}</p>
 <p class="aside">{{ w.POLICY_STATES_SAID }}</p>
 {% if alarms.endpoints %}<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>{% endif %}
 {% endblock %}

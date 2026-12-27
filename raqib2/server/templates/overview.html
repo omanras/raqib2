@@ -48,7 +48,7 @@
 {% endif %}
 {% if not read.past %}{{ unread(w.ATTENTION_PAST_UNREAD) }}{% endif %}
 {% if older %}<p class="after">{{ w.attention_older(most) }}</p>{% endif %}
-{% if first %}<p class="after">{{ w.attention_first(most) if read.counts else w.attention_first_alone(most) }}</p>{% endif %}
+{% if first and not read.counts %}<p class="after">{{ w.attention_first_alone(most) }}</p>{% endif %}
 <p class="after links"><a href="/findings">{{ w.ALL_ALERTS }}</a></p>
 </section>
 <section class="card unseen-part" aria-labelledby="unseen">
