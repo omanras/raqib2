@@ -457,6 +457,38 @@ def test_the_program_ends_green_and_exits_zero_on_a_clean_tree(make_tree):
     assert [line[:5] for line in check_lines(out)] == ["ok   "] * 7
 
 
+def slowest_line(out):
+    """The gate's line of the slowest tests: one, after the skips' and before what the gate does not see."""
+    (at,) = [n for n, line in enumerate(out) if line.startswith(gate.SLOWEST_SAID)]
+    assert "skipped for what this machine lacks" in out[at - 1] and out[at + 1].startswith("not seen: ")
+    return out[at][len(gate.SLOWEST_SAID):]
+
+
+@pytest.mark.parametrize("end, code", [("True", 0), ("False", 1)], ids=["green", "red"])
+def test_the_program_says_the_slowest_tests_of_a_real_run_in_a_line_of_its_own_green_or_red(
+        make_tree, end, code):
+    """ADR-0028 G-1, ADR-0029 I-5: by the program itself and pytest's own words, whose last line, count and
+    skips are read as before."""
+    slow = "import time\n\n\ndef test_slow():\n    time.sleep(0.2)\n    assert %s\n" % end
+    root = green_tree(make_tree, {"tests/test_slow.py": slow})
+    done = subprocess.run([sys.executable, os.path.join(TOOLS, "gate.py"), root], capture_output=True,
+                          timeout=900)
+    out = done.stdout.decode("ascii").splitlines()
+    assert done.returncode == code and out[-1] == ("GATE: RED" if code else "GATE: GREEN"), out
+    assert ("1 failed, 1 passed in " if code else ": 2 passed in ") in check_lines(out)[5]
+    assert gate.SKIPPED_NONE in out
+    named = slowest_line(out).split("; ")
+    assert len(named) <= gate.SLOWEST == 20
+    seconds, when, test = named[0].split(" ")
+    assert float(seconds[:-1]) >= 0.2 and (when, test) == ("call", "tests/test_slow.py::test_slow")
+
+
+def test_a_run_that_named_no_slow_test_or_was_ended_is_said_so_in_the_same_line(make_tree, green_kwargs):
+    for runner in (green_kwargs["runner"], lambda root: (gate.RUN_ENDED, "..\n", "")):
+        _code, lines = gate.gate(make_tree(CLEAN), **dict(green_kwargs, runner=runner))
+        assert gate.SLOWEST_SAID + "pytest named none" in lines
+
+
 PARTED = {"tests/test_%s.py" % name: "def test_it():\n    assert True\n" for name in "abcde"}
 
 

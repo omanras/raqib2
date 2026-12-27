@@ -174,6 +174,7 @@ STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the 
                  "organisation's single sign-on is on (ADR-0022)"}
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
+ENROLLED_MOST = 20    # ADR-0029 J-1: the most enrolled_since returns
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
 # decision 4: a copy's order; ADR-0009 C-1: the runs' counts, their values and the heads of the engine's runs too
@@ -5849,6 +5850,27 @@ class Store:
                 case((CREDENTIALS.c.withdrawn.is_(None), 0), else_=1), CREDENTIALS.c.made.desc(),
                 CREDENTIALS.c.id).limit(1)).first()
         return dict(row._mapping) if row is not None else None
+
+    @_guarded
+    def enrolled_since(self, tenant, since):
+        """ADR-0029 J-1: the tenant's endpoints enrolled at the time given or after it, of all it holds, each by
+        its latest enrolment, the latest first, at most ENROLLED_MOST - {rows: [{name, heard, quiet, made,
+        withdrawn}], more: whether there are others}; withdrawn None where its credential is good."""
+        _tenant(tenant), _time(since, "since")
+        good = case((CREDENTIALS.c.withdrawn.is_(None), 1), else_=0)
+        key, made = CREDENTIALS.c.endpoint_key, func.max(CREDENTIALS.c.made)
+        latest = select(key, made.label("made"), func.max(good).label("good"),
+                        func.max(CREDENTIALS.c.withdrawn).label("withdrawn")).where(
+            CREDENTIALS.c.tenant == tenant, CREDENTIALS.c.made >= since).group_by(key).order_by(
+            made.desc(), key).limit(ENROLLED_MOST + 1).subquery()
+        with self._read() as c:
+            rows = c.execute(select(ENDPOINTS.c.name, ENDPOINTS.c.heard, ENDPOINTS.c.quiet, latest.c.made,
+                                    latest.c.good, latest.c.withdrawn).select_from(latest.join(ENDPOINTS, and_(
+                                        ENDPOINTS.c.tenant == tenant, ENDPOINTS.c.key == latest.c.endpoint_key))
+                                    ).order_by(latest.c.made.desc(), ENDPOINTS.c.name)).all()
+        return {"rows": [{"name": r.name, "heard": r.heard, "quiet": r.quiet, "made": r.made,
+                          "withdrawn": None if r.good else r.withdrawn} for r in rows[:ENROLLED_MOST]],
+                "more": len(rows) > ENROLLED_MOST}
 
     @_written
     def credential_withdraw(self, tenant, endpoint, at, entry):

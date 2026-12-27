@@ -360,3 +360,80 @@ is merged into main as 0.24.0, in the commit that holds this amendment. Carried,
   too, and the words made by functions, with the next task that touches the frame. Where the organisation's own
   key is in trouble and no output is set, the two steps keep their links: the pages they lead to say so at their
   head.
+
+## Amendment I - what P15.3 builds: the first run and Add machines, ruled line by line (2026-12-26)
+
+0.24.0 is on main with the Overview. Decision 8 named the first run and Add machines; the commander himself, at
+his own install, did not know where the first run's code was nor how a machine is added. This amendment rules
+both pages so that the task builds and does not design, and carries four small things written down before. Taken
+under D-17, the commander's to overrule.
+
+- I-1 (the first run). The page says, in sight and before its fields: that the code was printed once by the
+  install, on the terminal, on the line after the one that says so; that it is shown once and kept only as its
+  digest; and the product's own command that makes another, exactly as it is typed, with what it needs (who runs
+  it, on which machine). Each field has a plain label; what a password must hold is said before it is typed, in
+  the words of what the code refuses. A refusal says which field and why, as today. After it, the person lands
+  on the Overview, whose steps of getting started go on from there. No guard changes: the code, its one use and
+  its bounds are as they are.
+- I-2 (Add machines: three steps, one page). In sight, numbered, since they are a sequence. One: choose the
+  system - Linux or Windows - each a part that opens by the browser's own means, Linux open first. Two: run this
+  on that machine - the one command the page gives today, whole in a box of its own in a fixed-width face so
+  that it is selected whole, with one line of what it does and one of what it needs (root, or an administrator's
+  terminal; that the machine reaches the console's address). Where the console is reached on this machine alone,
+  or serves no certificate another machine would trust, that is said at this step, in the words the page holds
+  today, before the command and not after. Three: see it here - the endpoints enrolled in the last hour, by name
+  and when, read by the Endpoints page's own read; a plain link that asks the page again; a link to Endpoints.
+  Where none came yet, the step says so and what to look at on the machine.
+- I-3 (by hand). Beneath the three steps, closed: enrolling with a token made by hand - the form and the list
+  the page holds today, unchanged in what they do. Who may make a token, and what is recorded of it, are as they
+  are.
+- I-4 (a busy store has words of its own). Where the store answers that it is busy, the page says that it is
+  busy now and to ask again in a moment, and not the words of a store that is not served (F-4).
+- I-5 (Windows' parts six; the slowest tests said). By ADR-0028 G-1: the workflow's Windows parts are six; the
+  gate asks the tests' run for its twenty slowest tests and says them, on a green run too, in a line of its own,
+  so that what is slow on a machine is read and not guessed at.
+- I-6 (two tests carried: H-2, H-3). With a provider, the notice that the installation's findings could not be
+  read is held by a test. The test that no page gives a verdict of calm reads the provider's own pages and the
+  words made by functions.
+
+## Amendment J - P15.3 built and seen; reviewed REDO, one must; ruled (2026-12-27)
+
+P15.3 (d43f722) built the first run and Add machines behind the gate green both ways (2728 tests on SQLite, 3608
+with PostgreSQL). The Table ran the console on the rig and looked at both pages: the first run says where its
+code is and the command that makes another, before its fields; Add machines is three numbered steps, and on a
+console that listens to this machine alone it says at step two that no machine can be given its agent from here,
+and why. A fresh reviewer found one must and no fault of a right, a guard, a tenant or the scope
+(docs/review/2026-12-27-P15.3.md). Taken under D-17, the commander's to overrule:
+
+- J-1 (the must: "none was enrolled" only of all). Step three is read by one read of the store's own - the
+  endpoints of the customer enrolled since a given time, the newest first, twenty at most - bound to the
+  customer as every read is, with no table, no column and no change of a store's form: raqib2/server/store.py is
+  in this task's scope for that one read. So "None was enrolled in the last hour" is said of all the customer's
+  endpoints and only where that read ended well; where more than twenty were, the step says so. The two hundred
+  small reads go. A test holds an organisation of more endpoints than the Endpoints page reads at once, with one
+  enrolled just now whose name comes last.
+- J-2 (SHOULD 1: a bundle that does not match its digest). It is an alarm and is said as one: in the alarm's own
+  box, in sight, at the head of the page and beside the system it is of, never inside a closed part, and once in
+  the journal for each system. A-6 moves what a page is; it never moved an alarm.
+- J-3 (SHOULD 2: no address of a database on a command line). The page advises the command in its file form
+  alone. A store's address can hold a password, and the product refuses one on a command line elsewhere.
+- J-4 (SHOULD 3, 4, 5). A busy store in step three is said as busy, and a plain opening of the page stops at its
+  first wait, as the Overview does. Where a system cannot be offered, step two names each reason, not the other
+  step. The first run says that the code made by the command is for whichever first account is not yet made -
+  the terminal's own line says which - and its button says "Make the account".
+
+## Amendment K - P15.3b reviewed NEXT; every job green; merged, 0.25.0 (2026-12-27)
+
+P15.3b (4ce2595) was read by a fresh reviewer: NEXT, no must (docs/review/2026-12-27-P15.3b.md). GitHub read it:
+every job green, Linux and Windows' six parts. The first run and Add machines are merged into main as 0.25.0, in
+the commit that holds this amendment. Written down, under D-17:
+
+- K-1 (q-1: who sees that a bundle does not match its digest). Every role that reads Add machines, an operator
+  entered among them, where before only whoever may make a token did. It is a fault of the installation and
+  names no customer: accepted, and said here because it widens who sees a thing.
+- K-2 (SHOULD 1, 2, 3: carried). On a console that listens to this machine alone, or behind a proxy, step two
+  also names a certificate that names no address or could not be read. A busy store in step three leaves its
+  line in the journal as any other failure does. The edges of twenty are held on each database. Built with the
+  next task that touches that page.
+- K-3 (not measured). The read of the endpoints enrolled since a time has no index of its own on the time; on a
+  database server with very many enrolments kept its cost is NOT measured.

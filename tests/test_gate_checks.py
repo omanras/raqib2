@@ -302,6 +302,30 @@ def test_f_green_with_the_count_said(tmp_path):
     assert result.skips == gate.SKIPPED_NONE and result.skips.endswith(" (ADR-0028 A-1): none")   # said
 
 
+SLOW = ("..F\n=== FAILURES ===\n=== slowest 2 durations ===\n"
+        "9.00s call tests/test_planted.py::test_its_own_print\n"
+        "=== warnings summary ===\n8.00s call tests/test_planted.py::test_past_the_part\n"
+        "============================= slowest 20 durations =============================\n"
+        "123.45s call     tests/test_a.py::test_long[made-up-one a space]\n"
+        "1.02s setup    tests/test_b.py::test_b\n"
+        "\n(4 durations < 0.005s hidden.  Use -vv to show these durations.)\n"
+        "=== short test summary info ===\n7.00s call     tests/test_planted.py::test_after\n")
+
+
+def test_f_the_slowest_tests_are_read_from_pytest_s_own_part_of_them_green_or_not_and_judge_nothing(
+        tmp_path, monkeypatch):
+    """ADR-0028 G-1: the last such part, to the next head; the databases' address in a test's name is masked."""
+    monkeypatch.setenv(gate.DATABASES, "made-up-one")
+    said = (gate.SLOWEST_SAID + "123.45s call tests/test_a.py::test_long[%s a space]; 1.02s setup "
+            "tests/test_b.py::test_b" % gate.DATABASES_WORD)
+    result = f_of(tmp_path, SLOW + "4 passed in 200.00s (0:03:20)\n")
+    assert result.ok and result.slowest == said and result.detail == "4 passed in 200.00s (0:03:20)"
+    assert result.skips == gate.SKIPPED_NONE and result.offences == ()
+    result = f_of(tmp_path, SLOW + "1 failed, 3 passed in 200.00s\n", code=1)
+    assert not result.ok and result.slowest == said
+    assert result.detail.startswith("not every test passed - 1 failed; ")
+
+
 def test_f_green_with_warnings_beside_passed(tmp_path):
     result = gate.check_tests(str(tmp_path), runner=lambda root: (0, "4 passed, 2 warnings in 0.1s\n"),
                               pytest_found=True)

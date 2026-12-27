@@ -106,7 +106,7 @@ def test_its_own_words_at_its_head_say_when_it_runs_and_that_there_is_no_macos_j
 @pytest.mark.parametrize("name", SYSTEMS)
 def test_each_job_ends_after_its_minutes(name):
     # ADR-0028 decision 7: forty-five, the tests having grown with thirteen phases (thirteen minutes of the
-    # Linux job's twenty by P13.3, whose job was ended); B-1: sixty for each of Windows' four parts. Before:
+    # Linux job's twenty by P13.3, whose job was ended); B-1: sixty for each of Windows' parts. Before:
     # twenty on Linux (ADR-0007 decision 7); on Windows thirty (ADR-0011 A-8), and one hundred for the whole of
     # the tests in one job (ADR-0028 A-3)
     want = "timeout-minutes: %d" % {"linux": 45, "windows": 60}[name]
@@ -132,7 +132,7 @@ def test_the_workflow_s_words_no_longer_call_the_repository_private():
 
 
 GATES = {"linux": "run: python tools/gate.py",   # told no part: every test file
-         "windows": "run: python tools/gate.py --part ${{ matrix.part }}/4"}   # ADR-0028 B-1
+         "windows": "run: python tools/gate.py --part ${{ matrix.part }}/6"}   # ADR-0028 B-1, G-1: six
 
 
 def test_the_windows_job_s_parts_are_together_every_test_file_and_share_none():
@@ -143,7 +143,7 @@ def test_the_windows_job_s_parts_are_together_every_test_file_and_share_none():
     import gate
     lines = jobs()["windows"]
     at = lines.index("strategy:")
-    assert lines[at + 1:at + 4] == ["fail-fast: false", "matrix:", "part: [1, 2, 3, 4]"]
+    assert lines[at + 1:at + 4] == ["fail-fast: false", "matrix:", "part: [1, 2, 3, 4, 5, 6]"]   # G-1
     assert "strategy:" not in jobs()["linux"] and TEXT.count("matrix:") == 1
     told = json.loads(lines[at + 3].split(": ")[1])
     (of,) = {int(line.rpartition("/")[2]) for line in lines if line.startswith("run: python tools/gate.py")}
@@ -276,7 +276,7 @@ def test_the_windows_job_alone_builds_the_bundle_and_runs_the_rig_after_the_gate
         "for Windows run against a console on loopback (ADR-0010 A-5, C-6, F-4)",
         always, RIG]
     assert "continue-on-error" not in TEXT   # the job is red where any step is
-    assert lines[gate_run - 1] == "- name: The gate, its tests a part of four"
+    assert lines[gate_run - 1] == "- name: The gate, its tests a part of six"
     assert not [line for line in lines if line.startswith("shell:")] and block("defaults") == [
         "  run:", "    shell: bash"]
 

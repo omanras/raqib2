@@ -3,6 +3,40 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.25.0 - 2026-12-27
+
+What is new (ADR-0029 Amendments I and J; ADR-0028 G-1; D-24):
+- The first run's page says, before its fields, where the one-time code is - printed once by the install, on the
+  line after the one that says so - that only its digest is kept, and the product's own command that makes
+  another, as it is typed. What a name and a password must hold is said before they are typed.
+- Add machines is three numbered steps on one page: choose the system; run the one command there, whole in its
+  box, with what it does and what it needs; see the machine here - the endpoints enrolled in the last hour, read
+  by one read of the store's own, so that "none was enrolled" is said of all. Where the console listens to this
+  machine alone, or serves no certificate another machine would trust, that is said at the second step, before
+  any command. Enrolling with a token made by hand is closed beneath, unchanged in what it does.
+- A bundle that does not match its digest is said as an alarm, in sight. A busy store is answered in words of
+  its own, not those of a store that is not served.
+- The gate: Windows' tests run in six parts, and every run says its twenty slowest tests in a line of its own.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (4ce2595), both
+  ways: 2732 passed on SQLite and 3613 with PostgreSQL; the engine's own 4864 passed, 112 skipped; none of this
+  repository's own tests skipped. The merge's own tree was gated both ways too: its commit says the counts.
+- On GitHub's machines, on that same commit before the merge, every job green. Linux: 2723 passed. Windows, now
+  in six parts: 470, 331, 434, 319, 400 and 382 passed - 2336 in all - and 57 skipped by their reasons; the
+  longest part eighteen and a half minutes of its forty; the build of the agent's bundle and the rig's parts as
+  expected.
+- Two builder commits, each read by a fresh reader that ran nothing. The first found one must: "none was
+  enrolled in the last hour" said where only the first two hundred endpoints by name had been read; step three
+  is now one read of the store's own, of all. The second found no must.
+- The Table ran the console on the rig and looked at both pages as pictures.
+- Measured by the builder on the rig, on SQLite and in process: Add machines takes 12 ms with two hundred
+  endpoints enrolled within the hour and 15 ms with two thousand. The read on a database server over a network
+  is NOT measured.
+- NOT measured: the first run's command on a machine the installer installed, with sudo; either page with any
+  person but the commander, in any browser but the rig's, on a small screen or by a reader for the blind;
+  anything of this number on a real machine.
+
 ## 0.24.0 - 2026-12-26
 
 What is new (ADR-0029 Amendments D to G; D-24):

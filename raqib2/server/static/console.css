@@ -407,6 +407,27 @@ pre.document, pre.script {
 .done .step:before { content: "\2713"; color: var(--seen); font-weight: 700; }
 .to-do .step:before { content: "\25CB"; color: var(--quiet); }
 
+/* a sequence of steps, numbered, and what opens beside or beneath them (ADR-0029 Amendment I): no box but the
+   command's own, which one press selects whole */
+
+.stages { list-style: none; margin: 0 0 1.25rem; padding: 0; }
+.stage { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+.stage:first-child { border-top: 0; padding-top: 0; }
+.stage > h2 { display: flex; align-items: baseline; gap: 0.6rem; margin: 0 0 0.6rem; }
+.nth { color: var(--seen); }
+.stage p, .opens > p { max-width: 80ch; margin: 0 0 0.75rem; }
+.stage .links { margin: 0; }
+.stage pre.script, .door-box pre.script { margin: 0 0 0.75rem; -webkit-user-select: all; user-select: all; }
+.stage pre.windows { max-height: 24rem; overflow-y: auto; }
+.stage form { margin: 0 0 0.75rem; }
+.opens > summary { cursor: pointer; width: fit-content; padding: 0.3rem 0; font-weight: 600; }
+.opens[open] > summary { margin-bottom: 0.5rem; }
+.opens > .stack { max-width: 34rem; margin-bottom: 1.25rem; }
+.by-hand { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.enrolled { margin-bottom: 0.75rem; }
+.enrolled > li { display: flex; align-items: baseline; gap: 0.6rem; }
+.enrolled > li > span { min-width: 0; overflow-wrap: break-word; }
+
 /* forms */
 
 .stack { display: flex; flex-direction: column; align-items: stretch; gap: 0.9rem; }
@@ -466,6 +487,11 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .door-box h1 { margin-bottom: 1.1rem; }
 .door-box .stack { margin-bottom: 1.25rem; }
 .door-box > :last-child { margin-bottom: 0; }
+.door-box.wide { max-width: 42rem; }
+.door-box h2 { margin: 1.5rem 0 0.4rem; }
+.door-box p { margin: 0 0 0.75rem; }
+.quoted { margin-inline-start: 1rem; overflow-wrap: anywhere; }
+.hint { color: var(--quiet); font-weight: 400; }
 .code { font-size: 2.5rem; font-weight: 650; line-height: 1.2; margin: 0.25rem 0; }
 
 @media (max-width: 799px) {
