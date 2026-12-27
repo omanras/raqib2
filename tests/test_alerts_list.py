@@ -286,9 +286,11 @@ def test_what_happened_is_never_empty_and_a_line_of_a_kind_not_known_is_whole_in
 
 
 @pytest.mark.parametrize("blank", ["", " ", " " * 300, "\t\n ", "\u00a0\u2003\u3000", "\u200b\u200e\ufeff",
-                                   "\x00\x7f"])
+                                   "\x00\x7f", "\u3164\uffa0\u115f\u1160", "\u2800" * 3, "\ufe0f\U000e0100",
+                                   "\u034f\u17b4\u180b\u2065", "\U00013441\U0001d159"])   # R-1: the last five
 def test_a_summary_that_shows_nothing_is_none_and_no_label_is_blank(alpha, blank):
-    """P-5: on the Alerts list, and in the Overview's rows of the same line."""
+    """P-5: on the Alerts list, and in the Overview's rows of the same line. R-1: the fillers, the blanks and the
+    selectors that Unicode counts as letters, symbols or marks among them."""
     s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
     s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], alpha["clock"](), beat=3600)
     send(s, tenant, "a-server.example", "sent-b", chained("run-b", ["finding"], said={
@@ -304,6 +306,26 @@ def test_a_summary_that_shows_nothing_is_none_and_no_label_is_blank(alpha, blank
     assert web.summary_of(dict(shown, summary="\ud800")) == "\ud800"   # and so is one the page marks (E-1)
 
 
+def test_a_label_is_cut_before_it_is_judged_and_is_never_of_dots_alone(alpha):
+    """R-1: a summary that first shows something past what a label holds is whole in sight, and its labels say
+    that the line gives none; spaces, however many, are one."""
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], alpha["clock"](), beat=3600)
+    late, spaced, long_ = "\u200b" * 300 + "late", " " * 300 + "spaced  out", "y" * 400
+    send(s, tenant, "a-server.example", "sent-b", chained("run-b", ["finding"] * 3, said={
+        n: {"summary": summary, "severity": "high"} for n, summary in enumerate((late, spaced, long_))}))
+    text, overview = c.get("/findings").text, c.get("/overview").text
+    rows = alerts(text)[::-1]
+    assert rows[0]["cells"]["What happened"] == late and web.SAID_MOST == 240
+    for row, label in zip(rows, (words.no_summary(), "spaced out", "y" * 237 + "...")):
+        assert re.findall(r'aria-label="(?:More|Open): ([^"]*)"', row["row"]) == [label, label]
+    assert re.findall(r'aria-label="Open: ([^"]*)"', overview) == ["y" * 237 + "...", "spaced out", "finding"]
+    for text_, wanted in (("a  b ", "a b"), ("x" * 240, "x" * 240), ("x" * 241, "x" * 237 + "..."),
+                          ("\u3164" * 238 + "x", "\u3164" * 238 + "x"), ("\u3164" * 240 + "x", ""),
+                          ("...", "..."), ("", "")):
+        assert web.label_of(text_) == wanted
+
+
 # --- P-1: a word in sight is the word its filter holds ---
 
 def test_a_severity_that_is_not_the_filter_s_own_word_is_said_as_other_and_counted_under_none(url, clock):
@@ -314,8 +336,15 @@ def test_a_severity_that_is_not_the_filter_s_own_word_is_said_as_other_and_count
         assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
         tenant = s.tenant_named("Alpha organisation")
         s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], clock(), beat=3600)
-        sent = ["high", "medium", "low", "High", "Medium", "Low", "HIGH", " high", "info", "none", "", "<b>",
-                ["high"], None]
+        sent = ["high", "medium", "low", "High", "Medium", "Low", "HIGH", "MEDIUM", "LOW", "info", "none",
+                "hole", "<b>", chr(0x0639) + chr(0x0627) + chr(0x0644), "very high", "x" * 3000,   # as they came
+                7, True, ["high"], None,   # no text: as the line writes it; and none at all
+                " high", "high ", "high\u200b", "very  high",   # R-1: like a word, and not it
+                "", "   ", "\u200b", "\u3164\u2800"]   # R-1: what shows nothing
+        assert len(sent) == 28
+        as_more = {16: "7", 17: "true", 18: '["high"]', 19: "-"}
+        as_more.update({n: '"%s" (%s)' % (sent[n], words.SEVERITY_UNSEEN) for n in range(20, 24)})
+        as_more.update({n: '"%s" (%s)' % (sent[n], words.SEVERITY_EMPTY) for n in range(24, 28)})
         send(s, tenant, "a-server.example", "sent-a", chained("run-a", ["finding"] * len(sent), said={
             n: {"summary": "n-%d" % n, "severity": severity} for n, severity in enumerate(sent)}))
         text = c.get("/findings").text
@@ -326,15 +355,17 @@ def test_a_severity_that_is_not_the_filter_s_own_word_is_said_as_other_and_count
             assert row["cells"]["What it is"] == "Alarm " + (own or "Other severity"), severity
             assert ('<span class="mark unseen" aria-hidden="true"></span> Other severity' in row["row"]) == (
                 own is None), severity
-            assert row["more"]["Severity"] == (
-                severity.strip() if isinstance(severity, str) and severity else '["high"]' if severity else "-")
+            whole = re.search(r'<dt>Severity</dt><dd class="as-came">(.*?)</dd>', row["row"]).group(1)
+            assert html.unescape(re.sub("<[^>]*>", "", whole)) == as_more.get(n, severity), n   # each space of it
+        assert ".alerts .as-came { white-space: pre-wrap; }" in css()   # and each is seen
         for level, word in (("high", "High"), ("medium", "Medium"), ("low", "Low")):
             page = c.get("/findings?show=" + level).text
             assert head_of(page) == "%s alarms from the endpoints, 1" % word
             (row,) = alerts(page)
             assert row["cells"]["What it is"] == "Alarm " + word and row["more"]["Severity"] == level
         assert escaped(words.ALERTS_FILTERS_SAID) in about(text)
-        assert '"Other severity"' in words.ALERTS_FILTERS_SAID
+        for said_ in ('"Other severity"', "but not a hole's own", "said as empty"):   # R-1
+            assert said_ in words.ALERTS_FILTERS_SAID
     finally:
         s.close()
 
@@ -531,15 +562,17 @@ def test_open_leads_to_the_endpoint_s_own_page_with_this_very_line_the_first_of_
         text = c.get(to).text
         for row in alerts(text):
             opens = html.unescape(re.search(r'<a class="open" href="([^"]*)"', row["row"]).group(1))
-            assert opens.startswith("/endpoint?name=") and "&before=" in opens
+            assert opens.startswith("/endpoint?name=") and "&before=" in opens and opens.endswith("#lines")
             page = c.get(opens)
             assert page.status_code == 200
-            first = page.text.split(escaped(words.EVENTS))[1].split("<tbody>", 1)[1].split("</tr>", 1)[0]
+            section = page.text.split('<section class="part" id="lines"')[1]   # R-5: the page opens there
+            first = section.split("<tbody>", 1)[1].split("</tr>", 1)[0]
             seen.append(row["cells"]["What happened"])
-            assert seen[-1] in first and '<td class="num">%s</td>' % row["more"]["Number"] in first, seen[-1]
-            older = re.search(r'<a href="(/endpoint\?[^"]*before=[0-9]+)">%s</a>' % words.OLDER, page.text)
+            assert seen[-1] in first and '<dd class="num">%s</dd>' % row["more"]["Number"] in first, seen[-1]
+            older = re.search(r'<a href="(/endpoint\?[^"]*before=[0-9]+#lines)">%s</a>' % words.OLDER, page.text)
+            assert (older is not None) == (section.count('<tr class="row-alarm">') == 3 and seen[-1][-1] == "3")
             if older:   # the form of an address that page itself gives
-                assert re.sub("[0-9]+$", "", html.unescape(older.group(1))) == re.sub("[0-9]+$", "", opens)
+                assert re.sub("[0-9]+#", "#", html.unescape(older.group(1))) == re.sub("[0-9]+#", "#", opens)
         to = pager(text, "from-endpoints").get(words.OLDER)
     assert sorted(seen) == ["%s-%d" % (name, n) for name in "ab" for n in range(4)]
 
@@ -622,18 +655,26 @@ def test_the_count_of_alarms_opens_the_list_that_holds_them(alpha):
     assert strip(text)[0] == (said_, "alarm", "ALARM", to)
 
 
-def test_the_endpoint_s_page_keeps_its_two_tables_as_they_are(alpha):
-    every_way(alpha)
+def test_the_endpoint_s_page_shows_its_two_tables_in_these_lists_own_rows(alpha):
+    """ADR-0029 R-4, R-5, in place of O-9: the same rows without the endpoint's cell and without "Open"; what is
+    of that page alone is held by tests/test_endpoint_page.py."""
+    order = every_way(alpha)
     alpha["store"].gap_add(alpha["tenant"], "a-server.example", "a made-up gap", alpha["clock"]())
-    text = alpha["client"].get("/endpoint?name=a-server.example").text
-    for which, heads in (
-            ("events", (words.SEQ, words.RECEIVED, words.CHAIN, words.KIND, words.SEVERITY, words.RULE,
-                        words.SUMMARY, words.SUBJECT, words.TIME)),
-            ("events server", (words.SEQ, words.AT_SERVER, words.KIND, words.LAST_HEARD, words.BEAT,
-                               words.DETAIL))):
-        table = between(text, '<table class="%s">' % which, "</table>")
-        assert re.findall(r'<th scope="col">([^<]*)</th>', table) == [escaped(h) for h in heads], which
-        assert '<span class="state state-alarm">ALARM</span>' in table and "<details" not in table, which
+    own = alpha["client"].get("/endpoint?name=a-server.example").text
+    both = alpha["client"].get("/findings").text
+    for which, heads, without in (("from-endpoints", HEADS, ("Endpoint", "Open")),
+                                  ("from-server", SERVER_HEADS, ("Endpoint",))):
+        table = '<table class="fleet alerts own %s"' % which
+        assert own.count(table) == 1
+        rows = cells_of(own.replace(table, table.replace(" own", "")), which, [
+            h for h in heads if h not in without])
+        if which == "from-endpoints":   # its lines that carry no alarm are there too, and on no list of alarms
+            assert len(rows) == len(WAYS) > len(order)
+            rows = [r for r in rows if 'class="row-alarm"' in r["row"]]
+        listed = cells_of(both, which, heads)
+        assert [r["more"] for r in rows] == [r["more"] for r in listed] and rows
+        assert [r["cells"] for r in rows] == [
+            {h: v for h, v in r["cells"].items() if h not in without} for r in listed]
 
 
 # --- rule 11 ---

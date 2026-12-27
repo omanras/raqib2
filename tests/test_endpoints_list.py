@@ -661,6 +661,7 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
             members.update((name, row) for row, name in re.findall(
                 r'(<tr class="row-[a-z]+"><td><a href="/endpoint\?name=([^"]*)">.*?</tr>)', page.text, re.S))
         assert set(members) == {n for n, (group, *_rest) in made_.items() if group != OTHER}
+        refusals = {}   # how many stand beside each state
         for name, p in states.items():
             page = c.get("/endpoint?name=" + name)
             assert page.status_code == 200, (name, made_[name])
@@ -682,8 +683,22 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
                 assert row["more"][words.NOT_POLICY_SHOWN] == "%s %s%s" % (
                     p["not_policy"]["word"], p["not_policy"]["why"], " " + words.POLICY_WHY_CUT if cut else "")
                 assert '<span class="also tone-alarm"><span title="ALARM">' in row["row"]   # O-1: in its ink
-            if p["state"] == "refused":
-                assert ("Why it refused" in row["more"]) == (p["refused"] is not None)
+            assert ("Why it refused" in row["more"]) == (p["refused"] is not None)
+            beside = p["refused"] is not None and p["state"] != "refused"   # ADR-0029 R-6: a refusal kept beside
+            shown = p["refused"] and words.refused_shown(p["refused"]["word"])   # a state that says none
+            refusals[p["state"]] = refusals.get(p["state"], 0) + beside
+            assert (shown is not None and "Alarm " + shown in row["cells"]["Policy"]) == beside, made_[name]
+            if beside:
+                assert '<span class="also tone-alarm"><span title="ALARM">' in row["row"], made_[name]
+            if name in members:
+                assert (escaped(words.POLICY_REFUSAL) in members[name]) == beside, made_[name]
+                if beside:
+                    assert "%s: <span class=\"mono\">%s</span> %s" % (
+                        escaped(words.POLICY_REFUSAL), p["refused"]["word"], p["refused"]["why"][:20]) in members[name]
+            for shown_ in (row["row"], page.text, members.get(name)):   # R-6: cut, and said as cut, wherever shown
+                assert shown_ is None or (escaped(words.POLICY_WHY_CUT) in shown_) == cut, made_[name]
+        assert refusals.pop("refused") == refusals.pop("none") == 0
+        assert set(refusals) == {"held", "behind", "lost"} and all(refusals.values()), refusals
 
 
 # --- M-4: a Find that cannot be used ---

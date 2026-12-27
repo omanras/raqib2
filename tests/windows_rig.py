@@ -1294,7 +1294,7 @@ def page_row(page, label, table="places-said"):
     places-unwatched: what its group's policy names that it does not say watched): the cells' texts, the tags taken
     away - or None where there is none."""
     import html as markup
-    found = re.search(r'<table class="accounts %s">(.*?)</table>' % table, page or "", re.S)
+    found = re.search(r'<table class="fleet own %s">(.*?)</table>' % table, page or "", re.S)   # ADR-0029 R-8
     for row in re.findall(r"<tr[^>]*>(.*?)</tr>", found.group(1), re.S) if found else ():
         cells = [markup.unescape(re.sub(r"<[^>]+>", "", c)).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row,
                                                                                           re.S)]
@@ -1408,7 +1408,7 @@ def sixth_part(s, tenant, name, top, place, say, run, password):
         row = page_row(text, SIXTH_LABEL)
         say("the endpoint's page itself, as the console renders it: the place's row among what it said",
             " | ".join(row) if row else "NOT read: %s" % (why or "no row of the place"),
-            row is not None and row[1] == "WATCHED" and page_row(text, SIXTH_LABEL, "places-unwatched") is None)
+            row is not None and row[1] == "Watched" and page_row(text, SIXTH_LABEL, "places-unwatched") is None)
         now, words_ = lists()
         say("while watched: the folder's own audit entries those of before and the watch's one",
             entries_said(now) if now else "NOT read: %s" % words_, entry_read(before, now, True))

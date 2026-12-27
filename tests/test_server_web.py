@@ -599,7 +599,7 @@ def test_one_endpoint_says_what_it_said_what_it_cannot_see_and_its_events_newest
     monkeypatch.setattr(web, "PAGE", 3)
     first = alpha["client"].get("/endpoint?name=" + endpoint).text
     assert words.endpoint_breaks(1) in first
-    older = re.search(r'href="(/endpoint\?name=[^"]+&amp;before=[0-9]+)"', first).group(1).replace("&amp;", "&")
+    older = re.search(r'href="(/endpoint\?name=[^"]+&amp;before=[0-9]+)#lines"', first).group(1).replace("&amp;", "&")
     rest = alpha["client"].get(older).text
     assert len(rest.split("<tbody>", 1)[1].split("<tr")[1:]) == 1 and words.NEWER in rest
     assert words.endpoint_breaks(1) in rest   # whatever page is shown

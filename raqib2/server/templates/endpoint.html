@@ -1,73 +1,45 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings, policy_state, not_policys, guard %}
+{% from "parts.html" import server_row, line_row, pages, plain_state, refusal, cut, not_policys, guard %}
+{% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
+{% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
+{% macro alarm(said) %}{{ plain_state("alarm", w) }} {{ said }}{% endmacro %}
+{% macro unknown(said) %}<span class="quiet">{{ said }}</span>{% endmacro %}
+{% macro past(said, newest) %}<p>{{ said }} <a href="{{ newest }}">{{ w.NEWER }}</a></p>{% endmacro %}
 {% block body %}
-<p class="pager"><a href="{{ timeline }}">{{ w.TIMELINE_OPEN }}</a></p>
-<section class="pair">
-<div class="card">
-<h2>{{ w.SAID }}</h2>
-<dl class="facts">
-<dt>{{ w.NAME }}</dt><dd class="mono">{{ about.name }}</dd>
-<dt>{{ w.STATE }}</dt><dd><span class="state state-{{ about.state }}">{{ w.STATES[about.state] }}</span></dd>
-<dt>{{ w.HEARD }}</dt><dd class="time">{% if about.state == "silent" %}{{ told(w.silent_since, about.heard|kept) }}{% else %}{{ about.heard|when }}{% endif %} <span class="quiet">({{ about.since }})</span></dd>
-<dt>{{ w.BEAT }}</dt><dd>{{ about.beat }}</dd>
-<dt>{{ w.ENGINE }}</dt><dd class="mono">{{ about.engine }}</dd>
-<dt>{{ w.POLICY }}</dt><dd class="mono">{{ about.policy }}</dd>
-<dt>{{ w.WAITING }}</dt><dd>{% if about.more %}{{ w.more_than(about.waiting) }}{% else %}{{ about.waiting }}{% endif %}</dd>
-<dt>{{ w.FILE }}</dt><dd>{% if about.file %}<span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ about.file }}{% else %}{{ w.FILE_READ }}{% endif %}</dd>
-</dl>
+<section class="at-once" aria-labelledby="name">
+<div class="list-head">
+<h2 id="name" title="{{ w.NAME }}">{{ about.name }}</h2>
+<p><a href="{{ timeline }}">{{ w.TIMELINE_OPEN }}</a></p>
 </div>
-<div class="card">
-<h2>{{ w.ENROLLED }}</h2>
-{% if enrolled %}
-<dl class="facts">
-<dt>{{ w.SYSTEM }}</dt><dd class="mono">{{ enrolled.system }}</dd>
-<dt>{{ w.ENROLLED_AT }}</dt><dd class="time">{{ enrolled.made|when }}</dd>
-<dt>{{ w.CREDENTIAL }}</dt><dd>{% if enrolled.withdrawn %}{{ told(w.credential_withdrawn_at, enrolled.withdrawn|kept) }}{% else %}{{ w.CREDENTIAL_GOOD }}{% endif %}</dd>
+<dl class="glance-row">
+<div>{{ field(w.STATE) }}<dd>{{ plain_state(about.state, w) }}</dd></div>
+<div>{{ field(w.ROW_HEARD, w.HEARD) }}<dd><span title="{{ w.SINCE }}: {{ about.since }}">{{ about.ago }}</span> <span class="exact">{% if about.state == "silent" %}{{ told(w.silent_since, about.heard|kept) }}{% else %}{{ about.heard|when }}{% endif %}</span></dd></div>
+<div>{{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% else %}{{ unknown(w.NOT_KNOWN) }}{% endif %}</dd></div>
+<div>{{ field(w.POLICY) }}<dd>{{ plain_state(policy.state, w) }}</dd></div>
+<div>{{ field(w.ROW_RECORD, w.CHAIN) }}<dd>{% if about.breaks %}{{ plain_state("break", w) }} <span class="exact">{{ w.many(about.breaks, "break") }}</span>{% else %}{{ plain_state("whole", w) }}{% endif %}</dd></div>
 </dl>
-{% if may and not enrolled.withdrawn %}
+{% if standing %}
+<ul class="standing">
+{% for said, section in standing %}
+<li>{{ plain_state("alarm", w) }} <a href="{{ '#' ~ section }}">{{ said }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if movable or (enrolled and may and not enrolled.withdrawn) %}
+<div class="acts">
+{% if enrolled and may and not enrolled.withdrawn %}
+<details class="opens">
+<summary>{{ w.WITHDRAW_CREDENTIAL }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <p class="quiet">{{ w.WITHDRAW_SAYS }}</p>
 <button type="submit">{{ w.WITHDRAW_CREDENTIAL }}</button>
 </form>
-{% endif %}
-{% else %}
-<p class="quiet">{{ w.NEVER_ENROLLED }}</p>
-{% endif %}
-</div>
-<div class="card">
-<h2>{{ w.POLICY_ON_ENDPOINT }}</h2>
-<dl class="facts">
-<dt>{{ w.GROUP }}</dt><dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
-<dt>{{ w.POLICY_GROUP_WORD }}</dt><dd class="mono">{{ policy.word or w.GROUP_NOT_KEPT }}</dd>
-<dt>{{ w.POLICY_STATE }}</dt><dd>{{ policy_state(policy, w) }}</dd>
-{% if policy.since %}<dt>{{ w.POLICY_SINCE }}</dt><dd class="time">{{ policy.since|when }}</dd>{% endif %}
-{% if policy.refused %}<dt>{{ w.POLICY_REFUSAL }}</dt><dd><span class="mono">{{ policy.refused.word }}</span> {{ policy.refused.why }}{% if policy.refused.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
-{% if policy.not_policy %}<dt>{{ w.NOT_POLICY_SHOWN }}</dt><dd><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ not_policys(policy, w) }}</dd>{% endif %}
-{% if policy.at %}<dt>{{ w.POLICY_LAST_SAID }}</dt><dd class="time">{{ policy.at|when }}</dd>{% endif %}
-</dl>
-{% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
-{% if policy.state == "none" %}
-<p class="quiet">{{ w.POLICY_TAKING_NONE }}</p>
-{% elif policy.held %}
-<h3>{{ w.POLICY_SAID_OFF }}</h3>
-{% if not policy.off_said %}
-<p class="notice alarm">{{ w.POLICY_SAID_OFF_NOT_SAID }}</p>
-{% elif policy.off %}
-{% if policy.reasons_kept is defined and not policy.reasons_kept %}<p class="quiet">{{ w.POLICY_REASONS_NOT_KEPT }}</p>{% endif %}
-<table class="accounts said-off">
-<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.DETAIL }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
-<tbody>
-{% for o in policy.off %}<tr><td class="mono">{{ o.rule }}</td><td>{{ o.why }}{% if o.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</td><td>{{ o.reason or "" }}</td></tr>{% endfor %}
-</tbody>
-</table>
-{% else %}
-<p class="quiet">{{ w.POLICY_SAID_OFF_NONE }}</p>
-{% endif %}
-{% if policy.more %}<p class="notice alarm">{{ w.said_more(policy.more, said_most) }}</p>{% endif %}
+</details>
 {% endif %}
 {% if movable %}
-<h3>{{ w.MOVE_ENDPOINT }}</h3>
+<details class="opens">
+<summary>{{ w.MOVE_ENDPOINT }}</summary>
 {% if move_said %}<p class="notice alarm">{{ move_said }}</p>{% endif %}
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -76,146 +48,290 @@
 {{ guard(w) }}
 <button type="submit">{{ w.MOVE_DO }}</button>
 </form>
+</details>
 {% endif %}
 </div>
-<div class="card">
-<h2>{{ w.PLACES_ON_ENDPOINT }}</h2>
+{% endif %}
+</section>
+<nav class="links" aria-label="{{ w.SECTIONS_SAID }}">
+{% for key, said in sections %}
+<a href="{{ '#' ~ key }}">{{ said }}</a>
+{% endfor %}
+</nav>
+<section class="part" id="alerts" aria-labelledby="alerts-head">
+{{ head("alerts") }}
+{% if server %}
+<div class="fleet-list">
+<table class="fleet alerts own from-server" aria-labelledby="alerts-head">
+<thead><tr>
+<th scope="col" title="{{ w.KIND }}">{{ w.ROW_WHAT }}</th><th scope="col" title="{{ w.AT_SERVER }}">{{ w.ROW_WHEN }}</th><th scope="col">{{ w.DETAIL }}</th>
+</tr></thead>
+<tbody>
+{% for r in server %}
+{{ server_row(r, w, True) }}
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ w.SERVER_FINDINGS_NONE }}</p>
+{% endif %}
+</section>
+<section class="part" id="cannot-see" aria-labelledby="cannot-see-head">
+{{ head("cannot-see") }}
+{% set nots = about.identity["not read"] if about.identity else [] %}
+{% set places_none = places.said is not none and not (places.said or places.apart or places.more or places.other or places.unwatched) %}
+{% if places_none and not about.blind and not nots %}
+<p><span title="{{ w.PLACES_ON_ENDPOINT }}">{{ w.PLACES_SAID_NONE }}</span> <span title="{{ w.CANNOT_SEE }}">{{ w.BLIND_NONE }}</span></p>
+{% else %}
+<h3>{{ w.PLACES_ON_ENDPOINT }}</h3>
 {% if places.apart %}
-<p class="notice calm">{{ w.places_apart_says(places.apart) }}</p>
+<p>{{ w.places_apart_says(places.apart) }}</p>
 {% endif %}
 {% if places.said is none %}
 <p class="notice alarm">{{ w.PLACES_NOT_SAID }}</p>
 {% elif places.said %}
-<table class="accounts places-said">
+<div class="fleet-list">
+<table class="fleet own places-said">
 <thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_STATE }}</th><th scope="col">{{ w.PLACE_REASON }}</th></tr></thead>
 <tbody>
-{% for e in places.said %}<tr class="{% if e.state != "watched" %}row-alarm{% endif %}"><td>{{ e.label }}</td><td><span class="state state-{{ w.PLACE_STATE_KEYS[e.state] }}">{{ w.STATES[w.PLACE_STATE_KEYS[e.state]] }}</span></td><td>{{ e.why or "" }}{% if e.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</td></tr>{% endfor %}
+{% for e in places.said %}
+{% set state = w.PLACE_STATE_KEYS[e.state] %}
+<tr class="{% if e.state != "watched" %}row-alarm{% endif %}"><td data-label="{{ w.PLACE_LABEL }}">{{ e.label }}</td><td data-label="{{ w.PLACE_STATE }}">{{ plain_state(state, w, w.PLACE_PLAIN[state]) }}</td><td data-label="{{ w.PLACE_REASON }}">{{ e.why or "" }}{{ cut(e, w) }}</td></tr>
+{% endfor %}
 </tbody>
 </table>
+</div>
 {% elif not places.apart %}
-<p class="quiet">{{ w.PLACES_SAID_NONE }}</p>
+<p>{{ w.PLACES_SAID_NONE }}</p>
 {% endif %}
 {% if places.more %}<p class="notice alarm">{{ w.places_more(places.more) }}</p>{% endif %}
 {% if places.other %}<p class="quiet">{{ w.places_other(places.other) }}</p>{% endif %}
 {% if places.unwatched %}
 <h3>{{ w.places_not_watched_there(places.system) }}</h3>
-<table class="accounts places-unwatched">
+<div class="fleet-list">
+<table class="fleet own places-unwatched">
 <thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_PATH }}</th><th scope="col">{{ w.PLACE_STATE }}</th></tr></thead>
 <tbody>
-{% for u in places.unwatched %}<tr class="row-alarm"><td>{{ u.label }}</td><td class="mono">{{ u.path }}</td><td><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ u.why }}</td></tr>{% endfor %}
+{% for u in places.unwatched %}
+<tr class="row-alarm"><td data-label="{{ w.PLACE_LABEL }}">{{ u.label }}</td><td data-label="{{ w.PLACE_PATH }}" class="mono">{{ u.path }}</td><td data-label="{{ w.PLACE_STATE }}">{{ plain_state("unwatched", w, w.PLACE_PLAIN["unwatched"]) }} {{ u.why }}{{ cut(u, w) }}</td></tr>
+{% endfor %}
 </tbody>
 </table>
-{% endif %}
 </div>
-<div class="card">
-<h2>{{ w.NOTICES_ENDPOINT }}</h2>
-<p class="aside">{{ w.NOTICES_ENDPOINT_SAYS }}</p>
-{% if notices is none %}
-<p class="notice alarm notices-unsaid">{{ w.NOTICES_UNSAID }}</p>
-{% else %}
-<p class="notices-made">{{ told(w.notices_made, notices.made, notices.since|kept("-")) }}</p>
-<p class="notices-policy">{{ w.notices_policy(notices.policy) }}</p>
-<p class="notices-nobody {% if notices.nobody %}notice alarm{% else %}quiet{% endif %}"{% if notices.nobody %} role="alert"{% endif %}>{{ w.notices_nobody(notices.nobody) }}</p>
-{% if notices.before is none %}<p class="quiet notices-before">{{ w.NOTICES_BEFORE_UNSAID }}</p>{% else %}<p class="notices-before">{{ w.notices_before(notices.before) }}</p>{% endif %}
-<h3>{{ w.ROAD_HEADING }}</h3>
-<p class="aside">{{ w.ROAD_SAYS }}</p>
-{% if notices.road is none %}<p class="quiet road-said">{{ w.ROAD_UNSAID }}</p>{% else %}<p class="road-said">{{ w.road_said(notices.road) }}</p>{% endif %}
 {% endif %}
-</div>
-<div class="card">
-<h2>{{ w.CANNOT_SEE }}</h2>
+<h3>{{ w.CANNOT_SEE }}</h3>
 {% if about.blind %}
 <p>{{ about.blind_count }}</p>
 <ul class="blind">
 {% for b in about.blind %}<li>{{ b }}</li>{% endfor %}
 </ul>
 {% else %}
-<p class="quiet">{{ w.BLIND_NONE }}</p>
+<p>{{ w.BLIND_NONE }}</p>
 {% endif %}
-</div>
+{% if nots %}
+<h3>{{ w.NOT_READ_SAID }}</h3>
+<ul class="blind">
+{% for line in nots %}<li>{{ line }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endif %}
 </section>
-<section class="pair">
-<div class="card">
-<h2>{{ w.IDENTITY }}</h2>
+<section class="part" id="machine" aria-labelledby="machine-head">
+{{ head("machine") }}
+<div class="pair">
+<div>
+<h3>{{ w.IDENTITY }}</h3>
 {% if about.identity %}
 <dl class="facts">
-<dt>{{ w.HOST_NAME }}</dt><dd class="mono">{% if about.identity.host %}{{ about.identity.host }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</dd>
-<dt>{{ w.OS }}</dt><dd class="mono">{{ about.identity.system }}</dd>
-<dt>{{ w.VERSION }}</dt><dd class="mono">{% if about.identity.version %}{{ about.identity.version }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</dd>
-<dt>{{ w.IDENTITY_AT }}</dt><dd class="time">{{ about.identity_at|when }}</dd>
+{{ field(w.HOST_NAME) }}<dd class="mono">{% if about.identity.host %}{{ about.identity.host }}{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</dd>
+{{ field(w.OS) }}<dd class="mono">{{ about.identity.system }}</dd>
+{{ field(w.VERSION) }}<dd class="mono">{% if about.identity.version %}{{ about.identity.version }}{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</dd>
+{{ field(w.IDENTITY_AT) }}<dd>{{ about.identity_at|when }}</dd>
 </dl>
+{% else %}
+<p>{{ w.IDENTITY_NONE }}</p>
+{% endif %}
+</div>
+<div>
+<h3>{{ w.SAID }}</h3>
+<dl class="facts">
+{{ field(w.ENGINE) }}<dd class="mono">{{ about.engine }}</dd>
+{% if about.policy != policy.held %}
+{{ field(w.POLICY) }}<dd class="mono">{{ about.policy }}</dd>
+{% endif %}
+{{ field(w.ROW_EVERY, w.BEAT) }}<dd title="{{ about.beat }}">{{ about.every }}</dd>
+{{ field(w.WAITING) }}<dd>{% if about.more %}{{ w.more_than(about.waiting) }}{% else %}{{ about.waiting }}{% endif %}</dd>
+{{ field(w.FILE) }}<dd>{% if about.file %}{{ alarm(about.file) }}{% else %}{{ w.FILE_READ }}{% endif %}</dd>
+</dl>
+</div>
+</div>
+{% if about.identity %}
 <h3>{{ w.INTERFACES }}</h3>
 {% if about.identity.interfaces %}
-<table class="interfaces">
+<div class="fleet-list">
+<table class="fleet own interfaces">
 <thead><tr><th scope="col">{{ w.INTERFACE }}</th><th scope="col">{{ w.DEVICE }}</th><th scope="col">{{ w.HARDWARE }}</th><th scope="col">{{ w.IPV4 }}</th><th scope="col">{{ w.IPV6 }}</th></tr></thead>
 <tbody>
 {% for i in about.identity.interfaces %}
-<tr><td class="mono">{{ i.name }}</td><td>{% if i.device %}{{ w.DEVICE_YES }}{% elif i.device is sameas false %}{{ w.DEVICE_NO }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</td><td class="mono">{% if i.mac %}{{ i.mac }}{% else %}<span class="quiet">{{ w.NOT_READ }}</span>{% endif %}</td><td class="mono">{{ i.ipv4|join(", ") }}</td><td class="mono">{{ i.ipv6|join(", ") }}</td></tr>
+<tr><td data-label="{{ w.INTERFACE }}" class="mono">{{ i.name }}</td><td data-label="{{ w.DEVICE }}">{% if i.device %}{{ w.DEVICE_YES }}{% elif i.device is sameas false %}{{ w.DEVICE_NO }}{% else %}{{ unknown(w.NOT_SAID) }}{% endif %}</td><td data-label="{{ w.HARDWARE }}" class="mono">{% if i.mac %}<span class="whole">{{ i.mac }}</span>{% else %}{{ unknown(w.NOT_READ) }}{% endif %}</td>
+{% for label, held in ((w.IPV4, i.ipv4), (w.IPV6, i.ipv6)) %}
+<td data-label="{{ label }}" class="mono">{% for one in held %}<span class="whole">{{ one }}{% if not loop.last %},{% endif %}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
+{% endfor %}
+</tr>
 {% endfor %}
 </tbody>
 </table>
-{% else %}
-<p class="quiet">{{ w.INTERFACES_NONE }}</p>
-{% endif %}
-{% if about.identity["not read"] %}
-<h3>{{ w.NOT_READ_SAID }}</h3>
-<ul class="blind">
-{% for line in about.identity["not read"] %}<li>{{ line }}</li>{% endfor %}
-</ul>
-{% endif %}
-{% else %}
-<p class="quiet">{{ w.IDENTITY_NONE }}</p>
-{% endif %}
 </div>
-<div class="card">
-<h2>{{ w.HEARD_FROM }}</h2>
-<p class="quiet">{{ w.HEARD_FROM_SAYS }}</p>
+{% else %}
+<p>{{ w.INTERFACES_NONE }}</p>
+{% endif %}
+{% endif %}
+<div class="pair">
+<div>
+<h3>{{ w.HEARD_FROM }}</h3>
 {% if about.origin %}
 <dl class="facts">
-<dt>{{ w.ORIGIN }}</dt><dd class="mono">{{ about.origin }}</dd>
-<dt>{{ w.ADDRESS }}</dt><dd class="mono">{% if about.address %}{{ about.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
-<dt>{{ w.ORIGIN_AT }}</dt><dd class="time">{{ about.origin_at|when }}</dd>
+{{ field(w.ORIGIN) }}<dd class="mono whole">{{ about.origin }}</dd>
+{{ field(w.ADDRESS) }}<dd class="mono whole">{% if about.address %}{{ about.address }}{% else %}{{ unknown(w.NOT_KNOWN) }}{% endif %}</dd>
+{{ field(w.ORIGIN_AT) }}<dd>{{ about.origin_at|when }}</dd>
 </dl>
 {% else %}
-<p class="quiet">{{ w.ORIGIN_NONE }}</p>
+<p>{{ w.ORIGIN_NONE }}</p>
 {% endif %}
 </div>
-</section>
-<h2>{{ w.SERVER_FINDINGS }}</h2>
-{% if server %}
-{{ server_findings(server, w, False) }}
+<div>
+<h3>{{ w.ENROLLED }}</h3>
+{% if enrolled %}
+<dl class="facts">
+{{ field(w.SYSTEM) }}<dd class="mono">{{ enrolled.system }}</dd>
+{{ field(w.ENROLLED_AT) }}<dd>{{ enrolled.made|when }}</dd>
+{{ field(w.CREDENTIAL) }}<dd>{% if enrolled.withdrawn %}{{ told(w.credential_withdrawn_at, enrolled.withdrawn|kept) }}{% else %}{{ w.CREDENTIAL_GOOD }}{% endif %}</dd>
+</dl>
 {% else %}
-<p class="notice calm">{{ w.SERVER_FINDINGS_NONE }}</p>
+<p>{{ w.NEVER_ENROLLED }}</p>
 {% endif %}
-<h2>{{ w.RUNS }}</h2>
-<p>{{ w.RUNS_SAID }}</p>
+</div>
+<div>
+<h3>{{ w.NOTICES_ENDPOINT }}</h3>
+{% if notices is none %}
+<p class="notices-unsaid">{{ alarm(w.NOTICES_UNSAID) }}</p>
+{% else %}
+<p class="notices-made">{{ told(w.notices_made, notices.made, notices.since|kept("-")) }}</p>
+<p class="notices-policy">{{ w.notices_policy(notices.policy) }}</p>
+<p class="notices-nobody {% if notices.nobody %}notice alarm{% else %}quiet{% endif %}"{% if notices.nobody %} role="alert"{% endif %}>{{ w.notices_nobody(notices.nobody) }}</p>
+{% if notices.before is none %}<p class="quiet notices-before">{{ w.NOTICES_BEFORE_UNSAID }}</p>{% else %}<p class="notices-before">{{ w.notices_before(notices.before) }}</p>{% endif %}
+</div>
+<div>
+<h3>{{ w.ROAD_HEADING }}</h3>
+{% if notices.road is none %}<p class="quiet road-said">{{ w.ROAD_UNSAID }}</p>{% else %}<p class="road-said">{{ w.road_said(notices.road) }}</p>{% endif %}
+{% endif %}
+</div>
+</div>
+</section>
+<section class="part" id="policy" aria-labelledby="policy-head">
+{{ head("policy", w.POLICY_ON_ENDPOINT) }}
+<div class="held">
+<dl class="facts">
+{{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
+{{ field(w.POLICY_GROUP_WORD) }}<dd class="mono">{{ policy.word or w.GROUP_NOT_KEPT }}</dd>
+{{ field(w.POLICY_STATE) }}<dd>{{ plain_state(policy.state, w) }}{% if policy.state == "behind" %} <span class="quiet">{{ told(w.behind_since, policy.since|kept) }}</span>{% endif %}</dd>
+{% if policy.held %}
+{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ policy.held }}</span>{% if not policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
+{% endif %}
+{% if policy.since %}{{ field(w.POLICY_SINCE) }}<dd>{{ policy.since|when }}</dd>{% endif %}
+{% if policy.refused %}{{ field(w.POLICY_REFUSAL) }}<dd>{{ alarm(refusal(policy, w)) }}</dd>{% endif %}
+{% if policy.not_policy %}{{ field(w.NOT_POLICY_SHOWN) }}<dd>{{ alarm(not_policys(policy, w)) }}</dd>{% endif %}
+{% if policy.at %}{{ field(w.POLICY_LAST_SAID) }}<dd>{{ policy.at|when }}</dd>{% endif %}
+</dl>
+</div>
+{% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
+{% if policy.state == "none" %}
+<p>{{ w.POLICY_TAKING_NONE }}</p>
+{% elif policy.held %}
+<h3>{{ w.POLICY_SAID_OFF }}</h3>
+{% if not policy.off_said %}
+<p class="notice alarm">{{ w.POLICY_SAID_OFF_NOT_SAID }}</p>
+{% elif policy.off %}
+{% if policy.reasons_kept is defined and not policy.reasons_kept %}<p class="quiet">{{ w.POLICY_REASONS_NOT_KEPT }}</p>{% endif %}
+<div class="fleet-list">
+<table class="fleet own said-off">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.DETAIL }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
+<tbody>
+{% for o in policy.off %}
+<tr><td data-label="{{ w.POLICY_RULE }}" class="mono">{{ o.rule }}</td><td data-label="{{ w.DETAIL }}">{{ o.why }}{{ cut(o, w) }}</td><td data-label="{{ w.POLICY_REASON_GIVEN }}">{{ o.reason or "" }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ w.POLICY_SAID_OFF_NONE }}</p>
+{% endif %}
+{% if policy.more %}<p class="notice alarm">{{ w.said_more(policy.more, said_most) }}</p>{% endif %}
+{% endif %}
+</section>
+<section class="part" id="runs" aria-labelledby="runs-head">
+{{ head("runs", w.RUNS) }}
 {% if runs %}
-<table class="events runs">
+<div class="fleet-list">
+<table class="fleet own runs" aria-labelledby="runs-head">
 <thead><tr><th scope="col">{{ w.RUN }}</th><th scope="col">{{ w.BEGUN }}</th><th scope="col">{{ w.RUN_COUNTED }}</th><th scope="col">{{ w.HELD_WHOLE }}</th><th scope="col">{{ w.ONLY_COUNTED }}</th><th scope="col">{{ w.CHAIN_VALUE }}</th></tr></thead>
 <tbody>
 {% for r in runs %}
-<tr><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun|when }}</td><td class="num">{{ r.count }}</td>
-{% if r.whole is none %}<td colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>{% else %}<td class="num">{{ r.whole }}</td><td class="num">{{ r.counted }}</td><td class="mono">{{ r.chain or r.unproven }}</td>{% endif %}</tr>
+<tr><td data-label="{{ w.RUN }}" class="mono">{{ r.run }}</td><td data-label="{{ w.BEGUN }}">{{ r.begun|when }}</td><td data-label="{{ w.RUN_COUNTED }}">{{ r.count }}</td>
+{% if r.whole is none %}
+<td data-label="{{ w.HELD_WHOLE }}" colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>
+{% else %}
+<td data-label="{{ w.HELD_WHOLE }}">{{ r.whole }}</td><td data-label="{{ w.ONLY_COUNTED }}">{{ r.counted }}</td><td data-label="{{ w.CHAIN_VALUE }}" class="mono">{{ r.chain or r.unproven }}</td>
+{% endif %}
+</tr>
 {% endfor %}
 </tbody>
 </table>
+</div>
+{% elif runs_paged %}
+{{ past(w.RUNS_NONE_OLDER, runs_newest) }}
 {% else %}
-<p class="notice calm">{{ w.RUNS_NONE }}</p>
+<p>{{ w.RUNS_NONE }}</p>
 {% endif %}
-{% if runs_more %}<p class="pager"><a href="{{ runs_more }}">{{ w.OLDER }}</a></p>{% endif %}
-<h2>{{ w.EVENTS }}</h2>
-<p class="notice calm on-endpoint">{{ w.ON_THE_ENDPOINT }}</p>
+{% if runs %}{{ pages(runs_paged, runs_more, runs_newest, w) }}{% endif %}
+</section>
+<section class="part" id="lines" aria-labelledby="lines-head">
+{{ head("lines", w.EVENTS) }}
 {% if about.breaks %}
-<p class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.endpoint_breaks(about.breaks) }}</p>
+<p class="unread-part" role="alert">{{ plain_state("break", w) }} <span>{{ w.endpoint_breaks(about.breaks) }}</span></p>
 {% endif %}
 {% if rows %}
-{{ events(rows, w, False) }}
+<div class="fleet-list">
+<table class="fleet alerts own from-endpoints" aria-labelledby="lines-head">
+<thead><tr>
+<th scope="col" title="{{ w.SEVERITY }}">{{ w.ROW_WHAT }}</th><th scope="col" title="{{ w.SUMMARY }}; {{ w.RULE }}">{{ w.ROW_HAPPENED }}</th><th scope="col" title="{{ w.RECEIVED }}">{{ w.ROW_RECEIVED }}</th>
+</tr></thead>
+<tbody>
+{% for r in rows %}
+{{ line_row(r, w, True) }}
+{% endfor %}
+</tbody>
+</table>
+</div>
+{{ pages(paged, older, newest, w) }}
+{% elif paged %}
+{{ past(w.LINES_NONE_OLDER, newest) }}
 {% else %}
-<p class="notice calm">{{ w.EVENTS_NONE }}</p>
+<p>{{ w.EVENTS_NONE }}</p>
 {% endif %}
-<p class="pager">{% if paged %}<a href="{{ newest }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+</section>
 {% endblock %}
 {% block about %}
+{% set heads = dict(sections) %}
+<p class="aside">{{ heads["alerts"] }}: {{ w.SERVER_FINDINGS }}.</p>
+<p class="aside">{{ w.HEARD_FROM }}: {{ w.HEARD_FROM_SAYS }}</p>
+<p class="aside">{{ w.NOTICES_ENDPOINT }}: {{ w.NOTICES_ENDPOINT_SAYS }}</p>
+<p class="aside">{{ w.ROAD_HEADING }}: {{ w.ROAD_SAYS }}</p>
+<p class="aside">{{ heads["runs"] }}: {{ w.RUNS_SAID }}</p>
+<p class="aside">{{ heads["lines"] }}: {{ w.EVENTS }}.</p>
+<p class="aside">{{ w.ON_THE_ENDPOINT }}</p>
+<p class="aside">{{ w.LINES_SAID }}</p>
 <p class="aside">{{ w.READ_NOT_RECORDED }}</p>
 <p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 {% endblock %}

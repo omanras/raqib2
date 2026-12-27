@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import not_policys %}
+{% from "parts.html" import cut, not_policys %}
 {% macro state(name, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
 {% macro line(name, plain, said) %}<p{% if name != "active" %} role="alert"{% endif %}><span class="state state-{{ name }}" title="{{ w.STATES[name] }}">{{ plain }}</span> <span>{{ said }}</span></p>{% endmacro %}
 {% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
@@ -77,8 +77,8 @@
 {% if r.policy.state == "behind" %}
 {{ field(w.POLICY_GROUP_WORD) }}<dd><span class="mono">{{ r.policy.word }}</span> <span class="quiet">{{ told(w.behind_since, r.policy.since|kept) }}</span></dd>
 {% endif %}
-{% if r.policy.state == "refused" and r.policy.refused %}
-{{ field(w.ROW_REFUSED, w.POLICY_REFUSAL) }}<dd>{{ r.policy.refused.why }}</dd>
+{% if r.policy.refused %}
+{{ field(w.ROW_REFUSED, w.POLICY_REFUSAL) }}<dd>{{ r.policy.refused.why }}{{ cut(r.policy.refused, w) }}</dd>
 {% endif %}
 {% if r.policy.not_policy %}
 {{ field(w.NOT_POLICY_SHOWN) }}<dd>{{ not_policys(r.policy, w) }}</dd>
@@ -87,7 +87,7 @@
 </dl>
 </details></td>
 <td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
-<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}{% if r.policy.not_policy %} <span class="also tone-alarm">{{ state("alarm") }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}</td>
+<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}{% if r.policy.not_policy %} <span class="also tone-alarm">{{ state("alarm") }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}{% if r.policy.refused and r.policy.state != "refused" %} <span class="also tone-alarm">{{ state("alarm") }} {{ w.refused_shown(r.policy.refused.word) }}</span>{% endif %}</td>
 <td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ state("break") }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ state("whole") }}{% endif %}</td>
 <td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ state("unwatched", w.places_in_sight(r.unwatched)) }}</span>{% endif %}</td>
 </tr>

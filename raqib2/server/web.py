@@ -512,6 +512,7 @@ def shown(row):
             "place_unbelieved": bool(found) and protected.label_problem(found.group(1)) is not None,
             "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}),
             "kind": _text(obj.get("kind")), "severity": severity, "level": taken["level"],
+            "graded": obj.get("severity") is not None,   # ADR-0029 R-1: a severity it gave, an empty one too
             "tone": severity if severity in SEVERITIES else "other", "time": _text(obj.get("time")),
             "rule": _text(rule.get("id")), "summary": _text(obj.get("summary")), "subject": _text(subject),
             "alarm": obj.get("alarm") is True, "broken": row["broken"], "techniques": techniques,
@@ -2621,21 +2622,21 @@ class Console:
                 else:
                     message = words.CREDENTIAL_WITHDRAWN
         enrolled = self.store.credential_of(seat.tenant, name)
-        server = [finding_shown(r) for r in self.store.findings(seat.tenant, endpoint=name, newest=True,
-                                                               limit=PAGE)]
         t = seconds(now())
+        server = [server_shown(r, t) for r in self.store.findings(seat.tenant, endpoint=name, newest=True,
+                                                                 limit=PAGE)]
         before = seq_param(request, "before")
         rows = self.store.events(seat.tenant, endpoint=name, newest=True, before=before, limit=PAGE + 1)
-        more, rows = len(rows) > PAGE, [shown(r) for r in rows[:PAGE]]
-        base = {"name": name}
-        older = "/endpoint?" + urllib.parse.urlencode(dict(base, before=rows[-1]["seq"])) if more else None
+        more, rows = len(rows) > PAGE, [alert_shown(r, t) for r in rows[:PAGE]]
+        older = endpoint_at(name, LINES_AT, before=rows[-1]["seq"]) if more else None   # R-5: at its lines
         skip = page_param(request, "runs")
         runs = [run_shown(r) for r in self.store.runs(seat.tenant, name, limit=PAGE + 1, skip=skip)]
-        runs_more = "/endpoint?" + urllib.parse.urlencode({"name": name, "runs": skip + PAGE}) if (
-            len(runs) > PAGE) else None
+        runs_more = endpoint_at(name, RUNS_AT, runs=skip + PAGE) if len(runs) > PAGE else None
         runs = runs[:PAGE]
+        since = t - seconds(held["heard"])
         about = {"name": name, "engine": held["engine"], "policy": held["policy"], "heard": held["heard"],
-                 "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(t - seconds(held["heard"])),
+                 "state": state_of(held["heard"], held["quiet"], t), "since": words.ago(since),
+                 "ago": words.since_ago(words.ago_short(since)), "every": words.beat_said(held["beat"]),
                  "beat": words.beat(held["beat"]), "blind": held["blind"], "breaks": held["breaks"],
                  "blind_count": blind_named(held["blind"]),
                  "waiting": held["waiting"], "more": held["more"], "file": held["file"],
@@ -2660,13 +2661,15 @@ class Console:
             reasons = worded["offs"] if worded is not None else {}
             shown_policy["off"] = [dict(o, reason=reasons.get(o["rule"])) for o in shown_policy["off"]]
         return self.page("endpoint.html", seat, "endpoint", status, about=about, rows=rows, older=older,
-                         newest="/endpoint?" + urllib.parse.urlencode(base), paged=before is not None,
-                         enrolled=enrolled, server=server, may=may, message=message, tone=tone, runs=runs,
+                         newest=endpoint_at(name, LINES_AT), paged=before is not None, sections=words.SECTIONS,
+                         standing=standing(held["file"], shown_policy, places), runs_paged=skip > 0,
+                         runs_newest=endpoint_at(name, RUNS_AT), enrolled=enrolled, server=server, may=may,
+                         message=message, tone=tone, runs=runs,
                          runs_more=runs_more, policy=shown_policy, movable=movable, said_most=store.SAID_OFF_MOST,
                          places=places, move_said=self.move_said(seat, places) if movable else None,
                          groups=self.store.group_list(seat.tenant) if movable else [],
-                         here="/endpoint?" + urllib.parse.urlencode(base),
-                         timeline="/timeline?" + urllib.parse.urlencode(base),   # ADR-0016 decision 2
+                         here=endpoint_at(name),
+                         timeline="/timeline?" + urllib.parse.urlencode({"name": name}),   # ADR-0016 decision 2
                          notices=self.store.notices_said(seat.tenant, name))   # ADR-0015 decision 7: its counts
 
     def move_said(self, seat, places):
@@ -5512,8 +5515,8 @@ def places_seen(said, named, system, more=0, other=0, held=None, in_force=None, 
     place watched; holding another, or having refused it (refused: the word it refused), each such place is not watched
     there, with that as the reason. (I-5): a system it said that no place can be named for (macOS: D-18) - its places
     passed over, counted apart (apart: that system), never among those not watched. {said, unwatched: each place its
-    group's policy names for its system that it does not say watched under that policy, {label, path, why}, count: its
-    places not watched - said NOT protected, or not watched there - named, more, other, system, apart}."""
+    group's policy names for its system that it does not say watched under that policy, {label, path, why, cut},
+    count: its places not watched - said NOT protected, or not watched there - named, more, other, system, apart}."""
     apart = system if system and system not in policy.SYSTEMS else None
     if apart is not None:
         mine = []
@@ -5529,7 +5532,8 @@ def places_seen(said, named, system, more=0, other=0, held=None, in_force=None, 
     else:
         whys = {p["label"]: words.place_under_other(held, in_force) for p in mine}
     unwatched = [{"label": p["label"], "path": p["path"], "why": whys.get(p["label"]) or (
-        not_protected[p["label"]]["why"] if p["label"] in not_protected else words.PLACE_NOT_SAID_WHY)}
+        not_protected[p["label"]]["why"] if p["label"] in not_protected else words.PLACE_NOT_SAID_WHY),
+        "cut": p["label"] not in whys and bool(not_protected.get(p["label"], {}).get("cut"))}   # ADR-0029 R-6
         for p in mine if p["label"] not in watched]
     count = 0 if apart is not None else len(set(not_protected) | {u["label"] for u in unwatched})
     return {"said": said, "unwatched": unwatched, "count": count, "named": len(mine), "more": more, "other": other,
@@ -5731,8 +5735,14 @@ def cut_to(text, most):
     return text if len(text) <= most else text[:most - 3].rstrip() + "..."
 
 
-def endpoint_at(name, **place):
-    return "/endpoint?" + urllib.parse.urlencode(dict({"name": name}, **place))
+LINES_AT, RUNS_AT = "lines", "runs"   # ADR-0029 R-4: two of the sections of an endpoint's page (words.SECTIONS)
+
+
+def endpoint_at(name, section=None, **place):
+    """The address of an endpoint's page, of a place in its lines or its runs, and - R-5 - with a section's mark
+    at its end, by which the browser opens the page there."""
+    return "/endpoint?" + urllib.parse.urlencode(dict({"name": name}, **place)) + (
+        "#" + section if section else "")
 
 
 ALARMS = "alarms"   # ADR-0029 P-3: the whole list of the endpoints' alarms, by the address their counts lead to
@@ -5746,12 +5756,44 @@ def findings_at(show=None, **place):
 
 
 SHOWS_NOTHING = ("Zs", "Zl", "Zp", "Cc", "Cf")   # a space of any kind, and a character of no form of its own
+# ADR-0029 R-1: and those Unicode counts as a letter, a symbol, a mark or none, which show nothing all the same:
+# the joiner of graphemes; the fillers of Hangul, of Khmer and of Khitan; the blanks of Braille, of the
+# hieroglyphs and of music; the variation selectors; and the places it keeps for more that show nothing
+BLANKS = frozenset((0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2065, 0x2800, 0x3164, 0xFFA0, 0x13441, 0x13442,
+                    0x16FE4, 0x1D159, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10), *range(0xFFF0, 0xFFF9),
+                    *range(0xE0000, 0xE1000)))
+
+
+def shows(ch):
+    """R-1: whether a character of a text can be seen."""
+    return unicodedata.category(ch) not in SHOWS_NOTHING and ord(ch) not in BLANKS
 
 
 def summary_of(got):
     """ADR-0029 P-5: the summary of a line (shown()), or "": one of characters that show nothing is none."""
-    seen = any(unicodedata.category(ch) not in SHOWS_NOTHING for ch in got["summary"])
-    return got["summary"] if seen else ""
+    return got["summary"] if any(map(shows, got["summary"])) else ""
+
+
+def label_of(text):
+    """R-1: a text in a row's few words, or in a label's: its spaces one each, cut, and only then judged - ""
+    where what is left of it shows nothing."""
+    text = " ".join(text.split())
+    kept_ = text if len(text) <= SAID_MOST else text[:SAID_MOST - 3]
+    return cut_to(text, SAID_MOST) if any(map(shows, kept_)) else ""
+
+
+def severity_said(got):
+    """R-1: the severity of a line (shown()) as its row's "More" gives it: the text as it came; between marks,
+    with why, where it holds a space at an end, two together or any character that shows nothing, so that the
+    eye sees that it is not the word it looks like; None where the line gave none."""
+    text = got["severity"]
+    if not got["graded"]:
+        return None
+    if not any(map(shows, text)):
+        return words.severity_marked(text, words.SEVERITY_EMPTY)
+    if text != " ".join(text.split()) or not all(ch == " " or shows(ch) for ch in text):
+        return words.severity_marked(text, words.SEVERITY_UNSEEN)
+    return text
 
 
 def alert_shown(row, t):
@@ -5760,15 +5802,38 @@ def alert_shown(row, t):
     line, is the one that word's filter finds (P-1), else None, and then whether its severity is another
     (other), as any is but a hole's own; what happened, in the words of its summary, else that it gives none and
     how a line of a kind not known begins; the same in few words; how long ago the server received it; and open,
-    its endpoint's page from this very line on (O-6), by the address that page's own "Older" leads by."""
+    its endpoint's page at its lines, from this very line on (O-6, R-5), by the address that page's own "Older"
+    leads by. R-5: an endpoint's page shows its lines so too, those that carry no alarm among them: a line that
+    came as its digest alone says so in place of what happened, and its kind stands in few words (kind_said)."""
     got = shown(row)
-    hole, level = got["kind"] == "hole", got["level"]
-    word = words.ALERTS_SHOWN[level][0] if level in words.ALERTS_SHOWN else None
-    happened = summary_of(got) or cut_to(words.no_summary(got["line"]), SAID_MOST)
-    return dict(got, hole=hole, happened=happened, brief=cut_to(" ".join(happened.split()), SAID_MOST),
-                word=word, other=word is None and not (hole and level == "hole"),
+    word, other = severity_word(got)
+    happened = summary_of(got) or (got["line"] if got["line"] and not row["line"] else
+                                   cut_to(words.no_summary(got["line"]), SAID_MOST))
+    return dict(got, hole=got["kind"] == "hole", happened=happened, brief=label_of(happened) or words.no_summary(),
+                word=word, other=other, said_severity=severity_said(got),
+                kind_said=label_of(got["kind"]) or words.KIND_NONE,
                 ago=words.since_ago(words.ago_short(t - seconds(row["received"]))),
-                open=endpoint_at(row["endpoint"], before=row["seq"] + 1))
+                open=endpoint_at(row["endpoint"], LINES_AT, before=row["seq"] + 1))
+
+
+def severity_word(got):
+    """P-1, Q-2: a line's severity (shown()) in the one word the Alerts list and the Overview give it: (High,
+    Medium or Low where its level is the one that word's filter finds, else None; whether it is another, as any
+    is but a hole's own)."""
+    level = got["level"]
+    word = words.ALERTS_SHOWN[level][0] if level in words.ALERTS_SHOWN else None
+    return word, word is None and not (got["kind"] == "hole" and level == "hole")
+
+
+def standing(file, said, places):
+    """ADR-0029 R-2: each alarm that stands for an endpoint now, [(one line, the section that says it whole)]:
+    what its agent said of the engine's file (file, or None); what it said of its policy (policy_shown); and its
+    protected places (places_seen). [] where none stands, and then nothing is said of it: no word of calm."""
+    found = ((file, words.STANDING_FILE, "machine"), (said["not_policy"], words.NOT_POLICY_SHOWN, "policy"),
+             (places["said"] is None, words.STANDING_PLACES, "cannot-see"),
+             (said["state"] == "lost", words.STANDING_LOST, "policy"),
+             (said["refused"], said["refused"] and words.refused_shown(said["refused"]["word"]), "policy"))
+    return [(line, section) for stands, line, section in found if stands]
 
 
 def fleet_at(show=None, group=None, text=None, **place):
@@ -5844,15 +5909,18 @@ def counts_read(alarms, alerts):
 
 
 def alert_row(r, t):
-    """An endpoint's line that carries an alarm (shown()), as a row of the Overview."""
-    hole = r["kind"] == "hole"
-    return {"mark": "alarm", "exact": words.STATES["alarm"], "tone": "alarm" if hole else r["tone"],   # E-4
-            "word": words.ATTENTION_HOLE if hole else words.LEVELS.get(r["severity"], words.PLAIN["alarm"]),
-            "said": cut_to(summary_of(r) or r["line"] or r["kind"], SAID_MOST), "lead": False,   # P-5
+    """An endpoint's line that carries an alarm (shown()), as a row of the Overview, its severity in the Alerts
+    list's own word (Q-2). R-5: Open leads to the line itself, on its endpoint's page, as that list's does."""
+    hole, (word, other) = r["kind"] == "hole", severity_word(r)
+    return {"mark": "alarm", "exact": words.STATES["alarm"],   # E-4
+            "tone": "alarm" if hole else "other" if other else r["level"],
+            "word": words.ATTENTION_HOLE if hole else word or words.OTHER_SEVERITY,
+            "said": next(filter(None, map(label_of, (r["summary"], r["line"], r["kind"]))), words.no_summary()),
+            "lead": False,   # P-5, R-1
             "subject": cut_to(r["subject"], SAID_MOST),
             "name": r["endpoint"], "href": r["href"], "at": r["received"],
             "sub": words.since_ago(words.ago(t - seconds(r["received"]))),
-            "open": "/findings?" + urllib.parse.urlencode({"before": r["seq"] + 1})}
+            "open": endpoint_at(r["endpoint"], LINES_AT, before=r["seq"] + 1)}
 
 
 def server_row(row, t):
@@ -5868,10 +5936,12 @@ def server_row(row, t):
 
 
 def endpoint_row(e, t, state, said, sub):
-    """An endpoint that is silent, or whose record is broken, as a row of what needs attention."""
+    """An endpoint that is silent, or whose record is broken, as a row of what needs attention. R-5: Open leads to
+    its lines where a line of it breaks its record; a silence is of no line, and its page's head says it."""
     return {"mark": words.MARKS[state], "exact": words.STATES[state], "tone": "hole",
             "word": words.PLAIN[state], "said": said, "lead": True, "subject": "", "name": e["name"],
-            "href": endpoint_at(e["name"]), "at": e["heard"], "sub": sub, "open": endpoint_at(e["name"])}
+            "href": endpoint_at(e["name"]), "at": e["heard"], "sub": sub,
+            "open": endpoint_at(e["name"], LINES_AT if state == "break" else None)}
 
 
 def attention(alarms, lines, server, silent, broken, t, past):

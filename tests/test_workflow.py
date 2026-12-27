@@ -522,7 +522,7 @@ def test_the_rig_s_sixth_part_reads_a_place_from_what_the_endpoint_said_and_the_
         s.endpoint_heard(tenant, name, "0.19.0+r2.5", "none", [], web.now(), places={"places": [
             {"label": label, "state": "watched", "why": None, "cut": False}], "more": 0, "other": 0})
         text, why = windows_rig.endpoint_page(s, tenant, name, password)
-        assert why is None and windows_rig.page_row(text, label) == [label, "WATCHED", ""], why
+        assert why is None and windows_rig.page_row(text, label) == [label, "Watched", ""], why   # R-4
         assert windows_rig.page_row(text, label, "places-unwatched") is None
         assert windows_rig.page_row(text, "another") is None and windows_rig.page_row(None, label) is None
         assert windows_rig.endpoint_page(s, tenant, name, "not it")[0] is None   # the sign-in refused: said
