@@ -502,7 +502,8 @@ def shown(row):
         subject = " ".join("%s=%s" % (k, _text(subject[k])) for k in sorted(subject))
     severity = _text(obj.get("severity"))
     summary = _text(obj.get("summary"))
-    techniques = store.techniques_of(store.taken(row["line"])["techniques"])   # ADR-0016 decision 6: as declared
+    taken = store.taken(row["line"])   # as it was read when the line was kept
+    techniques = store.techniques_of(taken["techniques"])   # ADR-0016 decision 6: as declared
     found = PLACE_SUMMARY.search(summary) if _text(rule.get("id")) in PLACE_RULES else None
     return {"seq": row["seq"], "received": row["received"], "endpoint": row["endpoint"],
             # ADR-0014 E-5 (P4.4): shown with its place's label - P4.4b (I-8): only where the engine's own judging of
@@ -510,7 +511,7 @@ def shown(row):
             "place": found.group(1) if found and protected.label_problem(found.group(1)) is None else None,
             "place_unbelieved": bool(found) and protected.label_problem(found.group(1)) is not None,
             "href": "/endpoint?" + urllib.parse.urlencode({"name": row["endpoint"]}),
-            "kind": _text(obj.get("kind")), "severity": severity,
+            "kind": _text(obj.get("kind")), "severity": severity, "level": taken["level"],
             "tone": severity if severity in SEVERITIES else "other", "time": _text(obj.get("time")),
             "rule": _text(rule.get("id")), "summary": _text(obj.get("summary")), "subject": _text(subject),
             "alarm": obj.get("alarm") is True, "broken": row["broken"], "techniques": techniques,
@@ -1478,7 +1479,7 @@ class Console:
                                    words.LOG_STRIP_ALERTS_UNREAD)
         alarms = given["alarms"] if "alarms" in given else self.part_read(
             lambda: self.store.alarms(seat.tenant, now()), words.LOG_STRIP_UNREAD)
-        items = [{"to": findings_at("alarms"), "state": "alarm", "count": count,   # O-9: the list it counts
+        items = [{"to": findings_at(ALARMS), "state": "alarm", "count": count,   # O-9: the list it counts
                   "said": words.STRIP_ALERTS_UNREAD if count is None else words.strip_alarms(count)}]
         if alarms is None:
             items.append({"to": "/fleet", "state": "silent", "count": None, "said": words.STRIP_UNREAD})
@@ -2707,9 +2708,10 @@ class Console:
         """ADR-0029 Amendment O: the Alerts page - what the server itself found, and the endpoints' lines that
         carry an alarm, two lists kept apart. show, a word of words.ALERTS_SHOWN, chooses among the second
         alone, and is looked up before any read of either: anything else is refused in words, 400, and no list
-        is read."""
+        is read. P-3: the word the counts of alarms lead by (ALARMS) names the whole list, as no word does."""
         t = seconds(now())
         show = request.query_params.get("show") or None
+        show = None if show == ALARMS else show
         values = {"kinds": ALARM_KINDS, "timer": self.timer_said(seat, t), "listed": show is None or
                   show in words.ALERTS_SHOWN}
         values["filters"] = [{"said": link, "to": findings_at(word), "here": word == show}
@@ -5733,6 +5735,9 @@ def endpoint_at(name, **place):
     return "/endpoint?" + urllib.parse.urlencode(dict({"name": name}, **place))
 
 
+ALARMS = "alarms"   # ADR-0029 P-3: the whole list of the endpoints' alarms, by the address their counts lead to
+
+
 def findings_at(show=None, **place):
     """ADR-0029 O-5: the address of the Alerts page under a filter of the endpoints' list, and of a place in
     it."""
@@ -5740,17 +5745,28 @@ def findings_at(show=None, **place):
     return "/findings" + ("?" + urllib.parse.urlencode(asked) if asked else "")
 
 
+SHOWS_NOTHING = ("Zs", "Zl", "Zp", "Cc", "Cf")   # a space of any kind, and a character of no form of its own
+
+
+def summary_of(got):
+    """ADR-0029 P-5: the summary of a line (shown()), or "": one of characters that show nothing is none."""
+    seen = any(unicodedata.category(ch) not in SHOWS_NOTHING for ch in got["summary"])
+    return got["summary"] if seen else ""
+
+
 def alert_shown(row, t):
     """ADR-0029 O-3: what the Alerts list shows of an endpoint's line that carries an alarm - shown(), and with
-    it: whether it is a hole in capture; its level in a plain word (None: it says none, or is a hole that says
-    no more than that); what happened, in the words of its summary, else the line's own start, else its kind;
-    the same in few words; how long ago the server received it; and open, its endpoint's page from this very
-    line on (O-6), by the address that page's own "Older" leads by."""
+    it: whether it is a hole in capture; word, High, Medium or Low where its level, as it was read from the
+    line, is the one that word's filter finds (P-1), else None, and then whether its severity is another
+    (other), as any is but a hole's own; what happened, in the words of its summary, else that it gives none and
+    how a line of a kind not known begins; the same in few words; how long ago the server received it; and open,
+    its endpoint's page from this very line on (O-6), by the address that page's own "Older" leads by."""
     got = shown(row)
-    hole, level = got["kind"] == "hole", got["severity"]
-    happened = got["summary"] or cut_to(got["line"], SAID_MOST) or got["kind"]
-    return dict(got, hole=hole, happened=happened, brief=cut_to(happened, SAID_MOST),
-                level=None if not level or hole and level == "hole" else words.LEVELS.get(level, level),
+    hole, level = got["kind"] == "hole", got["level"]
+    word = words.ALERTS_SHOWN[level][0] if level in words.ALERTS_SHOWN else None
+    happened = summary_of(got) or cut_to(words.no_summary(got["line"]), SAID_MOST)
+    return dict(got, hole=hole, happened=happened, brief=cut_to(" ".join(happened.split()), SAID_MOST),
+                word=word, other=word is None and not (hole and level == "hole"),
                 ago=words.since_ago(words.ago_short(t - seconds(row["received"]))),
                 open=endpoint_at(row["endpoint"], before=row["seq"] + 1))
 
@@ -5819,7 +5835,7 @@ def counts_read(alarms, alerts):
     [(words, link)], the link None where a count was not read, which its words say. alerts: alerts_page(), or
     None; alarms: the counts over every endpoint, or None."""
     n = alarms_among(alerts) if alerts is not None else None
-    out = [(words.COUNT_ALARMS_UNREAD, None) if n is None else (words.strip_alarms(n), findings_at("alarms"))]
+    out = [(words.COUNT_ALARMS_UNREAD, None) if n is None else (words.strip_alarms(n), findings_at(ALARMS))]
     if alarms is None:
         return out + [(words.GLANCE_COUNTS_UNREAD, None), (words.COUNT_BROKEN_UNREAD, None)]
     return out + [(words.strip_said(state, count), listed_at(state)) for state, count in (
@@ -5832,7 +5848,7 @@ def alert_row(r, t):
     hole = r["kind"] == "hole"
     return {"mark": "alarm", "exact": words.STATES["alarm"], "tone": "alarm" if hole else r["tone"],   # E-4
             "word": words.ATTENTION_HOLE if hole else words.LEVELS.get(r["severity"], words.PLAIN["alarm"]),
-            "said": cut_to(r["summary"] or r["line"] or r["kind"], SAID_MOST), "lead": False,
+            "said": cut_to(summary_of(r) or r["line"] or r["kind"], SAID_MOST), "lead": False,   # P-5
             "subject": cut_to(r["subject"], SAID_MOST),
             "name": r["endpoint"], "href": r["href"], "at": r["received"],
             "sub": words.since_ago(words.ago(t - seconds(r["received"]))),
@@ -5881,7 +5897,7 @@ def attention(alarms, lines, server, silent, broken, t, past):
     def of_read(said, read):   # F-2: counted from the endpoints read alone, and said so
         return said if alarms is not None else lambda count, shown_: said(count, shown_, read=len(read))
     kinds = (
-        (of_day, len(of_day), words.attention_alarms, findings_at("alarms")),   # O-9
+        (of_day, len(of_day), words.attention_alarms, findings_at(ALARMS)),   # O-9
         ([endpoint_row(e, t, "silent", words.attention_silent(words.ago(t - seconds(e["heard"]))),
                        words.attention_silent_sub(e["beat"])) for e in silent],
          max(len(silent), counted["silent"]), of_read(words.attention_silents, silent), listed_at("silent")),
@@ -5889,7 +5905,7 @@ def attention(alarms, lines, server, silent, broken, t, past):
             words.attention_broken_sub(e["breaks"]), words.heard_ago(words.ago(t - seconds(e["heard"])))))
           for e in broken], max(len(broken), counted["broken"]), of_read(words.attention_brokens, broken),
          listed_at("break")),
-        (holes_of_day, len(holes_of_day), words.attention_holes, "/findings"))
+        (holes_of_day, len(holes_of_day), words.attention_holes, findings_at("holes")))   # P-4
     rows, beneath = [], []
     for of_kind, total, said, to in kinds:
         taken = of_kind[:min(NEEDS_MOST - len(rows), ALARMS_MOST if of_kind is of_day else NEEDS_MOST)]
@@ -5898,9 +5914,9 @@ def attention(alarms, lines, server, silent, broken, t, past):
             beneath.append((said(total - len(taken), len(taken)), to))
     old = len(raised) + len(holes) - len(of_day) - len(holes_of_day)
     if old:
-        beneath.append((words.attention_day_old(old), findings_at("alarms")))
+        beneath.append((words.attention_day_old(old), findings_at(ALARMS)))
     if past:
-        beneath.append((words.attention_past(past, PAGE), findings_at("alarms")))
+        beneath.append((words.attention_past(past, PAGE), findings_at(ALARMS)))
     return {"rows": rows, "beneath": beneath}
 
 
@@ -5960,7 +5976,7 @@ def unseen_kinds(held, places, lines):
     if holes:
         on = len({r["endpoint"] for r in holes})
         rows.append({"mark": "alarm", "count": None, "said": words.unseen_holes(len(holes), on), "more": None,
-                     "to": alert_row(holes[0], 0)["open"] if len(holes) == 1 else "/findings"})
+                     "to": findings_at("holes")})   # P-4
     return {"rows": rows, "left": max(0, len(ordered) - KINDS_MOST)}
 
 

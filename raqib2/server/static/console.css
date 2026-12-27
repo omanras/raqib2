@@ -560,7 +560,8 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
 }
 
 /* the Alerts page's two lists (ADR-0029 Amendment O): the same table, its own columns. Every row is an alarm or was
-   found by the server, so no bar stands at a row's side: its mark and its word say what it is */
+   found by the server, so no bar stands at a row's side but that of a line that breaks its record (P-2): its
+   marks and their words say what it is */
 .from-endpoints th:nth-child(1) { width: 11rem; }
 .from-endpoints th:nth-child(3) { width: 13rem; }
 .from-endpoints th:nth-child(4) { width: 15.2rem; }
@@ -568,7 +569,7 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
 .from-server th:nth-child(1) { width: 14rem; }
 .from-server th:nth-child(2) { width: 13rem; }
 .from-server th:nth-child(4) { width: auto; }
-.alerts tbody tr > :first-child { box-shadow: none; }
+.alerts tbody tr:not(.row-break) > :first-child { box-shadow: none; }
 .alerts td > .sev { display: block; }
 .alerts .open { display: inline-block; }
 .alerts .row-more dl { width: auto; }
@@ -582,6 +583,10 @@ main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-w
 @container (max-width: 34rem) {   /* and on a phone each head too: its value has the line to itself */
   .alerts tbody td { padding-inline-start: 0.9rem; }
   .alerts tbody td[data-label]:before { position: static; display: block; font-size: 0.92em; }
+}
+@container (max-width: 63rem) {   /* P-2: where a row is a block the bar is the block's */
+  .alerts tbody tr.row-break > :first-child { box-shadow: none; }
+  .alerts tbody tr.row-break { box-shadow: inset 3px 0 0 var(--unseen); }
 }
 
 /* the pages before a session, and the error page: the same colours and faces */

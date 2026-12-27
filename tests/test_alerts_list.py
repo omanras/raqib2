@@ -23,7 +23,8 @@ from test_server_web import (add_account, alpha, client, clock, escaped, fast_di
 
 WHO = ("an-admin", "an act")
 LAB = "ab" * 16
-FILTERS = ["All", "Alarms", "High", "Medium", "Low", "Holes in capture"]   # O-5
+FILTERS = ["All", "High", "Medium", "Low", "Holes in capture"]   # O-5; P-3: Alarms is All, and has no link
+LISTS = (None,) + tuple(words.ALERTS_SHOWN)   # the whole list, and each filter's
 SERVER_HEADS = ["What it is", "Endpoint", "When", "What was said"]   # O-4
 HEADS = ["What it is", "What happened", "Endpoint", "Received", "Open"]   # O-3
 
@@ -50,7 +51,11 @@ WAYS = [("a-high", "finding", {"severity": "high"}, {"alarms", "high"}),
         ("k-no-kind", 7, {"severity": "low", "alarm": True}, {"alarms", "low"}),
         ("l-shouted", "finding", {"severity": "HIGH"}, {"alarms"}),
         ("m-high-hole", "hole", {"severity": "high"}, {"alarms", "high", "holes"}),
-        ("n-said-in-text", "finding", {"severity": "high", "alarm": "true"}, set())]
+        ("n-said-in-text", "finding", {"severity": "high", "alarm": "true"}, set()),
+        ("o-capital-high", "finding", {"severity": "High"}, {"alarms"}),   # P-1: no word of the engine's
+        ("p-capital-medium", "finding", {"severity": "Medium"}, {"alarms"}),
+        ("q-capital-low", "source-finding", {"severity": "Low"}, {"alarms"}),
+        ("r-capital-hole", "hole", {"severity": "High"}, {"alarms", "holes"})]
 
 
 def kept(s, tenant, name, run):
@@ -75,10 +80,10 @@ def test_each_filter_gives_the_lines_the_page_and_the_strip_judge_so_and_its_cou
         assert summaries(every) == [word for word, *_rest in WAYS]
         by_page = {   # as the page judges each line: its own mark, and its own word (web.alert_shown)
             "alarms": lambda r: r["alarm"], "holes": lambda r: r["alarm"] and r["hole"],
-            "high": lambda r: r["alarm"] and r["level"] == "High",
-            "medium": lambda r: r["alarm"] and r["level"] == "Medium",
-            "low": lambda r: r["alarm"] and r["level"] == "Low"}
-        assert set(by_page) == set(store.ALARMS_ONLY) == set(words.ALERTS_SHOWN)
+            "high": lambda r: r["alarm"] and r["word"] == "High",
+            "medium": lambda r: r["alarm"] and r["word"] == "Medium",
+            "low": lambda r: r["alarm"] and r["word"] == "Low"}
+        assert set(by_page) == set(store.ALARMS_ONLY) == {web.ALARMS} | set(words.ALERTS_SHOWN)
         for only, judged in by_page.items():
             wanted = [word for word, _kind, _more, under in WAYS if only in under]
             assert wanted == [web.shown(r)["summary"] for r in every if judged(web.alert_shown(r, 0))], only
@@ -97,7 +102,7 @@ def test_each_filter_gives_the_lines_the_page_and_the_strip_judge_so_and_its_cou
                 assert s.events(tenant, only=only, before=before, count=True) == len(wanted) - len(walked)
             assert walked == newest, only
         assert summaries(s.events(tenant, alarmed=True)) == summaries(s.events(tenant, only="alarms"))   # q-1
-        assert s.events(tenant, only="alarms", count=True) == s.alarms_count(tenant) == 10   # the strip's own
+        assert s.events(tenant, only="alarms", count=True) == s.alarms_count(tenant) == 14   # the strip's own
         assert s.events(tenant, count=True) == len(WAYS)
         assert s.events(tenant, endpoint="b.example", count=True) == 0
 
@@ -110,6 +115,26 @@ def test_the_read_refuses_a_filter_that_is_not_of_its_own_words(url):
             for count in (False, True):
                 with pytest.raises(store.StoreError):
                     s.events(tenant, only=only, count=count)
+
+
+def test_in_one_store_of_every_organisation_each_filter_and_its_count_are_bound_to_the_tenant(url):
+    """P-5, rule 11 at the statement: each customer's store is its own (ADR-0023), so a read not bound shows
+    nothing there; so in the form held before the split: two tenants' lines, numbered alike, of other levels."""
+    with fx.single(url) as s:
+        levels = {"alpha": ["high", "medium", "low", "hole"], "beta": ["hole", "low", "low", "medium", "high"]}
+        tenants = {}
+        for name, held in levels.items():
+            tenant = tenants[name] = store.new_tenant_id()
+            s.tenant_add(tenant, name.capitalize() + " organisation", fx.at(0))
+            s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], fx.at(1), beat=3600)
+            send(s, tenant, "a-server.example", "sent-1", chained(name + "-run", [
+                "hole" if level == "hole" else "finding" for level in held], said={
+                    n: {"severity": level, "summary": name + "-" + level} for n, level in enumerate(held)}))
+        for name, held in levels.items():
+            for only in store.ALARMS_ONLY:
+                wanted = [name + "-" + level for level in held if only == "alarms" or level == only.rstrip("s")]
+                assert summaries(s.events(tenants[name], only=only)) == wanted, (name, only)
+                assert s.events(tenants[name], only=only, count=True) == len(wanted), (name, only)
 
 
 # --- the page's own parts ---
@@ -207,15 +232,19 @@ def test_a_row_from_the_endpoints_shows_five_things_and_the_rest_in_its_more(alp
          "Endpoint": "a-server.example", "Received": when, "Open": "Open"},
         {"What it is": "Alarm High", "What happened": "a <b>high</b> thing RULE-2",
          "Endpoint": "a-server.example", "Received": when, "Open": "Open"}]
-    assert rows[0]["cells"]["What it is"] == "Alarm Medium"
+    assert rows[0]["cells"]["What it is"] == "Alarm Medium Record broken"   # P-2: in sight, with its mark
+    assert '<span class="also"><span title="BREAK"><span class="state state-break">' in rows[0]["row"]
+    assert rows[0]["row"].startswith('<tr class="row-break">')
+    assert all(r["row"].startswith('<tr class="row-alarm">') for r in rows[1:])
     assert "a notifier" in rows[2]["cells"]["What happened"]
     assert "<b>high" not in text
-    labels = ["Number", "Record", "Kind", "Techniques", "Time on the endpoint", "What it is about"]
+    labels = ["Number", "Record", "Kind", "Severity", "Techniques", "Time on the endpoint", "What it is about"]
     for row, line in zip(rows, (medium, low, hole, high)):
         shown = web.shown(line)
         more = row["more"]
         assert list(more) == labels and more["Number"] == str(line["seq"])
         assert more["Kind"] == shown["kind"] + (" Alarm" if line is hole else "")   # the exact word
+        assert more["Severity"] == shown["severity"] != ""   # as it came: a hole's too (P-5)
         assert more["Time on the endpoint"] == "2026-11-28 10:00:00 +00:00"
         assert more["What it is about"] == (shown["subject"] or "-")
         none = words.LINE_NOT_READ if shown["techniques"] is None else words.TECHNIQUES_NONE
@@ -243,13 +272,80 @@ def test_what_happened_is_never_empty_and_a_line_of_a_kind_not_known_is_whole_in
         1: {"alarm": True, "a": long_}, 3: {"severity": "a level nobody knows", "summary": "y" * 400}})
     send(s, tenant, "a-server.example", "sent-n", lines)
     last, plain, odd = alerts(alpha["client"].get("/findings").text)
-    assert odd["cells"]["What happened"].endswith("...") and len(odd["cells"]["What happened"]) <= web.SAID_MOST
+    begins = odd["cells"]["What happened"]
+    assert begins.startswith('The line gives no summary. It begins: {"a":"xxx') and begins.endswith("...")
+    assert len(begins) <= web.SAID_MOST
     assert odd["more"][words.LINE] == lines[1].decode("ascii")   # whole, and only there
-    assert plain["cells"] == dict(plain["cells"], **{"What it is": "Alarm", "What happened": "finding"})
-    assert words.LINE not in plain["more"]
-    assert last["cells"]["What it is"] == "Alarm a level nobody knows"   # as it said it, in no word of ours
+    assert plain["cells"] == dict(plain["cells"], **{
+        "What it is": "Alarm Other severity", "What happened": "The line gives no summary."})
+    assert words.LINE not in plain["more"] and plain["more"]["Severity"] == "-"
+    assert last["cells"]["What it is"] == "Alarm Other severity"
+    assert last["more"]["Severity"] == "a level nobody knows"   # as it said it, in no word of ours
     assert last["cells"]["What happened"] == "y" * 400   # a summary is whole in sight, and cut in a label alone
     assert 'aria-label="Open: %s..."' % ("y" * 237) in last["row"]
+
+
+@pytest.mark.parametrize("blank", ["", " ", " " * 300, "\t\n ", "\u00a0\u2003\u3000", "\u200b\u200e\ufeff",
+                                   "\x00\x7f"])
+def test_a_summary_that_shows_nothing_is_none_and_no_label_is_blank(alpha, blank):
+    """P-5: on the Alerts list, and in the Overview's rows of the same line."""
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], alpha["clock"](), beat=3600)
+    send(s, tenant, "a-server.example", "sent-b", chained("run-b", ["finding"], said={
+        0: {"summary": blank, "severity": "high"}}))
+    text = c.get("/findings").text
+    (row,) = alerts(text)
+    assert row["cells"]["What happened"] == words.no_summary() == "The line gives no summary."
+    for label in ("More", "Open"):
+        assert 'aria-label="%s: The line gives no summary."' % label in row["row"]
+    assert 'aria-label="Open: finding"' in c.get("/overview").text
+    shown = web.shown(s.events(tenant)[0])
+    assert web.summary_of(dict(shown, summary=blank + "x")) == blank + "x"   # one that shows a thing is whole
+    assert web.summary_of(dict(shown, summary="\ud800")) == "\ud800"   # and so is one the page marks (E-1)
+
+
+# --- P-1: a word in sight is the word its filter holds ---
+
+def test_a_severity_that_is_not_the_filter_s_own_word_is_said_as_other_and_counted_under_none(url, clock):
+    s, code, application = made(url)
+    try:
+        c = client(application)
+        assert first_run(c, code).status_code == 200
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        tenant = s.tenant_named("Alpha organisation")
+        s.endpoint_heard(tenant, "a-server.example", fx.ENGINE_VERSION, "none", [], clock(), beat=3600)
+        sent = ["high", "medium", "low", "High", "Medium", "Low", "HIGH", " high", "info", "none", "", "<b>",
+                ["high"], None]
+        send(s, tenant, "a-server.example", "sent-a", chained("run-a", ["finding"] * len(sent), said={
+            n: {"summary": "n-%d" % n, "severity": severity} for n, severity in enumerate(sent)}))
+        text = c.get("/findings").text
+        rows = alerts(text)[::-1]
+        assert head_of(text) == "From the endpoints, %d" % len(sent) and len(rows) == len(sent)
+        for n, (row, severity) in enumerate(zip(rows, sent)):
+            own = {"high": "High", "medium": "Medium", "low": "Low"}.get(severity) if n < 3 else None
+            assert row["cells"]["What it is"] == "Alarm " + (own or "Other severity"), severity
+            assert ('<span class="mark unseen" aria-hidden="true"></span> Other severity' in row["row"]) == (
+                own is None), severity
+            assert row["more"]["Severity"] == (
+                severity.strip() if isinstance(severity, str) and severity else '["high"]' if severity else "-")
+        for level, word in (("high", "High"), ("medium", "Medium"), ("low", "Low")):
+            page = c.get("/findings?show=" + level).text
+            assert head_of(page) == "%s alarms from the endpoints, 1" % word
+            (row,) = alerts(page)
+            assert row["cells"]["What it is"] == "Alarm " + word and row["more"]["Severity"] == level
+        assert escaped(words.ALERTS_FILTERS_SAID) in about(text)
+        assert '"Other severity"' in words.ALERTS_FILTERS_SAID
+    finally:
+        s.close()
+
+
+def test_a_hole_reads_a_level_or_another_severity_beside_it_only_where_it_sent_one(alpha):
+    every_way(alpha)
+    c = alpha["client"]
+    rows = {r["cells"]["What happened"]: r for r in alerts(c.get("/findings?show=holes").text)}
+    assert {name: (r["cells"]["What it is"], r["more"]["Severity"]) for name, r in rows.items()} == {
+        "f-hole": ("Hole in capture", "hole"), "m-high-hole": ("Hole in capture High", "high"),
+        "r-capital-hole": ("Hole in capture Other severity", "High")}
 
 
 # --- O-4: a row from this server ---
@@ -319,11 +415,11 @@ def test_each_filter_is_a_link_of_its_own_marked_and_said_in_the_list_s_head(alp
     c = alpha["client"]
     links, here = filters_of(c.get("/findings").text)
     assert [w_ for w_, _to in links] == FILTERS and here == ["All"]
-    assert [to for _w, to in links] == ["/findings"] + ["/findings?show=" + only for only in store.ALARMS_ONLY]
-    heads = ["From the endpoints, 10", "Alarms from the endpoints, 10", "High alarms from the endpoints, 3",
+    assert [to for _w, to in links] == ["/findings"] + ["/findings?show=" + only for only in words.ALERTS_SHOWN]
+    heads = ["From the endpoints, 14", "High alarms from the endpoints, 3",
              "Medium alarms from the endpoints, 1", "Low alarms from the endpoints, 2",
-             "Holes in capture from the endpoints, 2"]
-    for (link, to), only, head in zip(links, (None,) + store.ALARMS_ONLY, heads):
+             "Holes in capture from the endpoints, 3"]
+    for (link, to), only, head in zip(links, LISTS, heads):
         page = c.get(to)
         assert page.status_code == 200 and filters_of(page.text) == (links, [link]), to
         assert head_of(page.text) == head, to
@@ -332,13 +428,26 @@ def test_each_filter_is_a_link_of_its_own_marked_and_said_in_the_list_s_head(alp
         assert "<script" not in page.text and " style=" not in page.text
 
 
+def test_the_address_of_the_counts_of_alarms_answers_as_the_whole_list_with_all_marked(alpha, monkeypatch):
+    """P-3."""
+    c = alpha["client"]
+    assert c.get("/findings?show=alarms").text.split("<main")[1] == c.get("/findings").text.split("<main")[1]
+    every_way(alpha)
+    for size in (200, 2):
+        monkeypatch.setattr(web, "PAGE", size)
+        for place in ("", "before=5", "before=1"):
+            text = c.get("/findings?show=alarms&" + place).text
+            assert text.split("<main")[1] == c.get("/findings?" + place).text.split("<main")[1], place
+            assert filters_of(text)[1] == ["All"] and head_of(text) == "From the endpoints, 14", place
+
+
 def test_the_pages_keep_the_filter_both_ways_and_the_head_says_how_many_of_all(alpha, monkeypatch):
     order = every_way(alpha)
     for n in range(3):
         alpha["store"].gap_add(alpha["tenant"], "a-server.example", "gap %d" % n, alpha["clock"]())
     monkeypatch.setattr(web, "PAGE", 2)
     c = alpha["client"]
-    for only in (None,) + store.ALARMS_ONLY:
+    for only in LISTS:
         first = "/findings" + ("?show=" + only if only else "")
         wanted, seen, to = order if only is None else under(only), [], first
         while to:
@@ -450,7 +559,7 @@ def test_an_empty_list_keeps_its_head_and_says_why_and_a_filter_gives_one_link_t
     text = c.get("/findings").text
     assert empty_of(text, "from-server", SERVER_HEADS) == (words.SERVER_FINDINGS_NONE, [])
     assert empty_of(text, "from-endpoints", HEADS) == (words.FINDINGS_NONE, [])
-    for only in store.ALARMS_ONLY:
+    for only in words.ALERTS_SHOWN:
         text = c.get("/findings?show=" + only).text
         assert empty_of(text, "from-endpoints", HEADS) == ("%s %s" % (
             words.ALERTS_NONE_MATCH, words.FLEET_CLEAR), ["/findings"]), only
@@ -490,6 +599,8 @@ def test_the_two_lists_fit_the_page_by_the_stylesheet_s_own_widths(alpha):
     assert "nowrap" not in part and "text-overflow" not in part and "overflow: hidden" not in part
     assert ".alerts .row-more dl { width: auto; }" in part   # opened: in its own column, over no other
     assert ".alerts .across { grid-column: 1 / -1; }" in part
+    assert ".alerts tbody tr:not(.row-break) > :first-child { box-shadow: none; }" in part   # P-2: its bar
+    assert "  .alerts tbody tr.row-break { box-shadow: inset 3px 0 0 var(--unseen); }" in part   # a block's too
     phone = float(re.search(r"@container \(max-width: ([0-9.]+)rem\) \{", part).group(1))
     assert at_420 < phone < block and "position: static; display: block" in part   # a value has its own line
     page = alpha["client"].get("/findings").text
@@ -505,9 +616,9 @@ def test_the_count_of_alarms_opens_the_list_that_holds_them(alpha):
     s.group_add(tenant, LAB, "lab", alpha["clock"](), WHO)   # the server's own, and no alarm
     said_, _mark, _exact, to = strip(alpha["client"].get("/overview").text)[0]
     text = alpha["client"].get(to).text
-    assert filters_of(text)[1] == ["Alarms"] and happened(text) == order
+    assert to == "/findings?show=alarms" and filters_of(text)[1] == ["All"] and happened(text) == order   # P-3
     of_server = [r for r in servers(text) if "state-alarm" in r["row"]]
-    assert said_ == words.strip_alarms(len(order) + len(of_server)) == words.strip_alarms(11)
+    assert said_ == words.strip_alarms(len(order) + len(of_server)) == words.strip_alarms(15)
     assert strip(text)[0] == (said_, "alarm", "ALARM", to)
 
 
@@ -526,6 +637,39 @@ def test_the_endpoint_s_page_keeps_its_two_tables_as_they_are(alpha):
 
 
 # --- rule 11 ---
+
+def test_the_head_counts_past_two_hundred_and_counts_no_other_customer_s(url, clock):
+    """P-5: past a page the head's number is the store's own count, and it is of the one customer alone."""
+    s, code, application = made(url)
+    try:
+        a = client(application)
+        assert first_run(a, code).status_code == 200
+        one, two = s.tenant_named("Alpha organisation"), store.new_tenant_id()
+        s.tenant_add(two, "Beta organisation", clock())
+        assert sign_in(a, "Alpha organisation", "alpha-admin").status_code == 303
+        for tenant, name, high in ((one, "alpha", 203), (two, "beta", 230)):
+            s.endpoint_heard(tenant, name + "-server.example", fx.ENGINE_VERSION, "none", [], clock(),
+                             beat=3600)
+            levels = ["low", "medium"] + ["high"] * high + ["hole"]
+            said_ = {n: {"severity": level, "summary": "%s-%d" % (name, n)} for n, level in enumerate(levels)}
+            lines = chained(name + "-run", ["finding"] * (len(levels) - 1) + ["hole"], said=said_)
+            assert {got["answer"] for got in send(s, tenant, name + "-server.example", "sent-1", lines)} == {
+                "taken"}
+        assert web.PAGE == 200
+        for query, head, first, left in (("", "From the endpoints, 206", 200, 6),
+                                         ("?show=high", "High alarms from the endpoints, 203", 200, 3),
+                                         ("?show=low", "Low alarms from the endpoints, 1", 1, 0),
+                                         ("?show=holes", "Holes in capture from the endpoints, 1", 1, 0)):
+            text = a.get("/findings" + query).text
+            assert head_of(text) == head and len(alerts(text)) == first and "beta-" not in text, query
+            older = pager(text, "from-endpoints").get(words.OLDER)
+            assert (older is None) == (left == 0), query
+            if older:
+                text = a.get(older).text
+                assert head_of(text) == head and len(alerts(text)) == left and "beta-" not in text, query
+    finally:
+        s.close()
+
 
 def test_a_second_customer_s_alerts_are_on_no_list_of_the_first(url, clock):
     s, code, application = made(url)

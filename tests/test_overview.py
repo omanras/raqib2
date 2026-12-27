@@ -30,7 +30,7 @@ PARTS = {"needs": words.ATTENTION, "unseen": words.UNSEEN, "glance": words.GLANC
          "started": words.STARTED}
 DAY = 24 * 3600
 SILENT, BROKEN = "/fleet?show=silent", "/fleet?show=broken"   # M-3: the lists the counts of each open
-ALARMS = "/findings?show=alarms"   # O-9: and the count of alarms
+ALARMS, HOLES = "/findings?show=alarms", "/findings?show=holes"   # O-9, P-4: and the counts of alarms, of holes
 IDENTITY = test_identity.said()
 READS = ("alarms", "events", "findings", "endpoints", "policy_states", "places_overview", "output", "passed")
 
@@ -194,7 +194,7 @@ def test_past_the_rows_the_page_says_how_many_more_there_are_of_each_kind_each_a
         "thing %d" % n for n in range(8, 3, -1)]   # E-3: five alarms at most, though nine stand
     assert [r[0] for r in rows[5:]] == ["Silent", "Record broken", "Hole in capture"]
     assert beneath(text) == [("4 more alarms of the last day", ALARMS),
-                             ("1 more hole in capture of the last day", "/findings")]
+                             ("1 more hole in capture of the last day", HOLES)]
     assert words.attention_older(web.PAGE) not in text and words.attention_first_alone(web.PAGE) not in text
 
 
@@ -208,7 +208,7 @@ def test_beside_five_alarms_three_endpoints_not_heard_stand_in_rows_and_with_few
     text = alpha["client"].get("/overview").text
     assert [r[0] for r in needs(text)] == ["High"] * 4 + ["Silent"] * 4
     assert beneath(text) == [("3 more silent endpoints", SILENT),
-                             ("1 hole in capture of the last day not shown here", "/findings")]
+                             ("1 hole in capture of the last day not shown here", HOLES)]
     lines_of(s, tenant, alpha["tmp"], "c-server.example", at(), [
         finding(at(), "a fifth"), finding(at(), "a sixth")])
     text = alpha["client"].get("/overview").text
@@ -578,7 +578,7 @@ def test_what_the_endpoints_cannot_see_is_gathered_by_its_kind_with_how_many_hol
     shown = part(alpha["client"].get("/overview").text, "unseen")   # E-4: a hole wears the alarm's mark here
     assert shown.count('class="mark unseen"') == 6 and shown.count('class="mark alarm"') == 1
     (hole,) = [to for row, to in rows if row == "1 hole in capture among the newest alerts, on 1 endpoint"]
-    assert "a notifier" in alpha["client"].get(hole).text and len(rows) == 7
+    assert "a notifier" in alpha["client"].get(hole).text and len(rows) == 7 and hole == HOLES   # P-4
     assert words.UNSEEN_NONE not in alpha["client"].get("/overview").text
 
 

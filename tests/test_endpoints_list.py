@@ -607,7 +607,8 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
     """M-1, the must: what an endpoint says it holds, what it refused and that the rules in force are not the
     policy's, in a group kept, in another, in one of no policy and in one not kept - on the list, on its group's
     page and on its own. O-1 (the review of P15.4b, SHOULD 2): an agent that takes policies and holds none, no
-    list of rules off, and a reason cut, among them."""
+    list of rules off, and a reason cut, among them. P-5 (that of P15.5, SHOULD 4): a refusal and that saying in
+    one beat, and a refusal of the word a group of no policy has in force."""
     monkeypatch.setattr(web, "PAGE", 1000)   # each of them on one page of each list
     s, tenant, at, c = alpha["store"], alpha["tenant"], alpha["clock"], alpha["client"]
     old = s.policy_add(tenant, store.ALL, 1, DOCUMENT, at(), WHO)["word"]
@@ -621,13 +622,16 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
             "before": store.NOT_POLICY_BEFORE + ": a made-up <why>"}
     made_ = {}
     ways = [(None, None, False, True), (None, None, False, False)] + [   # the word refused, how, cut, a list
-        (of, kind, False, True) for of in (old, word, labs) for kind in whys] + [
-        (word, kind, True, True) for kind in whys]
+        (of, kind, False, True) for of in (old, word, labs, store.NO_POLICY) for kind in whys] + [
+        (word, kind, True, True) for kind in whys] + [(word, "both", False, True)]
     for group in (store.ALL, LAB, OTHER, BARE):
         for holds in (old, word, labs, store.NO_POLICY, None):   # NO_POLICY: it takes policies and holds none
             for of, kind, cut, listed in ways if holds else ways[:1]:   # None: it says nothing of policies
                 given = {"off": []} if listed else {}
-                if of:   # as the beat's own reading takes it (api.said_of), by either of its two fields
+                if kind == "both":   # the two in one beat: the refusal of another word, and the saying of this
+                    given.update(refused={"policy": old, "why": whys["plain"]},
+                                 not_policy={"policy": of, "why": whys["own"]})
+                elif of:   # as the beat's own reading takes it (api.said_of), by either of its two fields
                     given["not_policy" if kind == "own" else "refused"] = {
                         "policy": of, "why": whys[kind] + "z" * (store.REASON if cut else 0)}
                 name = "e-%03d.example" % len(made_)
@@ -637,17 +641,19 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
                 if group != store.ALL:
                     s.endpoint_move(tenant, name, group, at(), WHO)
     fx.tamper(fx.store_url(s, tenant), lambda st: st.delete(st.GROUPS).where(st.GROUPS.c.id == OTHER))
-    assert len(made_) == 4 * (4 * (2 + 3 * 3 + 3) + 1)
+    assert len(made_) == 4 * (4 * (2 + 4 * 3 + 3 + 1) + 1)
     states = {n: web.policy_shown(got) for n, got in s.policy_states(tenant, list(made_)).items()}
     held = {n for n, p in states.items() if p["state"] == "refused" and p["refused"] is None}
     in_force = {store.ALL: word, LAB: labs, BARE: store.NO_POLICY}
     assert held == {n for n, (group, holds, of, kind, *_rest) in made_.items() if (   # the must's class
-        kind in ("own", "before") and of == in_force.get(group) != holds)} and len(held) == 3 * 2 * (1 + 1 + 1)
+        kind in ("own", "before", "both") and of == in_force.get(group) != holds)}
+    in_each = [sum(1 for n in held if made_[n][0] == group) for group in (store.ALL, LAB, BARE, OTHER)]
+    assert in_each == [3 * (2 + 2 + 1), 3 * 2, 3 * 2, 0]   # each saying, holding the three words not in force
     for past in (0, 61):
         at.t += past
         fleet = rows_of(c.get("/fleet").text)
         assert set(fleet) == set(made_)
-        assert sum(1 for r in fleet.values() if r["cells"]["State"] == "Silent") == (114 if past else 0)
+        assert sum(1 for r in fleet.values() if r["cells"]["State"] == "Silent") == (146 if past else 0)
         members = {}
         for group in (store.ALL, LAB, BARE):
             page = c.get("/group?id=" + group)

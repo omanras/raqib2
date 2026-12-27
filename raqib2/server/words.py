@@ -293,17 +293,19 @@ ROW_NUMBER = "Number"
 ROW_ABOUT = "What it is about"
 ROW_OWN_TIME = "Time on the endpoint"
 ROW_HEARD_BEFORE = "Last heard before"
+OTHER_SEVERITY = "Other severity"
 # O-5: the filters of the endpoints' list, each by the store's own word (store.ALARMS_ONLY): its link, and the
-# list's head
-ALERTS_SHOWN = {"alarms": ("Alarms", "Alarms from the endpoints"),
-                "high": ("High", "High alarms from the endpoints"),
+# list's head. P-1: the link of a level is the word a row it holds reads, and no other row does
+ALERTS_SHOWN = {"high": ("High", "High alarms from the endpoints"),
                 "medium": ("Medium", "Medium alarms from the endpoints"),
                 "low": ("Low", "Low alarms from the endpoints"),
                 "holes": ("Holes in capture", "Holes in capture from the endpoints")}
-ALERTS_FILTERS_SAID = ("The list from the endpoints holds only lines that say they are an alarm, a hole in "
-                       "capture among them, so All and Alarms hold the same lines. High, Medium and Low go by "
-                       "the level the endpoint's engine gave the line: an alarm of another level, or of none, "
-                       "stands under none of the three.")
+ALERTS_FILTERS_SAID = ("Every line of the list from the endpoints is an alarm, a hole in capture among them. A "
+                       "line reads High, Medium or Low where its severity is that level as the engine writes "
+                       "it (high, medium, low), and that filter holds it. Any other severity an endpoint "
+                       "sent - another word, the same word in other letters, or none - reads \"Other "
+                       "severity\" and stands under none of the three: the text as it came is in the row's "
+                       "\"More\".")
 ALERTS_FILTER_UNKNOWN = ("The address of this page asks for a filter that this page does not know, so no list "
                          "is shown. Choose a filter here.")
 ALERTS_COUNT_UNREAD = "How many alerts this list holds could not be read."
@@ -366,6 +368,11 @@ SERVER_PLAIN = {"silent": PLAIN["silent"], "heard again": "Heard again", "gap": 
 
 def server_plain(kind):
     return SERVER_PLAIN.get(kind) or server_short(kind)
+
+
+def no_summary(begins=""):
+    """P-5: what happened, where the line gives no summary; begins: the start of a line of a kind not known."""
+    return "The line gives no summary." + (" It begins: %s" % begins if begins else "")
 
 
 def alerts_list(show=None):
