@@ -480,3 +480,39 @@ the Endpoints list here, the Alerts list after it. Taken under D-17, the command
   changed to L-1 to L-3 and named. A test that looks for a value anywhere in the page holds without change. New:
   a silent endpoint past the first two hundred is first on the default list; each filter; a second customer's
   endpoint on no list of the first (rule 11); the count not read.
+
+## Amendment M - P15.4 built and seen; reviewed REDO, one must; ruled (2026-12-27)
+
+P15.4 (0a17052) built the Endpoints list behind the gate green both ways (2756 tests on SQLite, 3644 with
+PostgreSQL). The Table ran the console on the rig and looked at the list at 1366 and at 420: six things in a
+row, the silent endpoint first with its mark, the filters as plain links, "More" in the row, the page's width
+held at both. A fresh reviewer found one must - older than the task, and made worse by the order the task brings
+- and no fault of the read, of a tenant, of a right or of the scope (docs/review/2026-12-27-P15.4.md). Taken
+under D-17, the commander's to overrule:
+
+- M-1 (the must: one endpoint's words never take a page away). Where an endpoint says that the rules in force
+  are not the policy's while it holds another word, and no refusal is kept for it, the Endpoints list, the
+  group's page and the endpoint's page answer, and the row says what the endpoint said, as the endpoint's own
+  page does. No template reads a part of a thing that is not there. A test holds each of the three pages under
+  such an endpoint, silent and not.
+- M-2 (SHOULD 1, q-4: the Overview's rows are of all, and say so). The Overview's rows of silent endpoints and
+  of endpoints with a broken record are read by the list's own read under its filters - the silent; the record
+  broken - each the first by name up to the rows the page shows. Where there are more, the page says how many
+  more, as a link to that list. "About this page" says exactly this.
+- M-3 (q-6: a number opens the list it counts). The strip's count of silent endpoints, its count of broken
+  records, and the Overview's same counts link to the Endpoints list under that filter. A test that held the old
+  address is changed to the new one and named.
+- M-4 (SHOULD 2: a Find that is not used is said). What is typed past the field's bound is refused in words
+  beside the field, with the field kept as typed up to what the page can write; the bound is one, said in the
+  field's own terms. Never the whole list as if nothing was typed.
+- M-5 (SHOULD 3, q-7: a protected place not watched is in sight). Rule 4. The row's "Cannot see" says it in
+  sight, with the mark of not seen, beside what the endpoint names: never in quiet ink, never only inside
+  "More". A filter for it is not built here; it is carried to the task of the other pages.
+- M-6 (SHOULD 4: the two words). "Places not watched" and "Not said" are taken as plain words; each is in the
+  glossary with its exact word.
+- M-7 (SHOULD 5). That no endpoint was heard is said whatever filter was asked, a refused one too.
+- M-8 (the Table's look). Opened, "More" is read without a time or an address broken across lines at 1366. The
+  group's menu, opened, does not pass the page's edge at 420. The means are the builder's; no script.
+- M-9 (the questions). q-1: the count is of the read's own conditions, and is within "order and filters". q-2:
+  filters combine; All clears them. q-3: as built. q-5: as built, since it is said. Not measured, and said: a
+  browser without container queries; the cost on a networked database.
