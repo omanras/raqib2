@@ -175,6 +175,8 @@ STEP_SAID = {1: "the tables of the runs' values and chains (ADR-0009)", 2: "the 
 BATCH = 500           # decision 4: the rows of one batch, unless the caller bounds it lower
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 ENROLLED_MOST = 20    # ADR-0029 J-1: the most enrolled_since returns
+ENDPOINTS_FIRST = ("silent", "broken", "rest")    # ADR-0029 L-3: the order of endpoints(at=...)
+ENDPOINTS_ONLY = ("silent", "broken", "behind")   # L-3: the filters of the same read, one at a time
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
 # decision 4: a copy's order; ADR-0009 C-1: the runs' counts, their values and the heads of the engine's runs too
@@ -3685,6 +3687,19 @@ def _by_name(table, where, after):
     return where
 
 
+def _past_place(stands, place, back=False):
+    """ADR-0029 L-3: past a place in the order of endpoints(at=...) - (a word of ENDPOINTS_FIRST, a name) - or,
+    back, ahead of it: by (stands, name, key), exact on every product as _by_name is."""
+    if not isinstance(place, tuple) or len(place) != 2 or place[0] not in ENDPOINTS_FIRST:
+        raise StoreError("a place in the order: (one of %s, a name)" % ", ".join(ENDPOINTS_FIRST))
+    nth, name = ENDPOINTS_FIRST.index(place[0]), _text(place[1], NAME, "a place's name")
+
+    def past(column, value):
+        return column < value if back else column > value
+    return or_(past(stands, nth), and_(stands == nth, or_(past(ENDPOINTS.c.name, name), and_(
+        ENDPOINTS.c.name == name, past(ENDPOINTS.c.key, name_key(name))))))
+
+
 # --- the store -------------------------------------------------------------------------------------------------
 
 class Store:
@@ -5903,20 +5918,73 @@ class Store:
         return self._endpoint_row(row) if row is not None else None
 
     @_guarded
-    def endpoints(self, tenant, after=None, limit=BATCH, search=None):
+    def endpoints(self, tenant, after=None, limit=BATCH, search=None, at=None, before=None, only=None,
+                  group=None, count=False):
         """The tenant's endpoints by name, after the name given, at most limit; where search is given, those whose
         enrolled name, host name, addresses, hardware addresses, system or the address the console heard them from
-        hold it, whatever its case (ADR-0007 decision 2)."""
+        hold it, whatever its case (ADR-0007 decision 2).
+
+        ADR-0029 L-3: where at is given - now, by the server's clock - those that need someone come first: the
+        silent at that time, as alarms() counts them; then those that hold a break of a chain; then the rest,
+        each by name; and each row says which it is (first: a word of ENDPOINTS_FIRST). after and before are
+        then each a place in that order, (that word, a name): the rows past it, or the last ones ahead of it,
+        in the same order. only: a word of ENDPOINTS_ONLY - the silent; those that hold a break; or those that
+        said they hold another policy than the one in force in their group, and not that they refused it (as
+        policy_states reads both). group: the endpoints of one group, by its id, `all`'s among them, as
+        group_endpoints reads it. L-4, count: how many they are, and no row."""
         _tenant(tenant), _limit(limit)
-        where = _by_name(ENDPOINTS, [ENDPOINTS.c.tenant == tenant], after)
+        if only is not None and only not in ENDPOINTS_ONLY:
+            raise StoreError("only: one of %s" % ", ".join(ENDPOINTS_ONLY))
+        if group is not None:
+            _group(group)
+        if at is None and (before is not None or only is not None):
+            raise StoreError("at: the time a place in the order, or a filter, is judged at")
+        source, where = ENDPOINTS, [ENDPOINTS.c.tenant == tenant]
+        order, first = (ENDPOINTS.c.name, ENDPOINTS.c.key), []
+        if at is None:
+            where = _by_name(ENDPOINTS, where, after)
+        else:
+            silent = ENDPOINTS.c.quiet < millis(at)
+            stands = case((silent, 0), (ENDPOINTS.c.breaks > 0, 1), else_=2)
+            order, first = (stands,) + order, [stands.label("first")]
+            if after is not None:
+                where.append(_past_place(stands, after))
+            if before is not None:
+                where.append(_past_place(stands, before, back=True))
+            if only == "silent":
+                where.append(silent)
+            elif only == "broken":
+                where.append(ENDPOINTS.c.breaks > 0)
         if search is not None:
             text = _text(search, NAME, "search").lower()
             where.append(or_(func.lower(ENDPOINTS.c.name).contains(text, autoescape=True),
                              ENDPOINTS.c.said.contains(text, autoescape=True)))
+        if group is not None or only == "behind":
+            source = source.outerjoin(MEMBERS, and_(MEMBERS.c.tenant == ENDPOINTS.c.tenant,
+                                                    MEMBERS.c.endpoint_key == ENDPOINTS.c.key))
+        if group is not None:
+            where.append(or_(MEMBERS.c.group_id.is_(None), MEMBERS.c.group_id == ALL) if group == ALL else
+                         MEMBERS.c.group_id == group)
         with self._read() as c:
-            rows = c.execute(select(ENDPOINTS).where(*where).order_by(ENDPOINTS.c.name, ENDPOINTS.c.key)
-                             .limit(limit))
-            return [self._endpoint_row(row) for row in rows]
+            if only == "behind":   # each group's word in force, from the rows policy_states reads
+                words = [(func.coalesce(MEMBERS.c.group_id, ALL) == g["id"], g["word"])
+                         for g in self._group_rows(c, tenant)]
+                if not words:
+                    return 0 if count else []
+                in_force = case(*words)
+                source = source.join(POLICY_SAID, and_(POLICY_SAID.c.tenant == ENDPOINTS.c.tenant,
+                                                       POLICY_SAID.c.endpoint_key == ENDPOINTS.c.key))
+                where += [POLICY_SAID.c.takes != 0, POLICY_SAID.c.word != in_force,
+                          or_(POLICY_SAID.c.refused_word.is_(None), POLICY_SAID.c.refused_word != in_force)]
+            if count:
+                return c.execute(select(func.count()).select_from(source).where(*where)).scalar_one()
+            back = before is not None and after is None   # the last ones ahead of it: read from it backwards
+            rows = [self._endpoint_row(row) for row in c.execute(
+                select(ENDPOINTS, *first).select_from(source).where(*where).order_by(
+                    *[column.desc() if back else column for column in order]).limit(limit))]
+        for row in rows if first else ():
+            row["first"] = ENDPOINTS_FIRST[row["first"]]
+        return rows[::-1] if back else rows
 
     @_guarded
     def alarms(self, tenant, at):

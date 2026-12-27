@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import policy_state, guard, places_cell %}
+{% from "parts.html" import policy_state, not_policys, guard, places_cell %}
 {% block body %}
 {% if lines %}
 <div class="notice {{ tone }}" role="status"><ul class="engine-said">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul></div>
@@ -44,7 +44,7 @@
 <table class="accounts members">
 <thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th></tr></thead>
 <tbody>
-{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at|when("") }}</td><td>{{ policy_state(m, w) }}</td><td>{{ places_cell(m.places, w) }}</td></tr>{% endfor %}
+{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at|when("") }}</td><td>{{ policy_state(m, w) }}{% if m.not_policy %}<div><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ w.NOT_POLICY_SHOWN }}: {{ not_policys(m, w) }}</div>{% endif %}</td><td>{{ places_cell(m.places, w) }}</td></tr>{% endfor %}
 </tbody>
 </table>
 {% else %}

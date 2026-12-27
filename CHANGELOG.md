@@ -3,6 +3,48 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.26.0 - 2026-12-27
+
+What is new (ADR-0029 Amendments L and M; D-24):
+- The Endpoints list is made anew. A row shows six things - its state, its name, when it was last heard as how
+  long ago with the exact time beneath, its policy, its record, and what it cannot see - in plain words, each
+  with the exact word as its title; everything else the row held is in its own "More". The endpoints that need
+  someone come first: the silent, then those whose record is broken, then the rest by name - read so by the
+  store, so that a silent endpoint is found among any number.
+- Filters are plain links with an address of their own: all, silent, record broken, policy out of date, a group,
+  and what is typed. The head says which list it is, how many it holds and which are shown. An unknown filter
+  and a Find too long are refused in words; a list that holds none says so with one link, never that all is
+  well.
+- No endpoint's words take a page away: the list, a group's page and an endpoint's page answer under an endpoint
+  that says the rules in force are not the policy's with no refusal kept, and say what it said. A protected
+  place not watched is in sight in its row.
+- The Overview's rows of silent endpoints and broken records are of all the organisation's endpoints, with how
+  many more as a link; the strip's and the Overview's counts open the list they count. Add machines names what
+  is wrong with the certificate beside any other reason.
+- On a narrow page a row is a small block of its own; nothing runs past the page's edge at the widths looked at.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (3178123), both
+  ways: 2765 passed on SQLite and 3653 with PostgreSQL; none of this repository's own tests skipped; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts.
+- On GitHub's machines, on that same commit before the merge, every job green. Linux: 2756 passed. Windows, in
+  six parts: 403, 446, 340, 456, 349 and 375 passed - 2369 in all - and 57 skipped by their reasons; the longest
+  part twenty-seven minutes of its forty, the one that also builds the agent's bundle and runs the rig's parts.
+- Two builder commits, each read by a fresh reader that ran nothing. The first found one must, older than the
+  task: an endpoint that says the rules in force are not the policy's, with no refusal kept, took the whole list
+  away, and the new order would have put it first once silent; the list, the group's page and the endpoint's
+  page now answer, and a test asks each for ninety-three ways an endpoint can speak of its policy. The second
+  found no must.
+- The Table ran the console on the rig and looked at the list as pictures at 1366 and at 420, "More" opened, a
+  filter that finds none, and a Find refused.
+- Measured by the builder on the rig, on SQLite and in process, with ten thousand endpoints: the list's read 8
+  ms, the list's page 154 ms, the Overview's page 139 ms. The same on a database server over a network is NOT
+  measured.
+- NOT measured: the list with any person but the commander, in any browser but the rig's Chromium, in one
+  without container queries, on paper or by a reader for the blind; the console on Windows; anything of this
+  number on a real machine.
+
 ## 0.25.0 - 2026-12-27
 
 What is new (ADR-0029 Amendments I and J; ADR-0028 G-1; D-24):

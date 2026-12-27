@@ -58,10 +58,11 @@ STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break
           # ADR-0012 decision 6: what an endpoint said of its policy
           "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE",
           "lost": "GROUP NOT KEPT"}   # A-6: its group is not one the store keeps
-# ADR-0029 A-9: each state's plain word, beside its exact one above; the pages' tables take them in P15.3
+# ADR-0029 A-9: each state's plain word, beside its exact one above; the Endpoints list shows them (L-2)
 PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
          "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
-         "refused": "Policy refused", "none": "No policy", "lost": "Group missing"}
+         "refused": "Policy refused", "none": "No policy", "lost": "Group missing",
+         "unwatched": "Places not watched", "unsaid": "Not said"}   # M-6: what it said of its protected places
 
 # ADR-0029 A-5, D-8: the strip beneath the head of every page of a customer
 STRIP = "The organisation's endpoints now, and the alarms among its newest alerts"
@@ -124,6 +125,65 @@ def endpoint_breaks(count):
         count, "" if count == 1 else "s")
 
 
+# ADR-0029 Amendment L: the Endpoints list - the heads of its six columns, and the labels of a row's "More"; the
+# older words (HEARD, SINCE, BEAT, CHAIN, ADDRESS) stand as the title of the label that took their place
+ROW_HEARD = "Last heard"
+ROW_RECORD = "Record"
+ROW_MORE = "More"
+ROW_FROM = "Reaches the console from"
+ROW_EVERY = "Reports every"
+ROW_HOLDS = "Policy it holds"
+ROW_REFUSED = "Why it refused"
+# L-3: the filters, each by the store's own word (store.ENDPOINTS_ONLY): its link, and the list's head
+FLEET_FILTERS = "Filters of the list"
+FLEET_ALL = "All"
+FLEET_SHOWN = {"silent": ("Silent", "Silent endpoints"),
+               "broken": ("Record broken", "Endpoints with a broken record"),
+               "behind": ("Policy out of date", "Endpoints with a policy out of date")}
+FLEET_FILTER_UNKNOWN = ("The address of this page asks for a filter, a group or a place in the list that this "
+                        "page does not know, so no list is shown. Choose a filter here.")
+FLEET_ORDER = "The silent stand first, then those whose record is broken, then the rest, each by name."
+FLEET_COUNT_UNREAD = "How many endpoints this list holds, and which of them are shown here, could not be read."
+FLEET_NONE_MATCH = "No endpoint matches this filter."
+FLEET_NONE_FOUND = "No endpoint matches this filter and what was typed together."
+FLEET_CLEAR = "Clear the filter"
+FLEET_FIND_BY = "Name, address or system"
+FIND_NOT_TEXT = ("What was typed holds a character that is no part of a text (a control character): nothing "
+                 "was looked for, and no list is shown. Type it again.")
+PREVIOUS = "Previous"
+LOG_FLEET_COUNT_UNREAD = ("how many endpoints a list on the Endpoints page holds could not be read (a failure "
+                          "of the kind %s): the page says so; this is said once for each kind while the "
+                          "console runs (ADR-0029 L-4)")
+
+
+def find_too_long(taken, most):
+    """ADR-0029 M-4: the one bound of what is typed in the field, said as the field counts it."""
+    return ("Too long to find by: it takes %d of the field's %d places. A Latin letter or a digit takes one, "
+            "an Arabic letter two, other signs up to four. Nothing was looked for, and no list is shown: type "
+            "less of it." % (taken, most))
+
+
+def places_in_sight(count):
+    """M-5: a protected place not watched, in the row's own sight."""
+    return "%s: %d" % (PLAIN["unwatched"], count)
+
+
+def fleet_list(show=None, group=None, text=None):
+    """L-3: the list's head: what it is a list of, by the filter, the group and the words typed."""
+    said = FLEET_SHOWN[show][1] if show else "Endpoints" if group or text else SEARCH_ALL
+    return said + (" in the group %s" % group if group else "") + (" found by %s" % text if text else "")
+
+
+def fleet_count(said, count):
+    """L-3: Silent endpoints, 3."""
+    return "%s, %s" % (said, "{:,}".format(count))
+
+
+def fleet_range(first, last, count):
+    """L-4: 1 to 200 of 1,240."""
+    return "%s to %s of %s" % tuple("{:,}".format(n) for n in (first, last, count))
+
+
 def silent_since(heard):
     return "silent since %s" % heard
 
@@ -138,6 +198,11 @@ def ago(seconds):
     if seconds < 86400:
         return "%d h %d min" % (seconds // 3600, seconds % 3600 // 60)
     return "%d d %d h" % (seconds // 86400, seconds % 86400 // 3600)
+
+
+def ago_short(seconds):
+    """ADR-0029 L-1: the same span in its largest part alone, to be read at a glance: 42 s, 3 min, 2 h, 4 d."""
+    return " ".join(ago(seconds).split()[:2])
 
 
 def beat(seconds):
@@ -484,10 +549,6 @@ OS = "System"
 NOT_SAID = "not said"
 SEARCH_LABEL = "Find an endpoint by its enrolled name, host name, address, hardware address or system"
 SEARCH_ALL = "All endpoints"
-
-
-def search_found(count, text, more=False):
-    return "%s%d endpoint%s found by %s." % ("More than " if more else "", count, "" if count == 1 else "s", text)
 
 
 SEARCH_NONE = "No endpoint of this organisation is found by that."
@@ -4333,11 +4394,14 @@ MEANINGS = {
     "behind": "What it said it judges with is another word than its group's policy.",
     "refused": "Its engine refused its group's policy and holds the one before.",
     "none": "Its agent says nothing of policies.",
-    "lost": _sentence(POLICY_LOST)}
+    "lost": _sentence(POLICY_LOST),
+    # M-6: what it said of its protected places: fleet_unwatched, PLACES_NOT_SAID
+    "unwatched": "It has a protected place not watched - said NOT protected, or not said watched.",
+    "unsaid": PLACES_NOT_SAID}
 # A-7: which of the three marks each state stands with: seen, not seen, or an alarm
 MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", "never": "unseen",
          "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
-         "refused": "alarm"}
+         "refused": "alarm", "unwatched": "unseen", "unsaid": "unseen"}
 GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN)
 
 
@@ -4421,15 +4485,17 @@ def endpoints_said(count):
 def overview_bounds(most):
     """D-2, D-3: what the page's counts are counted over."""
     return ("The newest alerts are the first page of Alerts: at most %d of the endpoints' and %d of the "
-            "server's own. How many endpoints are reporting, silent or broken is counted over all of them; "
-            "the rows of silent and broken ones, and what is said of their policies and of what they cannot "
-            "see, are read from the first %d by name."
-            % (most, most, most))
+            "server's own. How many endpoints are reporting, silent or broken is counted over all of them. The "
+            "rows of silent endpoints, and those of broken records, are the first of the Endpoints page's two "
+            "lists of them, in the order it lists them: by name, and among the broken records the silent "
+            "endpoints first. Where there are more, how many stands beneath the rows, as a link to that list. "
+            "What is said of the endpoints' policies and of what they cannot see is read from the first %d as "
+            "the Endpoints page lists them." % (most, most, most))
 
 
 def overview_first(most):
     """D-4, D-6: said beside a count where the organisation holds more endpoints than one page reads."""
-    return "Of the first %d endpoints by name." % most
+    return "Of the first %d endpoints as the Endpoints page lists them." % most
 
 
 def heard_ago(ago_):
@@ -4440,12 +4506,17 @@ def since_ago(ago_):
     return "%s ago" % ago_
 
 
-def span_every(seconds):
-    """How often an endpoint reports: every minute, every 5 min, every 90 s."""
+def beat_said(seconds):
+    """How often an endpoint reports, after the word every: minute, 5 min, 90 s."""
     for size, one, short in ((3600, "hour", "h"), (60, "minute", "min")):
         if seconds >= size and seconds % size == 0:
-            return "every %s" % one if seconds == size else "every %d %s" % (seconds // size, short)
-    return "every %d s" % seconds
+            return one if seconds == size else "%d %s" % (seconds // size, short)
+    return "%d s" % seconds
+
+
+def span_every(seconds):
+    """How often an endpoint reports: every minute, every 5 min, every 90 s."""
+    return "every %s" % beat_said(seconds)
 
 
 def attention_silent(ago_):
@@ -4499,16 +4570,10 @@ def attention_past(count, most):
 ATTENTION_PAST_UNREAD = "How many alarms stand past the newest alerts could not be read."
 
 
-def attention_first(most):
-    """E-5: beside the counts, which are of all."""
-    return ("The rows of silent and broken endpoints are of the first %d by name; the counts are of all the "
-            "endpoints." % most)
-
-
 def attention_first_alone(most):
-    """F-2: the same, where the counts of all could not be read."""
-    return ("The rows of silent and broken endpoints, and the lines that count them, are of the first %d by "
-            "name: the counts of all the endpoints could not be read." % most)
+    """F-2, M-2: where the counts of all could not be read, and there are more than were read."""
+    return ("The lines that count silent and broken endpoints are of the first %d of each as the Endpoints "
+            "page lists them: the counts of all the endpoints could not be read." % most)
 
 
 # G-1: no row, and no verdict: the counts as they were read, each said as not read where it was not

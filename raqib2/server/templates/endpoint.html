@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings, policy_state, guard %}
+{% from "parts.html" import events, server_findings, policy_state, not_policys, guard %}
 {% block body %}
 <p class="pager"><a href="{{ timeline }}">{{ w.TIMELINE_OPEN }}</a></p>
 <section class="pair">
@@ -43,7 +43,7 @@
 <dt>{{ w.POLICY_STATE }}</dt><dd>{{ policy_state(policy, w) }}</dd>
 {% if policy.since %}<dt>{{ w.POLICY_SINCE }}</dt><dd class="time">{{ policy.since|when }}</dd>{% endif %}
 {% if policy.refused %}<dt>{{ w.POLICY_REFUSAL }}</dt><dd><span class="mono">{{ policy.refused.word }}</span> {{ policy.refused.why }}{% if policy.refused.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
-{% if policy.not_policy %}<dt>{{ w.NOT_POLICY_SHOWN }}</dt><dd><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> <span class="mono">{{ policy.not_policy.word }}</span> {{ policy.not_policy.why }}{% if policy.not_policy.cut %} {{ w.POLICY_WHY_CUT }}{% endif %}</dd>{% endif %}
+{% if policy.not_policy %}<dt>{{ w.NOT_POLICY_SHOWN }}</dt><dd><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ not_policys(policy, w) }}</dd>{% endif %}
 {% if policy.at %}<dt>{{ w.POLICY_LAST_SAID }}</dt><dd class="time">{{ policy.at|when }}</dd>{% endif %}
 </dl>
 {% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}

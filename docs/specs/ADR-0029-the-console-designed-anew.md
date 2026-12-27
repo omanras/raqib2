@@ -437,3 +437,105 @@ the commit that holds this amendment. Written down, under D-17:
   next task that touches that page.
 - K-3 (not measured). The read of the endpoints enrolled since a time has no index of its own on the time; on a
   database server with very many enrolments kept its cost is NOT measured.
+
+## Amendment L - what P15.4 builds: the Endpoints list, ruled line by line (2026-12-27)
+
+0.25.0 is on main. Decision 5 named the lists; the Table's pictures of the frame showed what is left of the old
+page in them: a table of twelve columns that runs past the page's edge, heads in the design's own words ("Its
+beat", "Address it reaches the console from"), states in capitals. Decision 13's task of the lists is made two:
+the Endpoints list here, the Alerts list after it. Taken under D-17, the commander's to overrule.
+
+- L-1 (what a row shows). In sight, six things, in this order: the state, with its mark and A-9's plain word;
+  the endpoint's name, as the link to its page; when it was last heard, as how long ago, with the exact time
+  beneath it in quiet ink; its policy's state, with its mark and plain word; its record - intact, or broken and
+  how many breaks; and how many things it cannot see. Everything else the row holds today - its host name, the
+  address it reaches the console from, its system, how often it reports, its engine, its group and the rest -
+  stays in the row, in a part of the row that opens by the browser's own means, named "More", each with a plain
+  label. No value the page shows today leaves the page.
+- L-2 (the plain words). A-9's for the states, the exact word as the mark's title. The table's heads: State;
+  Endpoint; Last heard; Policy; Record; Cannot see. Inside "More": Host name; Reaches the console from; System;
+  Reports every; Engine; Group; and the others by the same rule - what a person would call it, with the page's
+  older words kept as the label's title where a test or a person looks for them.
+- L-3 (the order, and the filters). By default the endpoints that need someone come first: the silent, then
+  those whose record is broken, then the rest, each by name. Above the table, one row of filters that are plain
+  links and one field, sent by GET so that a filtered list has an address of its own: All; Silent; Record
+  broken; Policy out of date; a group; and the page's "Find". The filter chosen is marked and said in the list's
+  head ("Silent endpoints, 3"). raqib2/server/store.py is in this task's scope for the order and the filters of
+  the endpoints' read alone - bound to the customer as it is, with no table, no column and no change of a
+  store's form - so that a silent endpoint is found among any number, and not only among the first two hundred
+  by name.
+- L-4 (how many, and the pages). The head says how many endpoints the list holds and which are shown ("1 to 200
+  of 1,240"), with links to the next and the one before, as plain links that keep the filter. Where the count
+  could not be read, that is said, never a number.
+- L-5 (nothing to show). The table keeps its head. Where the organisation holds no endpoint: the line the page
+  says today, and one link, to Add machines. Where a filter holds none: that no endpoint matches it, and one
+  link that clears it - never a word that all is well (Amendment G).
+- L-6 (it fits the page). At the widths the Table looks at - 1366 and 420 - no row runs past the page's edge.
+  Below a width of 800 a row is a small block of its own, its six things one beneath the other, each with its
+  label. A name that is long breaks; it is never cut.
+- L-7 (carried: the Overview's rows). With the read of L-3, the Overview's rows of silent and broken endpoints
+  are of all the customer's endpoints, and its sentence of "the first two hundred by name" goes (E-9's q-6). Add
+  machines' carried items of K-2 are built here too.
+- L-8 (tests). A test that holds a head's old word, a state in capitals in a row, or the order by name is
+  changed to L-1 to L-3 and named. A test that looks for a value anywhere in the page holds without change. New:
+  a silent endpoint past the first two hundred is first on the default list; each filter; a second customer's
+  endpoint on no list of the first (rule 11); the count not read.
+
+## Amendment M - P15.4 built and seen; reviewed REDO, one must; ruled (2026-12-27)
+
+P15.4 (0a17052) built the Endpoints list behind the gate green both ways (2756 tests on SQLite, 3644 with
+PostgreSQL). The Table ran the console on the rig and looked at the list at 1366 and at 420: six things in a
+row, the silent endpoint first with its mark, the filters as plain links, "More" in the row, the page's width
+held at both. A fresh reviewer found one must - older than the task, and made worse by the order the task brings
+- and no fault of the read, of a tenant, of a right or of the scope (docs/review/2026-12-27-P15.4.md). Taken
+under D-17, the commander's to overrule:
+
+- M-1 (the must: one endpoint's words never take a page away). Where an endpoint says that the rules in force
+  are not the policy's while it holds another word, and no refusal is kept for it, the Endpoints list, the
+  group's page and the endpoint's page answer, and the row says what the endpoint said, as the endpoint's own
+  page does. No template reads a part of a thing that is not there. A test holds each of the three pages under
+  such an endpoint, silent and not.
+- M-2 (SHOULD 1, q-4: the Overview's rows are of all, and say so). The Overview's rows of silent endpoints and
+  of endpoints with a broken record are read by the list's own read under its filters - the silent; the record
+  broken - each the first by name up to the rows the page shows. Where there are more, the page says how many
+  more, as a link to that list. "About this page" says exactly this.
+- M-3 (q-6: a number opens the list it counts). The strip's count of silent endpoints, its count of broken
+  records, and the Overview's same counts link to the Endpoints list under that filter. A test that held the old
+  address is changed to the new one and named.
+- M-4 (SHOULD 2: a Find that is not used is said). What is typed past the field's bound is refused in words
+  beside the field, with the field kept as typed up to what the page can write; the bound is one, said in the
+  field's own terms. Never the whole list as if nothing was typed.
+- M-5 (SHOULD 3, q-7: a protected place not watched is in sight). Rule 4. The row's "Cannot see" says it in
+  sight, with the mark of not seen, beside what the endpoint names: never in quiet ink, never only inside
+  "More". A filter for it is not built here; it is carried to the task of the other pages.
+- M-6 (SHOULD 4: the two words). "Places not watched" and "Not said" are taken as plain words; each is in the
+  glossary with its exact word.
+- M-7 (SHOULD 5). That no endpoint was heard is said whatever filter was asked, a refused one too.
+- M-8 (the Table's look). Opened, "More" is read without a time or an address broken across lines at 1366. The
+  group's menu, opened, does not pass the page's edge at 420. The means are the builder's; no script.
+- M-9 (the questions). q-1: the count is of the read's own conditions, and is within "order and filters". q-2:
+  filters combine; All clears them. q-3: as built. q-5: as built, since it is said. Not measured, and said: a
+  browser without container queries; the cost on a networked database.
+
+## Amendment N - P15.4b reviewed NEXT; merged as 0.26.0; what is carried (2026-12-27)
+
+P15.4b (3178123) built Amendment M behind the gate green both ways (2765 tests on SQLite, 3653 with PostgreSQL)
+and on GitHub's machines. The Table looked at the list again on the rig. A fresh reviewer found no must
+(docs/review/2026-12-27-P15.4b.md). The Endpoints list is merged as 0.26.0. Taken under D-17, the commander's to
+overrule:
+
+- N-1 (q-1, SHOULD 3: a state that says what is true). An endpoint that says the rules in force are not the
+  policy's, with no refusal kept, still reads "Policy refused" on the list, in the glossary and in the
+  Overview's count, and "Policy out of date" does not find it. The page's state, the store's filter and the
+  reading API change together: carried to the task of an endpoint's page, with raqib2/server/store.py and the
+  reading API in its scope. Its alarm is in sight meanwhile (M-1).
+- N-2 (SHOULD 4, rule 4). A refusal kept while the state reads "Up to date" or "Out of date" is said in the
+  list's row and the group's, not on the endpoint's own page alone: the same task.
+- N-3 (SHOULD 1, 2, 5, 6, 7: first in the next task). A refused Find reads no list, whatever place its address
+  carries. The test of the ways an endpoint speaks of its policy gains the four it lacks. The alarm's sentence
+  in a row is in the alarm's ink. The Overview's two reads are tested with one failing and with one busy. The
+  words of a Find too long are made plain.
+- N-4 (q-5, M-5: carried to the other pages). The policy's counts are of all and open the list they count; a
+  filter for the endpoints reporting, and one for a protected place not watched.
+- N-5 (the questions). q-2: an alarm beneath "Up to date" stays, by rule 4. q-3: the rows of broken records in
+  the list's own order, as "About this page" says. q-4: one bound of a Find, said as places.
