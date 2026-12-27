@@ -760,3 +760,37 @@ Groups and policies. Taken under D-17, the commander's to overrule.
 - U-9 (tests). U-1's test. Each guarded form holds its own fields before the block and the block once. A test
   that holds a head's old word at its place or the order of a page's parts is changed to this ruling and named.
   Rule 11: a second customer's group not opened, and not changed, by the first.
+
+## Amendment V - P15.7 built, seen and sent; reviewed REDO, two musts; ruled (2026-12-28)
+
+P15.7 (aada820) built Amendment U behind the gate green both ways (2835 tests on SQLite, 3757 with PostgreSQL in
+three parts). Its test of every form, written first and run on 0.28.0's pages, found no other broken form. The
+Table ran the console on the rig and, in a browser, sent forms to their end as a person does (S-1): a group
+made; an endpoint's move refused under a password that was not right, the notice at the page's head and the
+act's part open; the move done under the right one. A fresh reviewer found the guard whole and two musts, both
+of words: a sentence beside an act that is not true of what the act does (docs/review/2026-12-28-P15.7.md).
+Taken under D-17, the commander's to overrule:
+
+- V-1 (the rule the two musts rest on). A sentence beside an act says what the act's own code does, all of it
+  that a person would want to know before pressing, and nothing the code does not do. The builder walks every
+  sentence of what an act changes against that act's code, and its paper names, for each, the lines it rests on.
+- V-2 (must 1: an output). The sentence does not promise that nothing leaves. It agrees with what the page's
+  "About" says of the record: an output turned off, or given another address, is still told once at the address
+  it had; "from the beginning" sends what was kept before now.
+- V-3 (must 2: a copy). A copy's words name the group whose policy is replaced - the one copied into - in the
+  sentence beside its button and in its confirmation, wherever the form stands; and the line above the acts that
+  change this group's policy does not stand over the copy.
+- V-4 (SHOULD 1, rule 4). On the list of groups an endpoint that holds the policy's word and says the rules in
+  force are not the policy's is not counted up to date: it is counted apart, with the alarm's mark.
+- V-5 (SHOULD 2, 3, 4). The block's sentence is true of the person who reads it: one who comes by the
+  organisation's provider is told what is asked of them, not of a password they do not have. Each sentence names
+  every effect: sessions ended by unbinding and by a change of single sign-on; a code that replaces the one
+  before. A sentence says what the policy asks of endpoints, not what they will do.
+- V-6 (SHOULD 5, 6). The forms' test holds a form as sent only where it was sent, and is red where one is only
+  read. The link beneath a notice leads to a part that is on the page, or is not there.
+- V-7 (SHOULD 7, rule 4, as M-5). An endpoint that has not said its protected places says so in sight in its
+  row's "Cannot see", on the Endpoints list and on a group's page.
+- V-8 (the Table's look). A refused act gives back what was typed in the act's own fields - never the password,
+  never the code - so that a person mends one field and not all.
+- V-9 (the questions). q-1, q-2, q-3, q-7: as built. q-4: the paper's words mended. q-5, q-6, q-8: carried to
+  the task of the other pages.
