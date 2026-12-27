@@ -586,3 +586,33 @@ commander's to overrule.
 - O-10 (tests). A test that holds a head's old sentence at its place, or a kind in capitals in a row, is changed
   to this ruling and named. New: each filter on each database; an unknown filter; a second customer's alert on
   no list of the first (rule 11); the pages keep the filter; O-1's tests.
+
+## Amendment P - P15.5 built and seen; reviewed REDO, one must; ruled (2026-12-27)
+
+P15.5 (c6543eb) built the Alerts list behind the gate green both ways (2785 tests on SQLite, 3676 with
+PostgreSQL). The Table ran the console on the rig and looked at the list at 1366 and at 420: two lists with
+short heads, a row read at a glance, the filters as plain links, "More" and "Open" in the row, the page's width
+held at both. A fresh reviewer found one must and no fault of a tenant, a right or the scope
+(docs/review/2026-12-27-P15.5.md). Taken under D-17, the commander's to overrule:
+
+- P-1 (the must: a word in sight is the word its filter holds). A row reads High, Medium or Low in sight only
+  where its line's severity is the level that filter finds. Any other severity an endpoint sent - the same word
+  in other letters, a word the console does not know, none - reads "Other severity" with the mark of not seen,
+  and the text as it came is in the row's "More". "About this page" says so. A fixture for each of the three
+  words written with a capital, on each database: on the whole list as "Other severity", under no level's
+  filter, counted in no level's head.
+- P-2 (q-2, SHOULD 5: a broken record is in sight). Rule 4, as M-5 read it. A line that breaks its endpoint's
+  chain says so in the row's "What it is", with the mark of not seen, and the row keeps its bar at the side;
+  "More" keeps the exact word.
+- P-3 (q-1: one link for one list). The list holds alarms alone, so All and Alarms are one list. The row of
+  filters has no "Alarms" link; the address still answers, as the whole list with All marked, and the strip's
+  and the Overview's counts of alarms lead to it. "About this page" says that every line of the list is an
+  alarm.
+- P-4 (q-4). The Overview's counts of holes in capture open the list under that filter.
+- P-5 (SHOULD 1, 2, 3, 4). The second customer's walk is over a first customer that holds an alarm of each level
+  and a hole, and the head's count is tested past two hundred. A summary of spaces alone is no summary: the row
+  says in words that the line gave none, and no label is blank. A hole's own severity stays on the page, in
+  "More". The ways an endpoint speaks of its policy gain the two named.
+- P-6 (carried). q-3, that a filter opens the page at its list: to the task of the other pages. q-5 and q-7,
+  where "Open" lands and a reason that was cut: to the endpoint's page, with N-1 and N-2. q-6: as built. Not
+  measured, and said: the count's cost past two hundred alarms, with no index on the level.
