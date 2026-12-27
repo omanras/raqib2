@@ -185,6 +185,14 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   cause not found - its own task), and the engine's test_e3 of test_event.py (ADR-0028 B-7). A test not on this
   list that is red is red. Taken under D-17, the commander's to overrule.
 
+- **T-3 The gate's way with PostgreSQL is run on the rig in three parts** (`tools/gate.sh --part 1/3`, `2/3`,
+  `3/3`, one after another, each with every other check), and is green where all three are. Why: on 2026-12-27
+  the whole run with PostgreSQL reached the gate's own bound of sixty minutes on the merge of 0.27.0 - 3691
+  tests of 3691 had ended when the gate ended the run - and in two parts the first took thirty-seven minutes of
+  a part's forty. The bound is not raised and the gate is not changed: a run told a part has the bound the gate
+  already gives it. The SQLite way stays one run. GitHub's runs are as they were. Taken under D-17, the
+  commander's to overrule.
+
 ## Open, for the commander
 
 - **O-1 Blocking a protected path on Windows.** It needs a file-system filter driver in the kernel, signed
