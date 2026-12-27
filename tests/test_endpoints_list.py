@@ -23,7 +23,7 @@ from test_server_web import (add_account, alpha, client, clock, escaped, fast_di
 
 DOCUMENT = policy.canonical(policy.empty())
 WHO = ("an-admin", "an act")
-LAB, OTHER = "ab" * 16, "cd" * 16
+LAB, OTHER, BARE = "ab" * 16, "cd" * 16, "ef" * 16
 HEADS = ["State", "Endpoint", "Last heard", "Policy", "Record", "Cannot see"]   # L-2
 
 
@@ -575,48 +575,87 @@ def test_past_two_hundred_silent_endpoints_a_broken_one_that_reports_is_still_re
     assert [n for n in rows_of(alpha["client"].get("/fleet?show=broken").text)] == ["a-broken.example"]
 
 
+@pytest.mark.parametrize("which, rows, more", [
+    ("silent", "dc", ("3 silent endpoints not shown here", "/fleet?show=silent")),
+    ("broken", "bdf", ("2 broken records not shown here", "/fleet?show=broken"))])
+def test_one_of_the_overview_s_two_reads_failing_is_said_and_the_other_stands_and_a_busy_one_ends_the_page(
+        alpha, monkeypatch, which, rows, more):
+    """O-1 (the review of P15.4b, SHOULD 6)."""
+    organised(alpha)
+    asked, real, fault = [], store.Store.endpoints, [store.StoreError("a detail of the store")]
+
+    def read(self, *given, **named):
+        asked.append(named.get("only"))
+        if named.get("only") == which:
+            raise fault[0]
+        return real(self, *given, **named)
+    monkeypatch.setattr(store.Store, "endpoints", read)
+    page = alpha["client"].get("/overview")
+    assert page.status_code == 200 and "a detail" not in page.text and asked == [None, "silent", "broken"]
+    assert needing(page.text) == (rows, [more])   # what was not read is counted, as a link to its list
+    assert escaped(words.ATTENTION_SILENT_UNREAD) in between(page.text, 'aria-labelledby="needs"', "</section>")
+    del asked[:]
+    fault[0] = store.Busy(store.BUSY_SAID)
+    page = alpha["client"].get("/overview")
+    assert page.status_code == 503 and escaped(words.STORE_BUSY) in page.text
+    assert asked == [None, "silent", "broken"][:2 if which == "silent" else 3]   # at that wait, and no further
+
+
 # --- M-1: no endpoint's words take a page away ---
 
-def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_not(alpha):
-    """M-1, the must: each way an endpoint can say what it holds, what it refused and that the rules in force
-    are not the policy's, in a group kept, in another and in one not kept - on the list, on its group's page and
-    on its own."""
+def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_not(alpha, monkeypatch):
+    """M-1, the must: what an endpoint says it holds, what it refused and that the rules in force are not the
+    policy's, in a group kept, in another, in one of no policy and in one not kept - on the list, on its group's
+    page and on its own. O-1 (the review of P15.4b, SHOULD 2): an agent that takes policies and holds none, no
+    list of rules off, and a reason cut, among them. P-5 (that of P15.5, SHOULD 4): a refusal and that saying in
+    one beat, and a refusal of the word a group of no policy has in force."""
+    monkeypatch.setattr(web, "PAGE", 1000)   # each of them on one page of each list
     s, tenant, at, c = alpha["store"], alpha["tenant"], alpha["clock"], alpha["client"]
     old = s.policy_add(tenant, store.ALL, 1, DOCUMENT, at(), WHO)["word"]
     word = s.policy_add(tenant, store.ALL, 2, DOCUMENT, at(), WHO)["word"]
     s.group_add(tenant, LAB, "lab", at(), WHO)
     s.group_add(tenant, OTHER, "gone", at(), WHO)
-    labs = s.policy_add(tenant, LAB, 1, DOCUMENT, at(), WHO)["word"]
+    s.group_add(tenant, BARE, "bare", at(), WHO)   # O-1: a group of no policy
+    labs = [s.policy_add(tenant, LAB, n, DOCUMENT, at(), WHO)["word"] for n in (1, 2, 3)][-1]
+    assert len({old, word, labs, store.NO_POLICY}) == 4
     whys = {"plain": "its engine says no", "own": store.NOT_POLICY_SAID + "a made-up <why>",
             "before": store.NOT_POLICY_BEFORE + ": a made-up <why>"}
     made_ = {}
-    for group in (store.ALL, LAB, OTHER):
-        for holds in (old, word, labs, None):
-            for of in (None, old, word, labs):
-                for kind in ("plain", "own", "before") if of and holds else (None,):
-                    if of and not holds:
-                        continue
-                    given = {"off": []}
-                    if of:   # as the beat's own reading takes it (api.said_of), by either of its two fields
-                        given["not_policy" if kind == "own" else "refused"] = {"policy": of, "why": whys[kind]}
-                    name = "e-%03d.example" % len(made_)
-                    made_[name] = (group, holds, of, kind)
-                    heard(s, tenant, name, at(), beat=20 if len(made_) % 2 else 3600, policy_=holds or "none",
-                          said=api.said_of(given) if holds else None)
-                    if group != store.ALL:
-                        s.endpoint_move(tenant, name, group, at(), WHO)
+    ways = [(None, None, False, True), (None, None, False, False)] + [   # the word refused, how, cut, a list
+        (of, kind, False, True) for of in (old, word, labs, store.NO_POLICY) for kind in whys] + [
+        (word, kind, True, True) for kind in whys] + [(word, "both", False, True)]
+    for group in (store.ALL, LAB, OTHER, BARE):
+        for holds in (old, word, labs, store.NO_POLICY, None):   # NO_POLICY: it takes policies and holds none
+            for of, kind, cut, listed in ways if holds else ways[:1]:   # None: it says nothing of policies
+                given = {"off": []} if listed else {}
+                if kind == "both":   # the two in one beat: the refusal of another word, and the saying of this
+                    given.update(refused={"policy": old, "why": whys["plain"]},
+                                 not_policy={"policy": of, "why": whys["own"]})
+                elif of:   # as the beat's own reading takes it (api.said_of), by either of its two fields
+                    given["not_policy" if kind == "own" else "refused"] = {
+                        "policy": of, "why": whys[kind] + "z" * (store.REASON if cut else 0)}
+                name = "e-%03d.example" % len(made_)
+                made_[name] = (group, holds, of, kind, cut, listed)
+                heard(s, tenant, name, at(), beat=20 if len(made_) % 2 else 3600, policy_=holds or "none",
+                      said=api.said_of(given) if holds else None)
+                if group != store.ALL:
+                    s.endpoint_move(tenant, name, group, at(), WHO)
     fx.tamper(fx.store_url(s, tenant), lambda st: st.delete(st.GROUPS).where(st.GROUPS.c.id == OTHER))
-    assert len(made_) == 3 * (3 * (1 + 3 * 3) + 1)
+    assert len(made_) == 4 * (4 * (2 + 4 * 3 + 3 + 1) + 1)
     states = {n: web.policy_shown(got) for n, got in s.policy_states(tenant, list(made_)).items()}
-    held = [n for n, p in states.items() if p["state"] == "refused" and p["refused"] is None]
-    assert len(held) == 2 * (2 + 2)   # the must's class: in each group kept, of two words held, both sayings
+    held = {n for n, p in states.items() if p["state"] == "refused" and p["refused"] is None}
+    in_force = {store.ALL: word, LAB: labs, BARE: store.NO_POLICY}
+    assert held == {n for n, (group, holds, of, kind, *_rest) in made_.items() if (   # the must's class
+        kind in ("own", "before", "both") and of == in_force.get(group) != holds)}
+    in_each = [sum(1 for n in held if made_[n][0] == group) for group in (store.ALL, LAB, BARE, OTHER)]
+    assert in_each == [3 * (2 + 2 + 1), 3 * 2, 3 * 2, 0]   # each saying, holding the three words not in force
     for past in (0, 61):
         at.t += past
         fleet = rows_of(c.get("/fleet").text)
         assert set(fleet) == set(made_)
-        assert sum(1 for r in fleet.values() if r["cells"]["State"] == "Silent") == (47 if past else 0)
+        assert sum(1 for r in fleet.values() if r["cells"]["State"] == "Silent") == (146 if past else 0)
         members = {}
-        for group in (store.ALL, LAB):
+        for group in (store.ALL, LAB, BARE):
             page = c.get("/group?id=" + group)
             assert page.status_code == 200
             members.update((name, row) for row, name in re.findall(
@@ -627,6 +666,11 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
             assert page.status_code == 200, (name, made_[name])
             row = fleet[name]
             assert row["cells"]["Policy"].startswith(words.PLAIN[p["state"]]), made_[name]
+            _group, holds, of, _kind, cut, listed = made_[name]
+            assert (escaped(words.POLICY_WHY_CUT) in page.text) == cut, made_[name]   # its own page says it
+            for shown, unsaid in ((page.text, words.POLICY_SAID_OFF_NOT_SAID),
+                                  (row["row"], words.POLICY_OFF_NOT_SAID_SHORT)):
+                assert (escaped(unsaid) in shown) == (holds is not None and not listed), made_[name]
             for shown, where in ((row["row"], "list"), (page.text, "own"), (members.get(name), "group")):
                 if shown is None:   # its group is not kept: it has no page
                     continue
@@ -635,8 +679,9 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
                 assert ("a made-up &lt;why&gt;" in shown) == told_ and "<why>" not in shown, made_[name]
             if p["not_policy"] is not None:   # in sight: an alarm, beside whatever state it stands in
                 assert words.PLAIN["alarm"] + " " + words.NOT_POLICY_SHOWN in row["cells"]["Policy"]
-                assert row["more"][words.NOT_POLICY_SHOWN] == "%s %s" % (p["not_policy"]["word"],
-                                                                          p["not_policy"]["why"])
+                assert row["more"][words.NOT_POLICY_SHOWN] == "%s %s%s" % (
+                    p["not_policy"]["word"], p["not_policy"]["why"], " " + words.POLICY_WHY_CUT if cut else "")
+                assert '<span class="also tone-alarm"><span title="ALARM">' in row["row"]   # O-1: in its ink
             if p["state"] == "refused":
                 assert ("Why it refused" in row["more"]) == (p["refused"] is not None)
 
@@ -656,7 +701,9 @@ def test_a_find_that_cannot_be_used_is_said_beside_its_field_and_never_as_the_wh
     c, asked, real = alpha["client"], [], store.Store.endpoints
     monkeypatch.setattr(store.Store, "endpoints", lambda self, *given, **named: asked.append(named) or real(
         self, *given, **named))
-    for more, marked in (({}, []), ({"show": "silent", "group": LAB}, ["Silent", "lab & <b>"])):
+    for more, marked in (({}, []), ({"show": "silent", "group": LAB}, ["Silent", "lab & <b>"]),
+                         ({"after": "b.example", "among": "silent"}, []),   # O-1: whatever place it carries
+                         ({"show": "silent", "before": "f.example", "among": "silent"}, ["Silent"])):
         page = c.get("/fleet", params=dict(more, q=typed))
         assert page.status_code == 400 and asked == []   # nothing was looked for
         form = between(page.text, '<form method="get" action="/fleet" class="search">', "</form>")
@@ -668,7 +715,12 @@ def test_a_find_that_cannot_be_used_is_said_beside_its_field_and_never_as_the_wh
         assert escaped(words.fleet_silent(3, 6)) in page.text   # what is said of all stands
         links, here = filters_of(page.text)
         assert here == marked and all("q=" not in to for _words, to in links)   # each leads to a list
-        assert re.findall(r'type="hidden" name="([a-z]+)"', form) == list(more)
+        assert re.findall(r'type="hidden" name="([a-z]+)"', form) == [k for k in more if k in ("show", "group")]
+
+
+def test_the_words_of_a_find_too_long_are_plain():
+    assert words.find_too_long(302, 200).startswith(
+        "Too long to find by: it takes 302 places, and the field holds 200. ")   # O-1
 
 
 def test_the_field_of_find_has_one_bound_and_what_fits_in_it_is_looked_for(alpha):

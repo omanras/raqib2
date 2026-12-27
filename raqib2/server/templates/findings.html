@@ -1,27 +1,103 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings %}
+{% macro state(name, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
+{% macro dash() %}<span class="quiet">-</span>{% endmacro %}
+{% macro pages(paged, older) %}{% if paged or older %}<p class="pager">{% if paged %}<a href="{{ newest }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>{% endif %}{% endmacro %}
+{% macro past() %}<p>{{ w.ALERTS_NONE_OLDER }} <a href="{{ newest }}">{{ w.NEWER }}</a></p>{% endmacro %}
 {% block body %}
 {% if timer %}
-<p class="notice alarm" role="alert"><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ timer }}</p>
+<p class="notice alarm" role="alert"><span class="state state-alarm" title="{{ w.STATES["alarm"] }}">{{ w.PLAIN["alarm"] }}</span> {{ timer }}</p>
 {% endif %}
-<h2>{{ w.SERVER_FINDINGS }}</h2>
-<p class="aside">{{ w.server_findings_count(count.findings, count.alarms) }}</p>
-{% if server %}
-{{ server_findings(server, w, True) }}
+{% if listed %}
+<div class="list-head">
+<h2 id="server-list">{{ w.ALERTS_SERVER }}</h2>
+<p class="shown">{{ w.server_findings_count(count.findings, count.alarms) }}</p>
+</div>
+<div class="fleet-list">
+<table class="fleet alerts from-server" aria-labelledby="server-list">
+<thead><tr>
+<th scope="col" title="{{ w.KIND }}">{{ w.ROW_WHAT }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col" title="{{ w.AT_SERVER }}">{{ w.ROW_WHEN }}</th><th scope="col">{{ w.DETAIL }}</th>
+</tr></thead>
+<tbody>
+{% for r in server %}
+<tr class="{% if r.state != "active" %}row-alarm{% endif %}">
+<td data-label="{{ w.ROW_WHAT }}">{% if r.marked %}<span title="{{ w.STATES[r.state] }}: {{ r.kind }}"><span class="state state-{{ r.state }}">{{ r.plain }}</span></span>{% else %}<span class="level" title="{{ w.STATES[r.state] }}: {{ r.kind }}">{{ r.plain }}</span>{% endif %}</td>
+<td data-label="{{ w.ENDPOINT }}">{% if r.href %}<a href="{{ r.href }}">{{ r.endpoint }}</a>{% else %}<span class="quiet">{{ w.ATTENTION_CONSOLE }}</span>{% endif %}</td>
+<td data-label="{{ w.ROW_WHEN }}">{{ r.ago }} <span class="exact">{{ r.at|when }}</span></td>
+<td data-label="{{ w.DETAIL }}">{% if r.detail %}{{ r.detail }}{% else %}{{ dash() }}{% endif %}
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.plain }}, {{ r.seq }}">{{ w.ROW_MORE }}</summary>
+<dl>
+<dt title="{{ w.SEQ }}">{{ w.ROW_NUMBER }}</dt><dd>{{ r.seq }}</dd>
+<dt title="{{ w.LAST_HEARD }}">{{ w.ROW_HEARD_BEFORE }}</dt><dd>{% if r.heard %}{{ r.heard|when }}{% else %}{{ dash() }}{% endif %}</dd>
+<dt title="{{ w.BEAT }}">{{ w.ROW_EVERY }}</dt><dd{% if r.beat %} title="{{ r.beat }}"{% endif %}>{% if r.every %}{{ r.every }}{% else %}{{ dash() }}{% endif %}</dd>
+</dl>
+</details></td>
+</tr>
 {% else %}
-<p class="notice calm">{{ w.SERVER_FINDINGS_NONE }}</p>
+<tr><td colspan="4" class="none">{% if server_paged %}{{ past() }}{% else %}<p>{{ w.SERVER_FINDINGS_NONE }}</p>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{{ pages(server_paged, server_older) }}
 {% endif %}
-{% if server_older %}<p class="pager"><a href="{{ server_older }}">{{ w.OLDER }}</a></p>{% endif %}
-<h2>{{ w.ENGINE_FINDINGS }}</h2>
-{% if rows %}
-{{ events(rows, w, True) }}
+<div class="filters">
+<nav aria-label="{{ w.FLEET_FILTERS }}">
+<a href="/findings"{% if all_here %} class="here" aria-current="true"{% endif %}>{{ w.FLEET_ALL }}</a>
+{% for f in filters %}
+<a href="{{ f.to }}"{% if f.here %} class="here" aria-current="true"{% endif %}>{{ f.said }}</a>
+{% endfor %}
+</nav>
+</div>
+{% if listed %}
+<div class="list-head">
+<h2 id="list">{{ head }}</h2>
+{% if unread %}
+<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ w.ALERTS_COUNT_UNREAD }}</p>
+{% endif %}
+</div>
+<div class="fleet-list">
+<table class="fleet alerts from-endpoints" aria-labelledby="list">
+<thead><tr>
+<th scope="col" title="{{ w.SEVERITY }}">{{ w.ROW_WHAT }}</th><th scope="col" title="{{ w.SUMMARY }}">{{ w.ROW_HAPPENED }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col" title="{{ w.RECEIVED }}">{{ w.ROW_RECEIVED }}</th><th scope="col">{{ w.OPEN }}</th>
+</tr></thead>
+<tbody>
+{% for r in rows %}
+<tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
+<td data-label="{{ w.ROW_WHAT }}">{% if r.hole %}<span class="level tone-hole"><span class="mark unseen" title="{{ w.STATES["alarm"] }}"></span> {{ w.ATTENTION_HOLE }}</span>{% else %}{{ state("alarm") }}{% endif %}{% if r.word %} <span class="sev sev-{{ r.tone }}" title="{{ w.SEVERITY }}: {{ r.severity }}">{{ r.word }}</span>{% elif r.other %} <span class="also"><span class="level tone-hole" title="{{ w.SEVERITY }}"><span class="mark unseen" aria-hidden="true"></span> {{ w.OTHER_SEVERITY }}</span></span>{% endif %}{% if r.broken %} <span class="also">{{ state("break") }}</span>{% endif %}</td>
+<td data-label="{{ w.ROW_HAPPENED }}">{{ r.happened }}{% if r.rule %} <span class="exact mono" title="{{ w.RULE }}">{{ r.rule }}</span>{% endif %}
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.brief }}">{{ w.ROW_MORE }}</summary>
+{% if r.place %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ r.place }}</div>{% elif r.place_unbelieved %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ w.EVENT_PLACE_UNBELIEVED }}</div>{% endif %}
+<dl>
+<dt title="{{ w.SEQ }}">{{ w.ROW_NUMBER }}</dt><dd>{{ r.seq }}</dd>
+<dt title="{{ w.CHAIN }}">{{ w.ROW_RECORD }}</dt><dd>{% if r.broken %}{{ state("break") }} <span class="why">{{ r.why }}</span>{% else %}{{ w.CONTINUES }}{% endif %}</dd>
+<dt>{{ w.KIND }}</dt><dd>{% if r.kind %}{{ r.kind }}{% else %}{{ dash() }}{% endif %}{% if r.hole %} {{ state("alarm") }}{% endif %}</dd>
+<dt>{{ w.SEVERITY }}</dt><dd>{% if r.severity.strip() %}{{ r.severity }}{% else %}{{ dash() }}{% endif %}</dd>
+<dt>{{ w.TECHNIQUES }}</dt><dd>{% if r.techniques is none %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% elif r.techniques %}{{ r.techniques|join(", ") }}{% else %}{{ w.TECHNIQUES_NONE }}{% endif %}</dd>
+<dt title="{{ w.TIME }}">{{ w.ROW_OWN_TIME }}</dt><dd>{% if r.time %}{{ r.time|when }}{% else %}{{ dash() }}{% endif %}</dd>
+<dt title="{{ w.SUBJECT }}">{{ w.ROW_ABOUT }}</dt><dd class="across mono">{% if r.subject %}{{ r.subject }}{% else %}{{ dash() }}{% endif %}</dd>
+{% if r.line %}
+<dt>{{ w.LINE }}</dt><dd class="across"><code>{{ r.line }}</code></dd>
+{% endif %}
+</dl>
+</details></td>
+<td data-label="{{ w.ENDPOINT }}"><a href="{{ r.href }}">{{ r.endpoint }}</a></td>
+<td data-label="{{ w.ROW_RECEIVED }}">{{ r.ago }} <span class="exact">{{ r.received|when }}</span></td>
+<td><a class="open" href="{{ r.open }}" aria-label="{{ w.OPEN }}: {{ r.brief }}">{{ w.OPEN }}</a></td>
+</tr>
 {% else %}
-<p class="notice calm">{{ w.FINDINGS_NONE }}</p>
+<tr><td colspan="5" class="none">{% if paged %}{{ past() }}{% elif show %}<p>{{ w.ALERTS_NONE_MATCH }} <a href="/findings">{{ w.FLEET_CLEAR }}</a></p>{% else %}<p>{{ w.FINDINGS_NONE }}</p>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{{ pages(paged, older) }}
 {% endif %}
-<p class="pager">{% if paged %}<a href="/findings">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
 {% endblock %}
 {% block about %}
+<p class="aside">{{ w.ALERTS_SERVER }}: {{ w.SERVER_FINDINGS }}.</p>
+<p class="aside">{{ w.ALERTS_ENGINE }}: {{ w.ENGINE_FINDINGS }}.</p>
 <p class="aside">{{ w.findings_intro(kinds) }}</p>
+<p class="aside">{{ w.ALERTS_FILTERS_SAID }}</p>
 <p class="aside">{{ w.READ_NOT_RECORDED }}</p>
 <p class="aside">{{ w.TECHNIQUES_SAID }}</p>
 {% endblock %}

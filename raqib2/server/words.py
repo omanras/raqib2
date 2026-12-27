@@ -158,9 +158,9 @@ LOG_FLEET_COUNT_UNREAD = ("how many endpoints a list on the Endpoints page holds
 
 def find_too_long(taken, most):
     """ADR-0029 M-4: the one bound of what is typed in the field, said as the field counts it."""
-    return ("Too long to find by: it takes %d of the field's %d places. A Latin letter or a digit takes one, "
-            "an Arabic letter two, other signs up to four. Nothing was looked for, and no list is shown: type "
-            "less of it." % (taken, most))
+    return ("Too long to find by: it takes %d places, and the field holds %d. A Latin letter or a digit takes "
+            "one, an Arabic letter two, other signs up to four. Nothing was looked for, and no list is shown: "
+            "type less of it." % (taken, most))
 
 
 def places_in_sight(count):
@@ -280,6 +280,40 @@ def findings_intro(kinds):
 
 
 FINDINGS_NONE = "The console holds no finding of this organisation."
+# ADR-0029 Amendment O: the Alerts page - the short heads of its two lists (O-2: the sentence each head was,
+# below, stands whole in "About this page"), the heads of their columns, and the labels of a row's "More"; an
+# older word (SEQ, CHAIN, SUBJECT, TIME, RECEIVED, LAST_HEARD, BEAT) is the title of the label in its place
+ALERTS_SERVER = "From this server"
+ALERTS_ENGINE = "From the endpoints"
+ROW_WHAT = "What it is"
+ROW_HAPPENED = "What happened"
+ROW_RECEIVED = "Received"
+ROW_WHEN = "When"
+ROW_NUMBER = "Number"
+ROW_ABOUT = "What it is about"
+ROW_OWN_TIME = "Time on the endpoint"
+ROW_HEARD_BEFORE = "Last heard before"
+OTHER_SEVERITY = "Other severity"
+# O-5: the filters of the endpoints' list, each by the store's own word (store.ALARMS_ONLY): its link, and the
+# list's head. P-1: the link of a level is the word a row it holds reads, and no other row does
+ALERTS_SHOWN = {"high": ("High", "High alarms from the endpoints"),
+                "medium": ("Medium", "Medium alarms from the endpoints"),
+                "low": ("Low", "Low alarms from the endpoints"),
+                "holes": ("Holes in capture", "Holes in capture from the endpoints")}
+ALERTS_FILTERS_SAID = ("Every line of the list from the endpoints is an alarm, a hole in capture among them. A "
+                       "line reads High, Medium or Low where its severity is that level as the engine writes "
+                       "it (high, medium, low), and that filter holds it. Any other severity an endpoint "
+                       "sent - another word, the same word in other letters, or none - reads \"Other "
+                       "severity\" and stands under none of the three: the text as it came is in the row's "
+                       "\"More\".")
+ALERTS_FILTER_UNKNOWN = ("The address of this page asks for a filter that this page does not know, so no list "
+                         "is shown. Choose a filter here.")
+ALERTS_COUNT_UNREAD = "How many alerts this list holds could not be read."
+LOG_ALERTS_COUNT_UNREAD = ("how many alerts a list on the Alerts page holds could not be read (a failure of "
+                           "the kind %s): the page says so; this is said once for each kind while the console "
+                           "runs (ADR-0029 O-5)")
+ALERTS_NONE_MATCH = "No alert matches this filter."
+ALERTS_NONE_OLDER = "No alert in this list is older than the place this page's address names."
 ENGINE_FINDINGS = "The engines' own: findings and holes in capture, from the endpoints' lines"
 SERVER_FINDINGS = ("The server's own, kept apart from every endpoint's chain: an endpoint fallen silent, heard "
                    "again, a gap its agent found in the engine's file, a change in what it says of its machine, or a "
@@ -324,6 +358,26 @@ AT_SERVER = "When (server's clock)"
 
 def finding_kind(kind):
     return FINDING_KINDS.get(kind, kind)
+
+
+# ADR-0029 O-4: a finding of the server's own in a plain word; any other kind is its own words above, as a
+# sentence
+SERVER_PLAIN = {"silent": PLAIN["silent"], "heard again": "Heard again", "gap": "Gap in the engine's file",
+                "identity changed": "Changed what it says of its machine", "policy": "Group or policy changed"}
+
+
+def server_plain(kind):
+    return SERVER_PLAIN.get(kind) or server_short(kind)
+
+
+def no_summary(begins=""):
+    """P-5: what happened, where the line gives no summary; begins: the start of a line of a kind not known."""
+    return "The line gives no summary." + (" It begins: %s" % begins if begins else "")
+
+
+def alerts_list(show=None):
+    """O-2, O-5: the head of the endpoints' list, by the filter chosen."""
+    return ALERTS_SHOWN[show][1] if show else ALERTS_ENGINE
 
 
 def gap_refused(why, digest):

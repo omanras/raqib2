@@ -87,7 +87,7 @@
 </dl>
 </details></td>
 <td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
-<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}{% if r.policy.not_policy %} <span class="exact">{{ state("alarm") }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}</td>
+<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}{% if r.policy.not_policy %} <span class="also tone-alarm">{{ state("alarm") }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}</td>
 <td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ state("break") }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ state("whole") }}{% endif %}</td>
 <td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ state("unwatched", w.places_in_sight(r.unwatched)) }}</span>{% endif %}</td>
 </tr>

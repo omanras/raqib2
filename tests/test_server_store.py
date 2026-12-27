@@ -1048,7 +1048,7 @@ WALK = {
     "endpoints": "none of the first's; then the second's own - by each filter, place and count (ADR-0029 L-3)",
     "alarms": "the second's own counts",
     "take": "the first's line, sent by the second, is the second's own and new (never answered as held)",
-    "events": "none of the first's; then the second's own",
+    "events": "none of the first's; then the second's own - by each filter, and its count (ADR-0029 O-5)",
     "record_add": "the second's record begins at first, not after the first's",
     "record": "none of the first's entries; then the second's own",
     "record_check": "the second's own record",
@@ -1349,13 +1349,20 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
             "alpha-group-value", "analyst")]), fx.at(46), (who, "alpha act sso"))
         s.sso_pending_add(first, "a3" * 32, "sign-in", "a4" * 32, "a5" * 32, fx.at(59, 50))
         s.sso_fresh_add(first, digest, "accounts", fx.at(0, 58), (who, "alpha act fresh"))
+        # ADR-0029 P-5: it holds an alarm of each level and a hole, so that a filter not bound would find them
+        for line in fx.engine_lines(tmp_path / "alpha-alarms.jsonl", "alpha-alarms", a["host"], 60, [
+                ("finding", fx.at(47), {"summary": "alpha alarm " + level, "severity": level, "path": "/srv/x"})
+                for level in ("high", "medium", "low")] + [("hole", fx.at(47), "alpha alarm hole")]):
+            s.take(first, a["endpoint"], line, fx.at(47))
+        assert [s.events(first, only=only, count=True) for only in store.ALARMS_ONLY] == [4, 1, 1, 1, 1]
         before = mine(first)
         marks = fx.marks(a) + ["alpha-form-value", digest, alpha_read, "a8" * 32, "alpha-collector.example", "alpha_index", fx.SEALED_OTHER,
                                alpha_group, "alpha-group", "ALPHA-RULE", "alpha reason", "alpha off", "p9-alpha",
                                "alpha no", alpha_word, alpha_doc, "alpha-place", "alpha unwatched", "alpha case",
                                "alpha note", "a1" * 32, "alpha exported", "alpha collected line",
                                "alpha reason of a collection", "a9" * 16, "alpha-sign-in", "alpha-sub-0001",
-                               "alpha-person", "alpha-client", "alpha-group-value", "a3" * 32, "a4" * 32, "a5" * 32]
+                               "alpha-person", "alpha-client", "alpha-group-value", "a3" * 32, "a4" * 32,
+                               "a5" * 32, "alpha alarm"]
         # ADR-0016 A-6 (P4.6b Q-8, P5.1 F-14): the first's counts are refused as numbers - as an integer anywhere in
         # an answer, and in its text where neither side of the digits is a character of any generator's alphabet
         # (hexadecimal, base32, base64 and its url form: A-Z a-z 0-9 + / = _ -). A value made at random is longer
@@ -1395,6 +1402,9 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
                                        for given in LIST_ASKED(alpha_group, a["endpoint"])],
                    "alarms": walk("alarms", lambda: s.alarms(b, fx.at(0, 30))),
                    "events": walk("events", lambda: s.events(b) + s.events(b, newest=True, alarmed=True)),
+                   # ADR-0029 O-5: by each filter, and the count of each
+                   "events_only": [walk("events", lambda: s.events(b, only=only, count=count)) for only in (
+                       store.ALARMS_ONLY) for count in (False, True)],
                    "record": walk("record", lambda: s.record(b) + s.record(b, newest=True)),
                    "record_check": walk("record_check", lambda: s.record_check(b)),
                    "account": walk("account", lambda: s.account(b, "beta-admin")),
@@ -1550,6 +1560,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         assert [[r["tenant"] for r in rows] for rows in listed[:9]] == [[b], [], [b], [], [b], [], [], [], []]
         assert listed[9:] == [len(rows) for rows in listed[:9]]
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
+        assert full["events_only"] == [[], 0] * len(store.ALARMS_ONLY)   # its one line is no alarm
         assert [r["what"] for r in full["record"]][:3] == ["beta act", "beta reading", "beta act account"]
         assert full["record_check"] == [] and full["accounts"][0]["maker"] == "beta-admin"
         assert full["session"]["form"] == "beta-form" and full["alarms"] == {"endpoints": 1, "silent": 0,

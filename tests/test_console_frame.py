@@ -87,8 +87,8 @@ def strip(text):
 
 def counts(silent, active, alarms=0, broken=0):
     """D-8: the alarms among the newest alerts first; E-4: the broken records after the silent endpoints; B-1:
-    none is said never to have reported. ADR-0029 M-3: each opens the list it counts."""
-    return [(words.strip_alarms(alarms), "alarm", "ALARM", "/findings"),
+    none is said never to have reported. ADR-0029 M-3, O-9: each opens the list it counts."""
+    return [(words.strip_alarms(alarms), "alarm", "ALARM", "/findings?show=alarms"),
             (words.strip_said("silent", silent), "unseen", "SILENT", "/fleet?show=silent"),
             (words.strip_said("break", broken), "unseen", "BREAK", "/fleet?show=broken"),
             (words.strip_said("active", active), "seen", "ACTIVE", "/fleet")]

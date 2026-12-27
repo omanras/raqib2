@@ -122,8 +122,8 @@ from raqib2 import verify
 from raqib2.server import apart
 
 from sqlalchemy import (BigInteger, Column, Index, Integer, LargeBinary, MetaData, PrimaryKeyConstraint, Table,
-                        Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, func, insert,
-                        inspect, or_, select, update)
+                        Unicode, UnicodeText, UniqueConstraint, and_, case, create_engine, delete, exists, func,
+                        insert, inspect, or_, select, update)
 from sqlalchemy import event as sa_event
 from sqlalchemy.dialects import mysql
 from sqlalchemy.engine import Connection, make_url
@@ -177,6 +177,7 @@ BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 ENROLLED_MOST = 20    # ADR-0029 J-1: the most enrolled_since returns
 ENDPOINTS_FIRST = ("silent", "broken", "rest")    # ADR-0029 L-3: the order of endpoints(at=...)
 ENDPOINTS_ONLY = ("silent", "broken", "behind")   # L-3: the filters of the same read, one at a time
+ALARMS_ONLY = ("alarms", "high", "medium", "low", "holes")   # ADR-0029 O-5: the filters of events(only=...)
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
 # decision 4: a copy's order; ADR-0009 C-1: the runs' counts, their values and the heads of the engine's runs too
@@ -6298,20 +6299,36 @@ class Store:
         return out
 
     @_guarded
-    def events(self, tenant, endpoint=None, after=0, limit=BATCH, newest=False, before=None, alarmed=False):
+    def events(self, tenant, endpoint=None, after=0, limit=BATCH, newest=False, before=None, alarmed=False,
+               only=None, count=False):
         """The tenant's events in the order of receipt, at most limit: after the seq given and before the seq
         given (None: no bound); newest first where newest; of one endpoint where it is named; only those whose
-        line says alarm: true where alarmed (ADR-0003 B-5)."""
+        line says alarm: true where alarmed (ADR-0003 B-5).
+
+        ADR-0029 O-5: only - a word of ALARMS_ONLY, a filter among those that say alarm: true, whether or not
+        alarmed is given: alarms - all of them, a hole in capture among them, as alarms_count() counts them;
+        high, medium, low - those whose level, as read when the line was kept (EVENT_FIELDS), is that one;
+        holes - those of the kind hole. count: how many they are, of all whatever limit says, and no row."""
         _tenant(tenant), _limit(limit), _seq(after, "after"), _seq(before, "before")
         if after is None:
             raise StoreError("after: a seq")
+        if only is not None and only not in ALARMS_ONLY:
+            raise StoreError("only: one of %s" % ", ".join(ALARMS_ONLY))
         where = [EVENTS.c.tenant == tenant]
         if endpoint is not None:
             where.append(EVENTS.c.endpoint_key == name_key(_text(endpoint, NAME, "endpoint")))
-        if alarmed:
+        if alarmed or only is not None:
             where.append(EVENTS.c.alarm == 1)
+        if only == "holes":
+            where.append(EVENTS.c.kind == "hole")
+        elif only in LEVELS:
+            where.append(exists().where(EVENT_FIELDS.c.tenant == EVENTS.c.tenant,
+                                        EVENT_FIELDS.c.seq == EVENTS.c.seq, EVENT_FIELDS.c.level == only))
+        read = _paged(EVENTS, where, after, before, newest, limit)
         with self._read() as c:
-            return [self._event_row(row) for row in c.execute(_paged(EVENTS, where, after, before, newest, limit))]
+            if count:   # where holds the bounds of _paged too
+                return c.execute(select(func.count()).select_from(EVENTS).where(*where)).scalar_one()
+            return [self._event_row(row) for row in c.execute(read)]
 
     # ADR-0016: investigation - an endpoint's timeline and the search; each read takes the tenant first, from the
     # caller's seat alone, and none joins, counts or unions across tenants (decision 4)

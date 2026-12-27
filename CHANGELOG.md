@@ -3,6 +3,43 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.27.0 - 2026-12-27
+
+What is new (ADR-0029 Amendments O and P; D-24):
+- The Alerts list is made anew. The page keeps its two records apart under short heads: "From this server" -
+  what the server itself found - and "From the endpoints" - findings and holes in capture. A row from the
+  endpoints shows five things: what it is - the alarm's mark and its severity in a plain word - what happened
+  with its rule beneath, the endpoint, when the server received it as how long ago with the exact time beneath,
+  and "Open", which leads to the endpoint's own page from that line. A row from this server shows four.
+  Everything else a row held is in its own "More"; the two long heads are whole in "About this page".
+- Filters are plain links with an address of their own: all, high, medium, low, holes in capture; "Older" and
+  "Newer" keep the filter, and the head says how many the list holds. A level's word stands in sight only where
+  its filter holds the line: any other severity an endpoint sent reads "Other severity", with the text as it
+  came in "More". An unknown filter is refused in words.
+- A line that breaks its endpoint's record says so in sight and keeps its bar. A line that gave no summary says
+  so in words. An empty list keeps its head and gives no verdict.
+- The strip's and the Overview's counts of alarms and of holes open the list they count. On the Endpoints list,
+  a refused Find reads no list, and the alarm's sentence in a row is in the alarm's ink.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (a77481a), both
+  ways: 2797 passed on SQLite and 3691 with PostgreSQL; none of this repository's own tests skipped; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts.
+- On GitHub's machines, on that same commit before the merge, every job green. Linux: 2788 passed. Windows, in
+  six parts: 382, 386, 440, 373, 469 and 351 passed - 2401 in all - and 57 skipped by their reasons.
+- Two builder commits, each read by a fresh reader that ran nothing. The first found one must: a severity an
+  endpoint sent in other letters read "High" in sight and was missing under the High filter; a level's word is
+  now in sight only where its filter holds the line, tested with fourteen severities on each database. The
+  second found no must.
+- The Table ran the console on the rig and looked at the list as pictures at 1366 and at 420, "More" opened,
+  each filter, and an unknown filter refused.
+- NOT measured: what the filters and their counts cost an organisation with very many alerts - the level has no
+  index, and a count past two hundred walks all of that organisation's alarms.
+- NOT measured: the list with any person but the commander, in any browser but the rig's Chromium, in one
+  without container queries, on paper or by a reader for the blind; the console on Windows; anything of this
+  number on a real machine.
+
 ## 0.26.0 - 2026-12-27
 
 What is new (ADR-0029 Amendments L and M; D-24):
