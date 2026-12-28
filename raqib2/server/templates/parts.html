@@ -1,4 +1,17 @@
 {% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
+{# ADR-0029 R-2, R-4, U-5, AA-2: what the pages made anew share: a section's head by its few words (older: the head's words before); an act, a closed part, open on the answer that refused it; the alarms that stand for the page, each a line that leads to its section; the row of links to the sections #}
+{% macro head(sections, key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
+{% macro opens(act, open=false) %}<details class="opens" id="act-{{ act }}"{% if open %} open{% endif %}>{% endmacro %}
+{% macro alarms(standing, w) %}<ul class="standing">
+{% for said, section in standing %}
+<li>{{ plain_state("alarm", w) }} <a href="{{ '#' ~ section }}">{{ said }}</a></li>
+{% endfor %}
+</ul>{% endmacro %}
+{% macro links(sections, w) %}<nav class="links" aria-label="{{ w.SECTIONS_SAID }}">
+{% for key, said in sections %}
+<a href="{{ '#' ~ key }}">{{ said }}</a>
+{% endfor %}
+</nav>{% endmacro %}
 {% macro events(rows, w, with_endpoint) %}
 <table class="events">
 <thead><tr>

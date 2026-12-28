@@ -1,62 +1,78 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does %}
+{% from "parts.html" import field, guard, does, head, opens, alarms, links %}
 {% block body %}
-<table class="accounts settings">
-<thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
-<tbody>
-{% for what, href, page in w.SETTINGS_CONSOLE %}<tr><td>{{ what }}</td><td><a href="{{ href }}">{{ page }}</a></td></tr>{% endfor %}
-</tbody>
-</table>
-<dl class="facts settings-now">
-<dt>{{ w.SETTINGS_REQUIRED }}</dt><dd>{% if required %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
-<dt>{{ w.SETTINGS_SEALED }}</dt><dd>{% if sealed %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
-<dt>{{ w.SETTINGS_OUTPUT }}</dt><dd>{% if output %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
-<dt>{{ w.SETTINGS_GROUPS }}</dt><dd>{{ groups }}</dd>
+{% if read_made %}
+<section class="asked" aria-label="{{ w.READ_TOKEN_MADE }}">
+<p class="notice alarm">{{ w.READ_SHOWN_ONCE }}</p>
+<p class="notice calm" role="status"><code class="mono">{{ read_made }}</code></p>
+</section>
+{% endif %}
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
+<dl class="glance-row">
+<div>{{ field(dict(sections)["time"], w.SETTINGS_TIME_NOW) }}<dd>{{ w.time_short(time.zone, time.week) }}</dd></div>
+<div>{{ field(w.SSO_TITLE) }}<dd>{% if not sso %}{{ w.SSO_NEVER_SET }}{% elif sso.enabled %}{{ w.OUTPUT_ON }}{% else %}{{ w.OUTPUT_OFF }}{% endif %}</dd></div>
+<div>{{ field(dict(sections)["reading"], w.SETTINGS_READ) }}<dd>{{ read_good }}</dd></div>
 </dl>
-<h2>{{ w.SETTINGS_TIME }}</h2>
-<p class="aside">{{ w.SETTINGS_TIME_NOW }}: {{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }} {{ w.REPORT_OTHER_PAGES }}</p>
+{% if standing %}
+{{ alarms(standing, w) }}
+{% endif %}
+</section>
+{{ links(sections, w) }}
+<section class="part" id="time" aria-labelledby="time-head">
+{{ head(sections, "time", w.SETTINGS_TIME) }}
+<p>{{ w.SETTINGS_TIME_NOW }}: {{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }} {{ w.REPORT_OTHER_PAGES }}</p>
 {% if may_time %}
-<form method="post" action="/settings" class="making">
+{{ opens("time", refused_act == "time") }}
+<summary>{{ w.SETTINGS_TIME_ACT }}</summary>
+<form method="post" action="/settings" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="time">
 <label>{{ w.SETTINGS_ZONE }} <input name="zone" value="{{ time.zone }}" maxlength="64" autocomplete="off"></label>
 <label>{{ w.SETTINGS_WEEK }} <select name="week">{% for d in weekdays %}<option value="{{ d }}"{% if loop.index0 == time.week %} selected{% endif %}>{{ w.WEEKDAY_NAMES[loop.index0] }}</option>{% endfor %}</select></label>
 <button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
 </form>
+</details>
 {% endif %}
-<h2 id="sso">{{ w.SSO_TITLE }}</h2>
-<p class="aside">{{ w.SSO_INTRO }}</p>
-<p class="notice alarm">{{ w.SSO_NOT_MEASURED }}</p>
-<ul class="aside">{% for said in w.SSO_SAID %}<li>{{ said }}</li>{% endfor %}</ul>
+</section>
+<section class="part" id="sso" aria-labelledby="sso-head">
+{{ head(sections, "sso") }}
+<div class="held">
 <dl class="facts sso-now">
 <dt>{{ w.SSO_STATE }}</dt><dd>{% if sso and sso.enabled %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
 {% if sso %}
 <dt>{{ w.SSO_ISSUER }}</dt><dd><code>{{ sso.issuer }}</code></dd>
 <dt>{{ w.SSO_CLIENT }}</dt><dd><code>{{ sso.client_id }}</code></dd>
-<dt>{{ w.SSO_SECRET_AT }}</dt><dd class="mono">{{ sso.secret_at|when }}</dd>
+<dt>{{ w.SSO_SECRET_AT }}</dt><dd>{{ sso.secret_at|when }}</dd>
 <dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso.authorization }}</code></dd>
 <dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso.token }}</code></dd>
 <dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso["keys"] }}</code></dd>
 <dt>{{ w.SSO_CLAIMS }}</dt><dd>{{ w.sso_claims(sso.name_claim, sso.group_claim, sso.scopes) }}</dd>
 <dt>{{ w.SSO_ROLES }}</dt><dd>{% if sso.roles %}{% for value, role in sso.roles %}<span class="role">{{ w.ROLES[role] }}</span> <code>{{ value }}</code>{% if not loop.last %}; {% endif %}{% endfor %}{% else %}{{ w.SSO_ROLES_NONE }}{% endif %}</dd>
-<dt>{{ w.SSO_CONFIRMED }}</dt><dd class="mono">{{ sso.confirmed|when(w.SSO_NOT_CONFIRMED) }}</dd>
+<dt>{{ w.SSO_CONFIRMED }}</dt><dd>{{ sso.confirmed|when(w.SSO_NOT_CONFIRMED) }}</dd>
 {% if sso.differs %}<dt>{{ w.SSO_DIFFERS }}</dt><dd class="notice alarm">{{ sso.differs }}</dd>{% endif %}
 <dt>{{ w.SSO_BREAK_GLASS }}</dt><dd>{{ sso.break_glass }}</dd>
-<dt>{{ w.SSO_CHECKED }}</dt><dd>{% if sso.checked %}<span class="mono">{{ sso.checked|when }}</span> {{ sso.check_word }}{% else %}{{ w.SSO_CHECK_NONE }}{% endif %}</dd>
+<dt>{{ w.SSO_CHECKED }}</dt><dd>{% if sso.checked %}{{ sso.checked|when }} {{ sso.check_word }}{% else %}{{ w.SSO_CHECK_NONE }}{% endif %}</dd>
 {% endif %}
 </dl>
+</div>
 {% if sso_why %}<p class="notice alarm" role="status">{{ sso_why }}</p>{% endif %}
+<p class="notice alarm">{{ w.SSO_NOT_MEASURED }}</p>
 {% if sso_found %}
 <p class="notice calm" role="status">{{ w.SSO_FOUND_SAYS }}</p>
+<div class="held">
 <dl class="facts sso-found">
 <dt>{{ w.SSO_ISSUER }}</dt><dd><code>{{ sso_found.issuer }}</code></dd>
 <dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso_found.authorization }}</code></dd>
 <dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso_found.token }}</code></dd>
 <dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso_found["keys"] }}</code></dd>
 </dl>
+</div>
 {% endif %}
 {% if may_sso %}
-<form method="post" action="/settings" class="making">
+<div class="acts listed">
+{{ opens("sso_set", sso_found or refused_act in ("sso_discover", "sso_set")) }}
+<summary>{{ w.SSO_SET }}</summary>
+<form method="post" action="/settings" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 {% if sso_found %}<input type="hidden" name="confirmed" value="{{ sso_confirm }}">{% endif %}
 <label>{{ w.SSO_ISSUER }} <input name="issuer" value="{{ sso_form.issuer }}" maxlength="1000" autocomplete="off" spellcheck="false"></label>
@@ -72,24 +88,55 @@
 {{ does(w.DOES["settings.sso_discover"], w.SSO_DISCOVER, act="sso_discover") }}
 {{ does(w.DOES["settings.sso_set"], w.SSO_SET, act="sso_set") }}
 </form>
+</details>
 {% if sso %}
-<form method="post" action="/settings" class="making">
+{{ opens("sso_roles", refused_act == "sso_roles") }}
+<summary>{{ w.SSO_ROLES_SET }}</summary>
+<form method="post" action="/settings" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="sso_roles">
 <label>{{ w.SSO_ROLES_TABLE }} <textarea name="roles" rows="4" spellcheck="false">{{ sso_roles_text }}</textarea></label>
 {{ guard(w, most=32, provider=seat.provider) }}
 {{ does(w.DOES["settings.sso_roles"], w.SSO_ROLES_SET) }}
 </form>
+</details>
 {% endif %}
+</div>
 {% endif %}
-<h2>{{ w.SETTINGS_READ }}</h2>
-<p class="aside">{{ w.SETTINGS_READ_INTRO }} {% if not may_read %}{% if seat.operator %}{{ w.SETTINGS_READ_NO_OPERATOR }}{% else %}{{ w.SETTINGS_READ_NOT_YOURS }}{% endif %}{% endif %}</p>
-{% if read_made %}
-<p class="notice alarm">{{ w.READ_SHOWN_ONCE }}</p>
-<p class="notice calm" role="status"><code class="mono">{{ read_made }}</code></p>
+</section>
+<section class="part" id="reading" aria-labelledby="reading-head">
+{{ head(sections, "reading", w.SETTINGS_READ) }}
+{% if read_more %}<p class="notice alarm" role="status">{{ read_more }}</p>{% endif %}
+{% if read_tokens %}
+<div class="fleet-list">
+<table class="fleet own read-tokens" aria-labelledby="reading-head">
+<thead><tr>{% for n in (0, 10, 5, 7, 4) %}<th scope="col">{{ w.READ_COLUMNS[n] }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for r in read_tokens %}
+<tr><td data-label="{{ w.READ_COLUMNS[0] }}">{{ r.name }}
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.name }}">{{ w.ROW_MORE }}</summary>
+<dl>
+{{ field(w.READ_COLUMNS[1]) }}<dd class="mono">{{ r.id }}</dd>
+{{ field(w.READ_COLUMNS[2]) }}<dd>{{ r.maker }}</dd>
+{{ field(w.READ_COLUMNS[3]) }}<dd>{{ r.made|when }}</dd>
+{% if r.ended %}{{ field(w.READ_ENDED_WHEN) }}<dd>{{ r.ended|when }}{% if r.ender %} {{ r.ender }}{% endif %}</dd>
+{% endif %}
+{{ field(w.READ_COLUMNS[6]) }}<dd>{{ r.quiet }}</dd>
+{{ field(w.READ_COLUMNS[8]) }}<dd>{{ r.hour }}</dd>
+{{ field(w.READ_COLUMNS[9]) }}<dd>{{ r.failures }}</dd>
+</dl>
+</details></td><td data-label="{{ w.READ_COLUMNS[10] }}"><span title="{{ w.READ_STATES[r.state] }}"><span class="state{% if r.state == 'live' %} active{% endif %}">{{ w.READ_PLAIN[r.state] }}</span></span></td><td data-label="{{ w.READ_COLUMNS[5] }}">{{ r.kinds|join(", ") }}</td><td data-label="{{ w.READ_COLUMNS[7] }}">{{ r.used|when(w.READ_NEVER_USED) }}{% if r.unused %} - {{ r.unused }}{% endif %}</td><td data-label="{{ w.READ_COLUMNS[4] }}">{{ r.ends|when }}{% if may_end and r.state in ("live", "past") %}<form method="post" action="/settings"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="read_end"><input type="hidden" name="token" value="{{ r.id }}"><button type="submit">{{ w.READ_FORM_END }}</button></form>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ w.READ_NONE_HELD }}</p>
 {% endif %}
 {% if may_read %}
-<form method="post" action="/settings" class="making">
+{{ opens("read_make", refused_act == "read_make") }}
+<summary>{{ w.READ_ACT }}</summary>
+<form method="post" action="/settings" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="read_make">
 <label>{{ w.READ_FORM_NAME }} <input name="name" maxlength="64" autocomplete="off"></label>
@@ -100,34 +147,63 @@
 {{ guard(w, most=32, provider=seat.provider) }}
 {{ does(w.DOES["settings.read_make"], w.READ_FORM_MAKE) }}
 </form>
-{% endif %}
-{% if read_more %}<p class="notice alarm" role="status">{{ read_more }}</p>{% endif %}
-{% if read_tokens %}
-<table class="accounts read-tokens">
-<thead><tr>{% for c in w.READ_COLUMNS %}<th scope="col">{{ c }}</th>{% endfor %}<th scope="col"></th></tr></thead>
-<tbody>
-{% for r in read_tokens %}<tr><td>{{ r.name }}</td><td class="mono">{{ r.id }}</td><td>{{ r.maker }}</td><td class="mono">{{ r.made|when }}</td><td class="mono">{{ r.ends|when }}</td><td>{{ r.kinds|join(", ") }}</td><td>{{ r.quiet }}</td><td class="mono">{{ r.used|when(w.READ_NEVER_USED) }}{% if r.unused %} - {{ r.unused }}{% endif %}</td><td>{{ r.hour }}</td><td>{{ r.failures }}</td><td><span class="state {{ 'active' if r.state == 'live' else 'silent' }}">{{ w.READ_STATES[r.state] }}</span>{% if r.ended %} <span class="mono">{{ r.ended|when }}</span>{% if r.ender %} {{ r.ender }}{% endif %}{% endif %}</td>
-<td>{% if may_end and r.state in ("live", "past") %}<form method="post" action="/settings"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="read_end"><input type="hidden" name="token" value="{{ r.id }}"><button type="submit">{{ w.READ_FORM_END }}</button></form>{% endif %}</td></tr>{% endfor %}
-</tbody>
-</table>
+</details>
+{% elif seat.operator %}
+<p>{{ w.SETTINGS_READ_NO_OPERATOR }}</p>
 {% else %}
-<p class="aside">{{ w.READ_NONE_HELD }}</p>
+<p>{{ w.SETTINGS_READ_NOT_YOURS }}</p>
 {% endif %}
-<h2>{{ w.SETTINGS_INSTALLATION_SAID }}</h2>
-<table class="accounts settings-installation">
+</section>
+<section class="part" id="installation" aria-labelledby="installation-head">
+{{ head(sections, "installation") }}
+<div class="held">
+<dl class="facts settings-now">
+<dt>{{ w.SETTINGS_REQUIRED }}</dt><dd>{% if required %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+<dt>{{ w.SETTINGS_SEALED }}</dt><dd>{% if sealed %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+<dt>{{ w.SETTINGS_OUTPUT }}</dt><dd>{% if output %}{{ w.SETTING_ON }}{% else %}{{ w.SETTING_OFF }}{% endif %}</dd>
+<dt>{{ w.SETTINGS_GROUPS }}</dt><dd>{{ groups }}</dd>
+</dl>
+</div>
+<div class="fleet-list">
+<table class="fleet own settings">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
 <tbody>
-{% for what in w.SETTINGS_INSTALLATION %}<tr><td>{{ what }}</td><td>{% if alone %}<a href="/installation">{{ w.SETTINGS_INSTALLATION_PAGE }}</a>{% else %}{{ w.SETTINGS_INSTALLATION_PROVIDER }}{% endif %}</td></tr>{% endfor %}
+{% for what, href, page in w.SETTINGS_CONSOLE %}
+<tr><td data-label="{{ w.SETTING }}">{{ what }}</td><td data-label="{{ w.SETTING_WHERE }}"><a href="{{ href }}">{{ page }}</a></td></tr>
+{% endfor %}
 </tbody>
 </table>
-<h2>{{ w.SETTINGS_ALWAYS_SAID }}</h2>
-<table class="accounts settings-always">
+</div>
+<h3>{{ w.SETTINGS_INSTALLATION_SAID }}</h3>
+<div class="fleet-list">
+<table class="fleet own settings-installation">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
 <tbody>
-{% for what, how in w.SETTINGS_ALWAYS %}<tr><td>{{ what }}</td><td class="mono">{{ how }}</td></tr>{% endfor %}
+{% for what in w.SETTINGS_INSTALLATION %}
+<tr><td data-label="{{ w.SETTING }}">{{ what }}</td><td data-label="{{ w.SETTING_WHERE }}">{% if alone %}<a href="/installation">{{ w.SETTINGS_INSTALLATION_PAGE }}</a>{% else %}{{ w.SETTINGS_INSTALLATION_PROVIDER }}{% endif %}</td></tr>
+{% endfor %}
 </tbody>
 </table>
+</div>
+</section>
+<section class="part" id="always" aria-labelledby="always-head">
+{{ head(sections, "always") }}
+<p>{{ w.SETTINGS_ALWAYS_SAID }}</p>
+<div class="fleet-list">
+<table class="fleet own settings-always">
+<thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
+<tbody>
+{% for what, how in w.SETTINGS_ALWAYS %}
+<tr><td data-label="{{ w.SETTING }}">{{ what }}</td><td data-label="{{ w.SETTING_WHERE }}" class="mono">{{ how }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</section>
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.SETTINGS_INTRO }}</p>
+<p class="aside">{{ w.SSO_TITLE }}: {{ w.SSO_INTRO }}</p>
+<ul class="aside">{% for said in w.SSO_SAID %}<li>{{ said }}</li>{% endfor %}</ul>
+<p class="aside">{{ dict(sections)["reading"] }}: {{ w.SETTINGS_READ_INTRO }}</p>
 {% endblock %}

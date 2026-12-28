@@ -1200,19 +1200,31 @@ class Console:
             why = self.keys_said.get(seat.tenant)
         return words.key_missing(words.finding_why(why, store.WHY)) if why else None
 
-    def token_unopened(self, tenant):
-        """ADR-0029 F-3, G-3: why the token of a customer's output cannot be opened, in words - the server's key
-        not given, or the customer's own key in trouble, as this process has said it already (key_said: nothing
-        is read here) - or None. A trouble that counts sealed fields, and no output's token among them, is none
-        of the token's."""
+    def token_unopened(self, tenant, sealed):
+        """ADR-0029 F-3, G-3, H-1: whether the token of a customer's output opens now - read as the timer that
+        sends reads it (output_token), by the Outputs page and by the Overview's step alike, and never from
+        what was found at the console's start. None where it does; else (why, in words; whether to set the
+        token again, on the Outputs page, is what mends it): the server's key not given, or the customer's own
+        key in trouble, is mended by whoever runs the server; a token that the key read now does not open is
+        set again."""
         if self.sealer is None:
-            return words.STARTED_OUTPUT_KEYLESS
-        with self.keys_lock:
-            why = self.keys_said.get(tenant)
-        counted = why is not None and any(why.startswith(prefix + " ") for prefix in words.COUNTED_WHY)
-        if why is None or counted and not re.search(r"[ ,]o[0-9]", why):
+            return words.STARTED_OUTPUT_KEYLESS, False
+        if self.output_token(tenant, sealed) is not None:
             return None
-        return words.STARTED_OUTPUT_KEY % words.finding_why(why, store.WHY)
+        why = None
+        if self.keys is not None:
+            try:
+                none = self.customer_sealer(tenant) is None   # C-14: none is made while a sealed field is held
+                if none and sealed:
+                    why = words.counted_why("sealed no key", {"o": 1})
+                elif none:   # no token is held: another sealed field may be, as was found before
+                    with self.keys_lock:
+                        why = self.keys_said.get(tenant)
+            except KeyMissing as exc:
+                why = exc.args[0]
+        if why is not None:
+            return words.STARTED_OUTPUT_KEY % words.finding_why(why, store.WHY), False
+        return words.STARTED_OUTPUT_TOKEN, True
 
     def output_private_ok(self, tenant):
         """ADR-0011 A-4: a private network's address is taken in an installation of one organisation; in a
@@ -2536,18 +2548,21 @@ class Console:
         """D-7: the steps of getting started, to whoever may do each: [{done, said, to, link}] - done None
         where it could not be read; [] when each of them is done. E-7: where the server was given no key to
         seal a second factor or an output's token with, those two are no links: link None, and why in their
-        words; F-3, G-3: an output set, whose token cannot be opened, is not done."""
+        words; F-3, G-3, H-1: an output set, whose token does not open now, is not done, and its link leads to
+        the Outputs page where setting the token again there mends it."""
         steps_ = []
         if seat.role in CAN["token_add"]:
             done = alarms["endpoints"] > 0 if alarms is not None else None
             steps_.append((done, words.STARTED_MACHINE, words.STARTED_MACHINE_UNREAD, "/enrolment"))
         if seat.role in CAN["output_set"]:
-            output_ = read("output", lambda: {"set": self.store.output(seat.tenant)})
-            row = output_["set"] if output_ is not None else None
+            def output_read():
+                row = self.store.output(seat.tenant)
+                return {"set": row, "unopened": row and self.token_unopened(seat.tenant, row["token"])}
+            output_ = read("output", output_read)
+            row, unopened = (output_["set"], output_["unopened"]) if output_ is not None else (None, None)
             done, said = row is not None if output_ is not None else None, words.STARTED_OUTPUT
-            unopened = self.token_unopened(seat.tenant) if row is not None else None
             if unopened is not None:   # F-3, G-3: set, and nothing can be sent on
-                done, said = False, (None, unopened, None)
+                done, said = False, (None, unopened[0], words.STARTED_OUTPUT_TOKEN_DO if unopened[1] else None)
             elif self.sealer is None:   # E-7: none can be set
                 said = (None, words.STARTED_OUTPUT_NO_KEY, None)
             elif row is not None and not row["enabled"]:   # set, and turned off: never said as sent on
@@ -3596,28 +3611,30 @@ class Console:
     def record(self, request, form, seat):
         before = seq_param(request, "before")
         rows = self.store.record(seat.tenant, newest=True, before=before, limit=PAGE + 1)
-        more, rows = len(rows) > PAGE, rows[:PAGE]
-        problems, low, high = [], 0, 0
-        if rows:
-            low, high = rows[-1]["seq"], rows[0]["seq"]
-            problems = self.store.record_check(seat.tenant, after=low - 1, limit=len(rows))
-        older = "/record?" + urllib.parse.urlencode({"before": low}) if more else None
-        return self.page("record.html", seat, "record", rows=rows, problems=problems, low=low, high=high,
-                         older=older, paged=before is not None, base="/record")
+        return self.record_shown(seat, "record", "/record", rows, before, (
+            lambda after, limit: self.store.record_check(seat.tenant, after=after, limit=limit)))
 
     def provider_record(self, request, form, seat):
         """A-7: the installation's own record, the operators' to read, checked as the Record page checks a
         tenant's."""
         before = seq_param(request, "before")
         rows = self.store.installation_record(newest=True, before=before, limit=PAGE + 1)
+        return self.record_shown(seat, "provider-record", "/provider/record", rows, before, (
+            lambda after, limit: self.store.installation_record_check(after=after, limit=limit)))
+
+    def record_shown(self, seat, place, base, rows, before, check):
+        """ADR-0029 AA-6: a record's page - its rows as they were read, newest first, one more than the page
+        shows; the entries shown checked as they were: check(after, limit) gives the problems of them."""
         more, rows = len(rows) > PAGE, rows[:PAGE]
-        problems, low, high = [], 0, 0
+        problems, low, high, t = [], 0, 0, seconds(now())
         if rows:
             low, high = rows[-1]["seq"], rows[0]["seq"]
-            problems = self.store.installation_record_check(after=low - 1, limit=len(rows))
-        older = "/provider/record?" + urllib.parse.urlencode({"before": low}) if more else None
-        return self.page("record.html", seat, "provider-record", rows=rows, problems=problems, low=low, high=high,
-                         older=older, paged=before is not None, base="/provider/record")
+            problems = check(low - 1, len(rows))
+        older = base + "?" + urllib.parse.urlencode({"before": low}) if more else None
+        return self.page("record.html", seat, place, rows=[dict(r, ago=ago_of(r["at"], t)) for r in rows],
+                         problems=problems, low=low, high=high, older=older, paged=before is not None,
+                         base=base, sections=words.ACTIVITY_SECTIONS,
+                         standing=[(words.ACTIVITY_STANDING, "chain")] if problems else [])
 
     def accounts(self, request, form, seat):
         """The organisation's accounts; an administrator adds one, sets whether a second factor is required of
@@ -3625,7 +3642,7 @@ class Console:
         ADR-0024: an administrator changes another account's role and removes another account (each its own entry
         of CAN), each guarded."""
         may = seat.role in CAN["account_add"]
-        message, tone, status = None, "calm", 200
+        message, tone, status, act = None, "calm", 200, None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             act = field(form, "act", store.WORD)
@@ -3717,13 +3734,19 @@ class Console:
                         message = words.ACCOUNT_ADDED
                 else:
                     tone, status = "alarm", 400
-        rows = self.store.accounts(seat.tenant, after=name_param(request, "after"), limit=PAGE + 1)
+        first = name_param(request, "after")
+        rows = self.store.accounts(seat.tenant, after=first, limit=PAGE + 1)
         more, rows = len(rows) > PAGE, rows[:PAGE]
         after = "/accounts?" + urllib.parse.urlencode({"after": rows[-1]["name"]}) if more else None
         ways = self.store.account_ways(seat.tenant, [r["name"] for r in rows])   # ADR-0022: how each signs in
         rows = [dict(r, **ways.get(r["name"], {"way": "local", "provider_name": None, "bound": None})) for r in rows]
         return self.page("accounts.html", seat, "accounts", status, rows=rows, may=may, roles=store.ROLES,
                          message=message, tone=tone, more=after, plain=self.plain(),
+                         # ADR-0029 AA-3: counted over the rows read here alone; whole: they are all of them
+                         administrators=sum(1 for r in rows if r["role"] == "administrator"),
+                         whole=first is None and not more, paged=first is not None,
+                         sections=words.ACCOUNTS_SECTIONS,
+                         refused_act=(act or "add") if status != 200 else None,
                          required=bool(self.store.tenant(seat.tenant)["factor"]))
 
     @staticmethod
@@ -3852,7 +3875,7 @@ class Console:
         entered as the customer's administrator) sets it, a guarded act whose line in the record never holds the
         token, and sends a trial. A console without the server's key says that it cannot be set, and why."""
         may = seat.role in CAN["output_set"]
-        message, tone, status = None, "calm", 200
+        message, tone, status, act = None, "calm", 200, None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             if not may:
@@ -3899,9 +3922,13 @@ class Console:
                         except store.SecretNeeded:   # ADR-0019 A-4: a secret goes only where it was entered for
                             message, tone, status = words.OUTPUT_SECRET_AGAIN, "alarm", 400
         row = self.store.output(seat.tenant)
+        unopened = self.token_unopened(seat.tenant, row["token"]) if row is not None else None   # H-1
         return self.page("output.html", seat, "output", status, row=output_shown(row), may=may,
                          sealed=self.sealer is not None, message=message, tone=tone, forms=store.OUTPUT_FORMS,
-                         kinds=store.DESTINATION_KINDS)
+                         kinds=store.DESTINATION_KINDS, sections=words.OUTPUT_SECTIONS,   # ADR-0029 AA-5
+                         refused_act=act if status != 200 else None, unopened=unopened[0] if unopened else None,
+                         ago=ago_of(row["sent_at"], seconds(now())) if row is not None else None,
+                         standing=output_standing(row, self.sealer is not None, unopened))
 
     def output_settings(self, form, held, tenant):
         """Decisions 1, 2, 6: the page's settings, each judged; the token sealed at once, bound to its tenant."""
@@ -4713,10 +4740,10 @@ class Console:
             act = field(form, "act", store.WORD)
             if act in ("read_make", "read_end"):   # ADR-0020 A-7: the act's own roles, judged by the act itself
                 message, tone, status, made = self.read_act(request, form, seat, act)
-                return self.settings_shown(seat, status, message, tone, may, made)
+                return self.settings_shown(seat, status, message, tone, may, made, act=act)
             if act in ("sso_discover", "sso_set", "sso_roles"):   # ADR-0022 decisions 2 to 4, 13: its own entry of CAN
                 message, tone, status, shown = self.sso_act(request, form, seat, act)
-                return self.settings_shown(seat, status, message, tone, may, None, shown)
+                return self.settings_shown(seat, status, message, tone, may, None, shown, act=act)
             if not may:
                 raise HTTPException(403)
             if act != "time":
@@ -4730,16 +4757,22 @@ class Console:
                 self.store.tenant_time_set(seat.tenant, zone, index, now(), (seat.account, lambda before: (
                     words.record_time_set(before, zone, index))))
                 message = words.TIME_SET
-        return self.settings_shown(seat, status, message, tone, may, made)
+        return self.settings_shown(seat, status, message, tone, may, made, act="time")
 
-    def settings_shown(self, seat, status, message, tone, may, made, shown=None):
+    def settings_shown(self, seat, status, message, tone, may, made, shown=None, act=None):
+        """The page, whole; act: the one that was asked, whose part stands open where it was refused (U-3)."""
         at = now()
         listed = self.store.read_tokens(seat.tenant, at, limit=PAGE + 1)
+        tokens, past = [read_shown(r, at) for r in listed[:PAGE]], len(listed) > PAGE
         held = self.store.sso(seat.tenant)   # ADR-0022: its state for every role; never its secret
         shown = shown or {}
         sso_why = (words.SSO_NO_KEY if self.sealer is None else words.SSO_NO_ORIGIN if self.sso_origin() is None
                    else None)
         return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
+                         sections=words.SETTINGS_SECTIONS, refused_act=act if status != 200 else None,   # AA-4
+                         standing=settings_standing(held, sso_why, past),
+                         read_good=words.read_good(sum(1 for r in tokens if r["state"] == "live"),
+                                                   PAGE if past else None),
                          sso=dict(held, secret=None) if held else None, may_sso=seat.role in CAN["sso_set"],
                          sso_why=sso_why, sso_found=shown.get("found"), sso_confirm=shown.get("confirm"),
                          sso_form=shown.get("form") or sso_form_of(held), scopes_ticked=sso.SCOPES_TICKED,
@@ -4750,8 +4783,8 @@ class Console:
                          groups=len(self.store.group_list(seat.tenant)),
                          alone=seat.operator is None and self.plain(),   # ADR-0013 decision 1: whose they are
                          # ADR-0020 decision 18: the reading tokens - made by an administrator (no operator), each seen
-                         read_tokens=[read_shown(r, at) for r in listed[:PAGE]],
-                         read_more=words.read_more_tokens(PAGE) if len(listed) > PAGE else None,   # A-9 (F-10)
+                         read_tokens=tokens,
+                         read_more=words.read_more_tokens(PAGE) if past else None,   # A-9 (F-10)
                          read_kinds=reading.KINDS, read_days=store.READ_DAYS, read_days_most=store.READ_DAYS_MOST,
                          read_quiet_most=store.READ_QUIET_MOST, read_made=made,
                          may_read=seat.role in CAN["read_make"] and seat.operator is None,
@@ -5152,7 +5185,7 @@ class Console:
         if whose is None:
             raise HTTPException(404)
         may = whose == "provider" or seat.role in CAN["installation_set"]
-        message, tone, status, confirm, memo = None, "calm", 200, None, {}
+        message, tone, status, confirm, memo, act = None, "calm", 200, None, {}, None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             if not may:
@@ -5181,7 +5214,8 @@ class Console:
                             message, tone, status = not_known(exc, words.INSTALLATION_UNRECORDED,
                                                               words.INSTALLATION_LINE_NOT_KNOWN), "alarm", 500
         return self.page("installation.html", seat, "installation", status, message=message, tone=tone,
-                         confirm=confirm, **self.installation_shown(whose, may, memo))
+                         confirm=confirm, refused_act=act if status != 200 and not confirm else None,
+                         sections=words.INSTALLATION_SECTIONS, **self.installation_shown(whose, may, memo))
 
     def installation_settings(self):
         """The settings kept (installation.DEFAULT where none is); Refused where they cannot be believed."""
@@ -5471,22 +5505,35 @@ class Console:
         elif s["before"]:
             before = installation.facts_of(installation.pair_paths(self.state, s["before"])[0])
         served = installation.facts_of(self.cert) if self.cert else None
-        next_pair = None
+        next_pair, pair_waits = None, False
         if s["pair"] and (not self.cert or installation.pair_paths(self.state, s["pair"])[0] != self.cert):
             next_pair = installation.facts_of(installation.pair_paths(self.state, s["pair"])[0])
+            pair_waits = True
         way = machine.way_of(self.facts) if self.facts else None
         count = self.endpoints_once(memo)
         handed = [installation.entry_shown(e) for e in self.trusts_handed(s, count)]
         now_ = self.trust_entry()   # ADR-0014 B-0 (P4.4): the trusts kept, each with what it stood on and since when
         kept = [dict(installation.entry_shown(e), id=trust_kept_id(e), in_force=now_ is not None and (
             now_["way"], now_["pem"]) == (e["way"], e["pem"])) for e in s["handed"]]
+        # ADR-0029 AA-7: the one next step - what was set and waits for the next start; else, to who may act on
+        # it, a request that waits for its certificate; None where neither stands
+        waits = pair_waits or (s["listen"] and s["listen"] != self.listen_now()) or (
+            s["origin"] is not None and (s["origin"] or None) != self.origin)
+        step = ((words.INSTALLATION_STEP_START, "restart") if waits else
+                (words.INSTALLATION_STEP_REQUEST, "authority") if pending and may else None)
+        fell = self.started.fell if self.started else []
+        found = ((self.state is None, words.INSTALLATION_STANDING_STATE, "authority"),
+                 (unread, words.INSTALLATION_STANDING_UNREAD, "restart"),
+                 (fell, words.INSTALLATION_STANDING_FELL, "restart"))
         return {"whose": whose, "may": may, "state": self.state is not None, "restarts": self.restarts,
+                "step": step, "tls": bool(self.cert),
+                "standing": [(line, section) for stands, line, section in found if stands],
                 "served": served, "source": "console" if self.cert and self.cert != self.unit["cert"] else "unit",
                 "before": before, "has_before": s["before"] is not None, "pending": pending, "next_pair": next_pair,
                 "listen_now": self.listen_now(), "listen_set": s["listen"],
                 "origin_now": self.origin, "origin_set": s["origin"], "unit": self.unit, "trust": s["trust"],
                 "way": way, "count": count, "unread": unread, "handed": handed, "kept": kept,
-                "fell": self.started.fell if self.started else [], "rules": self.started.rules if self.started else [],
+                "fell": fell, "rules": self.started.rules if self.started else [],
                 "kinds": installation.KINDS, "trusts": installation.TRUSTS}
 
     @staticmethod
@@ -5939,6 +5986,39 @@ def standing(file, said, places, alarmed=0, notices=None):
              (said["state"] == "lost", words.STANDING_LOST, "policy"),
              (said["refused"], said["refused"] and words.refused_shown(said["refused"]["word"]), "policy"),
              (nobody, words.standing_nobody(nobody), "machine"))
+    return [(line, section) for stands, line, section in found if stands]
+
+
+def ago_of(at, t):
+    """ADR-0029 AA-5, AA-6: how long ago a kept time was, by the page's own clock (t, in seconds); None where
+    none is kept, or what is kept is no time (a row changed at the database: the page still shows it, as it
+    is)."""
+    try:
+        return made_ago(at, t)
+    except (store.StoreError, ValueError):
+        return None
+
+
+def output_standing(row, sealed, unopened):
+    """ADR-0029 AA-5: each alarm that stands for the organisation's output now, [(one line, the section that
+    says it whole)]: the server's key not given (sealed), its token that does not open (token_unopened), and
+    its failures in a row. [] where none stands, and then nothing is said of it: no word of calm (Amendment
+    G)."""
+    failures = row["failures"] if row is not None else 0
+    found = ((not sealed, words.OUTPUT_STANDING_KEY), (unopened, words.OUTPUT_STANDING_TOKEN),
+             (failures, words.output_standing_failures(failures)))
+    return [(line, "output") for stands, line in found if stands]
+
+
+def settings_standing(held, why, more):
+    """ADR-0029 AA-4: each alarm that stands for the Settings page now, [(one line, the section that says it
+    whole)]: the provider's addresses changed (held: single sign-on as the store holds it, or None), why it
+    cannot be set or turned on here (the page's own words, or None), and more reading tokens held than are
+    listed. [] where none stands, and then nothing is said of it: no word of calm (Amendment G)."""
+    found = ((held and held["differs"], words.SSO_DIFFERS, "sso"),
+             (why == words.SSO_NO_KEY, words.SSO_STANDING_KEY, "sso"),
+             (why == words.SSO_NO_ORIGIN, words.SSO_STANDING_ORIGIN, "sso"),
+             (more, words.READ_STANDING_MORE, "reading"))
     return [(line, section) for stands, line, section in found if stands]
 
 

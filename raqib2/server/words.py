@@ -4594,6 +4594,9 @@ STARTED_OUTPUT_KEYLESS = ("An output is set, but alerts are not sent on: its tok
 STARTED_OUTPUT_KEY = ("An output is set, but alerts are not sent on: its token cannot be opened, for this "
                       "organisation's own key is in trouble (%s). Whoever runs the server can put the key "
                       "back.")   # G-3
+STARTED_OUTPUT_TOKEN = ("An output is set, but alerts are not sent on: its token cannot be opened by the key "
+                        "this console has now.")   # H-1: the token was sealed by another key, or none is held
+STARTED_OUTPUT_TOKEN_DO = "Set its token again"
 STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
                          "without the server's key. Whoever runs the server can give it (raqib2 server run "
                          "--factor-key FILE).")
@@ -5062,3 +5065,112 @@ def group_strange(count):
 def group_holds(count):
     """Why a group is not removed now."""
     return GROUP_REMOVE_NONE % many(count, "endpoint")
+
+
+# --- the pages of administration (ADR-0029 Amendment AA) ------------------------------------------------------
+# AA-2: each page's sections, in the order they are used: each one's mark in the page's address, and its head;
+# the older heads stand as a head's title, as an act's own name or in "About this page"
+AS_IT_STANDS = "How it stands now"
+# AA-3: Accounts
+CHANGE_ACCOUNT = "Change an account"
+ACCOUNTS_SECTIONS = (("accounts", TITLES["accounts"]), ("add", ADD_ACCOUNT), ("change", CHANGE_ACCOUNT))
+ACCOUNTS_ADMINISTRATORS = "Administrators"
+FACTOR_OF_ALL, FACTOR_NOT_OF_ALL = "Required of every account", "Not required of every account"
+ACCOUNT_SESSIONS = "Its sessions"
+ADD_LOCAL_ACCOUNT = "Add an account that signs in by password"
+BREAK_GLASS_ACT = "Mark an account as kept for an emergency, or take the mark away"
+ACCOUNTS_CHANGE_READ_ONLY = ("Only an administrator changes another account here; this role reads the page and "
+                             "changes nothing.")
+ACCOUNTS_NONE = "This organisation holds no account."
+ACCOUNTS_PAST = "No account stands past the place this page's address names."
+
+
+def accounts_counted(count, whole):
+    """AA-3: how many accounts; whole: whether the page holds every one of them - else only its own are counted,
+    and it says so (rule 4)."""
+    return "%d" % count if whole else "%d on this page, which does not hold them all" % count
+
+
+# AA-4: Settings
+SETTINGS_SECTIONS = (("time", "Time"), ("sso", SSO_TITLE), ("reading", "Reading tokens"),
+                     ("installation", "What this installation says"), ("always", "What is always so"))
+SETTINGS_TIME_ACT = "Set the organisation's time"
+SSO_NEVER_SET = "Not set"
+SSO_STANDING_KEY = "Single sign-on cannot be set here: this console was started without the server's key"
+SSO_STANDING_ORIGIN = "Single sign-on cannot be turned on here: this console has no https address of its own"
+READ_ACT = "Make a reading token"
+READ_TOKEN_MADE = "The token made now"
+READ_ENDED_WHEN = "Ended, and by whom"
+READ_STANDING_MORE = "More reading tokens are held than are listed here"
+READ_PLAIN = {"live": "Good", "ended": "Ended", "past": "Past its end", "copy": "Ended by a copy",
+              "date": "Ended by its date"}   # beside each its exact word, READ_STATES
+
+
+def time_short(zone, week):
+    """AA-4: the organisation's time as it is set, at a glance; time_said says it whole."""
+    return "%s; a week begins on %s" % (zone, WEEKDAY_NAMES[week])
+
+
+def read_good(count, most=None):
+    """AA-4: how many reading tokens are good; most: only so many of them, the newest, were read for the
+    page."""
+    return "%d good" % count + ("" if most is None else " among the %d made last" % most)
+
+
+# AA-5: Outputs
+OUTPUT_SECTIONS = (("leaves", "What leaves"), ("output", "The output"), ("trial", "A trial"))
+OUTPUT_ONE = "Output"
+OUTPUT_NEVER_SET = "Not set"
+OUTPUT_SENDS_TO = "Sends to"
+OUTPUT_LAST_SENT = "Last sent"
+OUTPUT_STANDING_KEY = "The output cannot be set here: this console was started without the server's key"
+OUTPUT_STANDING_TOKEN = "The output's token cannot be opened now"
+OUTPUT_TRIAL_NO = "No trial waits to be sent, and no answer of one is held."
+
+
+def output_standing_failures(count):
+    """AA-5: the output's failures in a row, as an alarm at the page's head."""
+    return "The last try to send failed" if count == 1 else "The last %d tries to send failed" % count
+
+
+# AA-6: the Activity record, and the installation's own
+ACTIVITY_SECTIONS = (("chain", "The chain of its entries"), ("entries", "Entries"))
+ACTIVITY_NEWEST = "Newest entry shown"
+ACTIVITY_NUMBERS = "Entries shown"
+ACTIVITY_CHAIN = "Their chain"
+ACTIVITY_CHAIN_WHOLE, ACTIVITY_CHAIN_BROKEN = "Intact", "Broken"
+ACTIVITY_STANDING = "The chain of the entries shown here is broken"
+ACTIVITY_DONE = "What was done"
+ACTIVITY_DIGEST = "Its digest"
+ACTIVITY_BEFORE = "The digest of the entry before it"
+ACTIVITY_PAST = "The record holds no entry older than the place this page's address names."
+
+
+def activity_numbers(low, high):
+    return "%d" % low if low == high else "%d to %d" % (low, high)
+
+
+# AA-7: the installation
+INSTALLATION_SECTIONS = (("authority", "A certificate by your own authority"),
+                         ("pair", "A certificate and key you bring"), ("back", "The way back"),
+                         ("address", "The address"), ("trust", "Trust"), ("restart", "Starting again"))
+INSTALLATION_SERVED_HOW = "Served now"
+INSTALLATION_HTTPS_CONSOLE = "HTTPS, by a certificate set on this console"
+INSTALLATION_HTTPS_UNIT = "HTTPS, by the unit's own certificate"
+INSTALLATION_HTTP = "Plain HTTP"
+INSTALLATION_SERVED_UNREAD = "The certificate this console serves could not be read now."
+INSTALLATION_AT = "Address"
+INSTALLATION_ENROLLED = "Endpoints enrolled"
+INSTALLATION_STEP = "Next step"
+INSTALLATION_STEP_START = "What was set here takes force at the service's next start"
+INSTALLATION_STEP_REQUEST = ("A request waits: take it to the organisation's authority, and bring the "
+                             "certificate it gives")
+CERTIFICATE_BRING_ACT = "Bring the certificate the authority gave"
+INSTALLATION_STANDING_FELL = "At its last start this console could not take all of its settings, and fell back"
+INSTALLATION_STANDING_STATE = "Nothing can be set here: this console was started without its state's folder"
+INSTALLATION_STANDING_UNREAD = "The settings kept by this console could not be read, or cannot be believed"
+
+
+def installation_at(listen, origin):
+    """AA-7: where the console is reached now: the address it listens on, and the proxy it stands behind."""
+    return listen if origin is None else "%s, behind the proxy at %s" % (listen, origin)

@@ -659,6 +659,7 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .acts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 2rem; margin: 0 0 1rem; }
 .acts > .opens[open] { flex: 1 1 100%; }
 .acts.listed { display: block; }   /* U-5: a section's acts, one beneath the other */
+.acts.apart { margin-top: 1.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }   /* AA-2: what cannot be undone */
 .opens > .stack { padding-top: 0.25rem; }
 .opens > .fleet-list { margin-top: 0.5rem; }
 .part > .opens { margin-bottom: 0.6rem; }
@@ -696,11 +697,23 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .own.history th:nth-child(1), .own.history th:nth-child(5) { width: 10rem; }
 .own.history th:nth-child(2) { width: 17rem; }   /* a whole time in the table's own size */
 .own.history th:nth-child(4) { width: 8rem; }
+.own.accounts th:nth-child(2) { width: 9rem; }
+.own.accounts th:nth-child(4) { width: 11rem; }
+.own.read-tokens th:nth-child(2) { width: 11rem; }
+.own.read-tokens th:nth-child(4), .own.read-tokens th:nth-child(5) { width: 17rem; }   /* a whole time in the table's own size */
+/* AA-7: the trusts kept: two columns, which stand at every width, so it is a table at each and stands in no list */
+.own.kept { display: table; width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; margin-bottom: 0.9rem; }
+.own.record th:nth-child(1) { width: 15.2rem; }
+.own.record th:nth-child(2) { width: 14rem; }
 .own .row-more dl { width: auto; }
+/* AA-4: as in the Endpoints list (M-8), across its column and the next, which holds one line; each label above its value */
+.own.read-tokens .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; width: calc(100% + 11rem); }
+.own.read-tokens .row-more dd { margin-bottom: 0.35rem; }
 @container (max-width: 63rem) {   /* a block, as in the lists; its longer labels each stand above their value */
   .own:not(.alerts) tbody td { padding-inline-start: 0.9rem; }
   .own:not(.alerts) tbody td[data-label]:before { position: static; display: block; font: 0.92em var(--sans); }
   .own:not(.alerts) tbody td:empty { display: none; }
+  .own.read-tokens .row-more dl { width: auto; }
 }
 @container (max-width: 33.5rem) {   /* too narrow for a label beside a whole address */
   .part .facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }

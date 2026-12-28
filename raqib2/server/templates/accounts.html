@@ -1,116 +1,159 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does %}
+{% from "parts.html" import field, guard, does, head, opens, links %}
+{% macro account(label, name) %}<label>{{ label }}<input name="{{ name }}" required maxlength="200" autocomplete="off"></label>{% endmacro %}
+{% macro role() %}<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>{% endmacro %}
+{% macro confirm_you() %}{{ guard(w, not seat.provider, provider=seat.provider) }}{% endmacro %}
 {% block body %}
-{% if not plain %}<p class="aside">{{ w.SIGN_IN_AS }}{{ seat.suffix }}</p>
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
+<dl class="glance-row">
+<div>{{ field(w.TITLES["accounts"]) }}<dd>{{ w.accounts_counted(rows|length, whole) }}</dd></div>
+<div>{{ field(w.ACCOUNTS_ADMINISTRATORS) }}<dd>{{ w.accounts_counted(administrators, whole) }}</dd></div>
+<div>{{ field(w.FACTOR_NAV) }}<dd>{% if required %}<span title="{{ w.REQUIRED_ON }}">{{ w.FACTOR_OF_ALL }}</span>{% else %}<span title="{{ w.REQUIRED_OFF }}">{{ w.FACTOR_NOT_OF_ALL }}</span>{% endif %}</dd></div>
+</dl>
+{% if not plain %}<p class="quiet">{{ w.SIGN_IN_AS }}{{ seat.suffix }}</p>
 {% endif %}
-<p class="aside">{% if required %}{{ w.REQUIRED_ON }}{% else %}{{ w.REQUIRED_OFF }}{% endif %}</p>
-<table class="accounts">
-<thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.ACCOUNT_WAY }}</th>{% if may %}<th scope="col"></th>{% endif %}</tr></thead>
+</section>
+{{ links(sections, w) }}
+<section class="part" id="accounts" aria-labelledby="accounts-head">
+{{ head(sections, "accounts") }}
+{% if rows %}
+<div class="fleet-list">
+<table class="fleet own accounts" aria-labelledby="accounts-head">
+<thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.ACCOUNT_WAY }}</th>{% if may %}<th scope="col">{{ w.ACCOUNT_SESSIONS }}</th>{% endif %}</tr></thead>
 <tbody>
 {% for r in rows %}
-<tr><td>{{ r.name }}</td><td><span class="role">{{ w.ROLES[r.role] }}</span></td><td class="time">{{ r.made|when }}</td><td>{{ r.maker }}</td><td>{{ w.way_said(r.way, r.provider_name, r.bound) }}</td>{% if may %}<td><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
+<tr><td data-label="{{ w.ACCOUNT_NAME }}">{{ r.name }}
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.name }}">{{ w.ROW_MORE }}</summary>
+<dl>
+{{ field(w.MADE) }}<dd>{{ r.made|when }}</dd>
+{{ field(w.MAKER) }}<dd>{{ r.maker }}</dd>
+</dl>
+</details></td><td data-label="{{ w.ROLE }}">{{ w.ROLES[r.role] }}</td><td data-label="{{ w.ACCOUNT_WAY }}">{{ w.way_said(r.way, r.provider_name, r.bound) }}</td>{% if may %}<td data-label="{{ w.ACCOUNT_SESSIONS }}"><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
 {% endfor %}
 </tbody>
 </table>
+</div>
+{% elif paged %}
+<p>{{ w.ACCOUNTS_PAST }}</p>
+{% else %}
+<p>{{ w.ACCOUNTS_NONE }}</p>
+{% endif %}
 {% if more %}<p class="pager"><a href="{{ more }}">{{ w.NEXT }}</a></p>{% endif %}
+</section>
+<section class="part" id="add" aria-labelledby="add-head">
+{{ head(sections, "add") }}
 {% if may %}
-<section class="card narrow">
-<h2>{{ w.ADD_ACCOUNT }}</h2>
+<div class="acts listed">
+{{ opens("add", refused_act == "add") }}
+<summary>{{ w.ADD_LOCAL_ACCOUNT }}</summary>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
+{{ account(w.ACCOUNT_NAME, "name") }}
+{{ role() }}
 <label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
 <label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ confirm_you() }}
 {{ does(w.DOES["accounts.add"], w.ADD) }}
 </form>
-</section>
-<section class="card narrow">
-<h2>{{ w.ADD_PROVIDER_ACCOUNT }}</h2>
-<p class="aside">{{ w.ADD_PROVIDER_SAYS }}</p>
+</details>
+{{ opens("provider", refused_act == "provider") }}
+<summary>{{ w.ADD_PROVIDER_ACCOUNT }}</summary>
+<p class="quiet">{{ w.ADD_PROVIDER_SAYS }}</p>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="provider">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+{{ account(w.ACCOUNT_NAME, "name") }}
 <label>{{ w.PROVIDER_NAME }}<input name="provider_name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
-<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ role() }}
+{{ confirm_you() }}
 {{ does(w.DOES["accounts.provider"], w.ADD) }}
 </form>
+</details>
+</div>
+{% else %}
+<p>{{ w.ACCOUNTS_READ_ONLY }}</p>
+{% endif %}
 </section>
-<section class="card narrow">
-<h2>{{ w.UNBIND }}</h2>
-<p class="aside">{{ w.UNBIND_SAYS }}</p>
-<form method="post" action="/accounts" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="unbind">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
-{{ does(w.DOES["accounts.unbind"], w.UNBIND) }}
-</form>
-</section>
-<section class="card narrow">
-<h2>{{ w.BREAK_GLASS_MARK }}</h2>
-<p class="aside">{{ w.BREAK_GLASS_SAYS }}</p>
-<form method="post" action="/accounts" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="way">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label><input type="checkbox" name="glass" value="on"> {{ w.BREAK_GLASS_ON }}</label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
-{{ does(w.DOES["accounts.way"], w.BREAK_GLASS_SET) }}
-</form>
-</section>
-<section class="card narrow">
-<h2>{{ w.CHANGE_ROLE }}</h2>
-<p class="aside">{{ w.CHANGE_ROLE_SAYS }}</p>
+<section class="part" id="change" aria-labelledby="change-head">
+{{ head(sections, "change") }}
+{% if may %}
+<div class="acts listed">
+{{ opens("role", refused_act == "role") }}
+<summary>{{ w.CHANGE_ROLE }}</summary>
+<p class="quiet">{{ w.CHANGE_ROLE_SAYS }}</p>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="role">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ account(w.ACCOUNT_NAME, "name") }}
+{{ role() }}
+{{ confirm_you() }}
 {{ does(w.DOES["accounts.role"], w.ROLE_SET) }}
 </form>
-</section>
-<section class="card narrow">
-<h2>{{ w.REMOVE_ACCOUNT }}</h2>
-<p class="aside">{{ w.REMOVE_ACCOUNT_SAYS }}</p>
+</details>
+{{ opens("unbind", refused_act == "unbind") }}
+<summary>{{ w.UNBIND }}</summary>
+<p class="quiet">{{ w.UNBIND_SAYS }}</p>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="remove">
-<input type="hidden" name="reading_box" value="on">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.NAME_AGAIN }}<input name="again_name" required maxlength="200" autocomplete="off"></label>
-<label><input type="checkbox" name="reading" value="on" checked> {{ w.READING_END }}</label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
-{{ does(w.DOES["accounts.remove"], w.REMOVE_ACCOUNT_DO) }}
+<input type="hidden" name="act" value="unbind">
+{{ account(w.ACCOUNT_NAME, "name") }}
+{{ confirm_you() }}
+{{ does(w.DOES["accounts.unbind"], w.UNBIND) }}
 </form>
-</section>
-<section class="card narrow">
-<h2>{{ w.REQUIRE }}</h2>
+</details>
+{{ opens("way", refused_act == "way") }}
+<summary title="{{ w.BREAK_GLASS_MARK }}">{{ w.BREAK_GLASS_ACT }}</summary>
+<p class="quiet">{{ w.BREAK_GLASS_SAYS }}</p>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="way">
+{{ account(w.ACCOUNT_NAME, "name") }}
+<label><input type="checkbox" name="glass" value="on"> {{ w.BREAK_GLASS_ON }}</label>
+{{ confirm_you() }}
+{{ does(w.DOES["accounts.way"], w.BREAK_GLASS_SET) }}
+</form>
+</details>
+{{ opens("require", refused_act == "require") }}
+<summary>{{ w.REQUIRE }}</summary>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="require">
 <label><input type="checkbox" name="required" value="on"{% if required %} checked{% endif %}> {{ w.REQUIRE }}</label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ confirm_you() }}
 {{ does(w.DOES["accounts.require"], w.REQUIRE_SET) }}
 </form>
-</section>
-<section class="card narrow">
-<h2>{{ w.RESET_FACTOR }}</h2>
+</details>
+{{ opens("reset", refused_act == "reset") }}
+<summary>{{ w.RESET_FACTOR }}</summary>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="reset">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ account(w.ACCOUNT_NAME, "name") }}
+{{ confirm_you() }}
 {{ does(w.DOES["accounts.reset"], w.RESET) }}
 </form>
-</section>
+</details>
+</div>
+<div class="acts listed apart">
+{{ opens("remove", refused_act == "remove") }}
+<summary>{{ w.REMOVE_ACCOUNT }}</summary>
+<p class="quiet">{{ w.REMOVE_ACCOUNT_SAYS }}</p>
+<form method="post" action="/accounts" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="remove">
+<input type="hidden" name="reading_box" value="on">
+{{ account(w.ACCOUNT_NAME, "name") }}
+{{ account(w.NAME_AGAIN, "again_name") }}
+<label><input type="checkbox" name="reading" value="on" checked> {{ w.READING_END }}</label>
+{{ confirm_you() }}
+{{ does(w.DOES["accounts.remove"], w.REMOVE_ACCOUNT_DO) }}
+</form>
+</details>
+</div>
 {% else %}
-<p class="quiet">{{ w.ACCOUNTS_READ_ONLY }}</p>
+<p>{{ w.ACCOUNTS_CHANGE_READ_ONLY }}</p>
 {% endif %}
+</section>
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.ACCOUNTS_INTRO }}</p>

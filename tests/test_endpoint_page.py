@@ -498,7 +498,8 @@ def test_each_table_of_the_page_is_the_lists_own_and_becomes_blocks_where_its_co
     assert block == 63 < 1366 / rem - side - 2 * wide
     assert ".own th:nth-child(n) { width: auto; }" in part
     fixed = dict.fromkeys(("from-server", "from-endpoints", "interfaces", "runs", "places-said",
-                           "groups", "places", "added", "catalog", "history"), 0)   # U-5: a group's among them
+                           "groups", "places", "added", "catalog", "history",   # U-5: a group's among them
+                           "accounts", "read-tokens", "record"), 0)   # AA-2: and those of the administration
     for chosen, width in re.findall(r"\n(\.own\.[^{]*)\{ width: ([0-9.]+)rem; \}", part):
         for one in chosen.split(","):
             fixed[re.match(r"\s*\.own\.([a-z-]+) th", one).group(1)] += float(width)

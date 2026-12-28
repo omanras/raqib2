@@ -1,8 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import field, plain_state, endpoint_heads, endpoint_row, reason, guard, does %}
-{% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
-{# an act: a closed part, open on the answer that refused it; what it does, its fields, the block and its button are the page's own beneath it #}
-{% macro opens(act) %}<details class="opens" id="act-{{ act }}"{% if refused_act == act %} open{% endif %}>{% endmacro %}
+{% from "parts.html" import field, plain_state, endpoint_heads, endpoint_row, reason, guard, does, head, opens, links %}
 {% macro choose(label, name, options) %}<label>{{ label }}<select name="{{ name }}">{% for value, said in options %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>{% endmacro %}
 {% block body %}
 {% if lines %}
@@ -47,7 +44,7 @@
 <p class="quiet">{{ w.GROUPS_READ_ONLY }}</p>
 {% elif "rename" in acts %}
 <div class="acts">
-{{ opens("rename") }}
+{{ opens("rename", refused_act == "rename") }}
 <summary>{{ w.RENAME_GROUP }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -61,13 +58,9 @@
 </div>
 {% endif %}
 </section>
-<nav class="links" aria-label="{{ w.SECTIONS_SAID }}">
-{% for key, said in sections %}
-<a href="{{ '#' ~ key }}">{{ said }}</a>
-{% endfor %}
-</nav>
+{{ links(sections, w) }}
 <section class="part" id="endpoints" aria-labelledby="endpoints-head">
-{{ head("endpoints", w.GROUP_MEMBERS) }}
+{{ head(sections, "endpoints", w.GROUP_MEMBERS) }}
 {% if members %}
 {% if unwatched %}
 <p>{{ plain_state("unwatched", w) }} {{ w.group_unwatched(unwatched, counted) }}</p>
@@ -94,7 +87,7 @@
 {% endif %}
 </section>
 <section class="part" id="policy" aria-labelledby="policy-head">
-{{ head("policy") }}
+{{ head(sections, "policy") }}
 {% if in_force %}
 <div class="held">
 <dl class="facts">
@@ -191,7 +184,7 @@
 <h3>{{ w.GROUP_CHANGE }}</h3>
 <p>{{ w.GROUP_CHANGE_SAYS }}</p>
 <div class="acts listed">
-{{ opens("switch") }}
+{{ opens("switch", refused_act == "switch") }}
 <summary>{{ w.POLICY_SWITCH }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -203,7 +196,7 @@
 {{ does(w.DOES["group.switch"], w.POLICY_SWITCH_DO) }}
 </form>
 </details>
-{{ opens("threshold") }}
+{{ opens("threshold", refused_act == "threshold") }}
 <summary>{{ w.POLICY_THRESHOLD }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -216,7 +209,7 @@
 {{ does(w.DOES["group.threshold"], w.POLICY_THRESHOLD_DO) }}
 </form>
 </details>
-{{ opens("add") }}
+{{ opens("add", refused_act == "add") }}
 <summary>{{ w.POLICY_ADD }}</summary>
 <p class="quiet">{{ w.POLICY_ADD_SAYS }}</p>
 <form method="post" action="{{ here }}" class="stack">
@@ -236,7 +229,7 @@
 </form>
 </details>
 {% if "remove-rule" in acts %}
-{{ opens("remove-rule") }}
+{{ opens("remove-rule", refused_act == "remove-rule") }}
 <summary>{{ w.POLICY_REMOVE_RULE }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -248,7 +241,7 @@
 </form>
 </details>
 {% endif %}
-{{ opens("beat") }}
+{{ opens("beat", refused_act == "beat") }}
 <summary>{{ w.POLICY_SET_BEAT }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -260,7 +253,7 @@
 </form>
 </details>
 {% if "back" in acts %}
-{{ opens("back") }}
+{{ opens("back", refused_act == "back") }}
 <summary>{{ w.POLICY_BACK }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -276,7 +269,7 @@
 {% if "copy" in acts %}
 <h3>{{ w.GROUP_COPY }}</h3>
 <div class="acts listed">
-{{ opens("copy") }}
+{{ opens("copy", refused_act == "copy") }}
 <summary>{{ w.POLICY_COPY }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -292,7 +285,7 @@
 {% endif %}
 </section>
 <section class="part" id="places" aria-labelledby="places-head">
-{{ head("places") }}
+{{ head(sections, "places") }}
 {% if places %}
 <div class="fleet-list">
 <table class="fleet own places">
@@ -310,7 +303,7 @@
 {% if may %}
 {% if not places and unsaid %}<p class="notice alarm">{{ w.places_first_says(unsaid) }}</p>{% endif %}
 <div class="acts listed">
-{{ opens("place-add") }}
+{{ opens("place-add", refused_act == "place-add") }}
 <summary>{{ w.PLACE_ADD }}</summary>
 <p class="quiet">{{ w.LABELS_MARKS_SAYS }}</p>
 <p class="quiet">{{ w.PLACE_LABEL_CHANGE_SAYS }}</p>
@@ -327,7 +320,7 @@
 </form>
 </details>
 {% if "place-change" in acts %}
-{{ opens("place-change") }}
+{{ opens("place-change", refused_act == "place-change") }}
 <summary>{{ w.PLACE_CHANGE }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -340,7 +333,7 @@
 {{ does(w.DOES["group.place-change"], w.PLACE_CHANGE_DO, w.PLACE_CHANGE_DID) }}
 </form>
 </details>
-{{ opens("place-remove") }}
+{{ opens("place-remove", refused_act == "place-remove") }}
 <summary>{{ w.PLACE_REMOVE }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -356,11 +349,11 @@
 {% endif %}
 </section>
 <section class="part" id="notices" aria-labelledby="notices-head">
-{{ head("notices", w.NOTICES_SET) }}
+{{ head(sections, "notices", w.NOTICES_SET) }}
 <p class="notices-shown">{{ w.NOTICES_SET }}: {{ w.notices_said(notices) }}</p>
 {% if may %}
 <div class="acts listed">
-{{ opens("notices") }}
+{{ opens("notices", refused_act == "notices") }}
 <summary>{{ w.NOTICES_SET_DO }}</summary>
 <p class="quiet">{{ w.NOTICES_SAYS }}</p>
 <p class="quiet">{{ w.NOTICES_LESS_SAYS }}</p>
@@ -378,7 +371,7 @@
 {% endif %}
 </section>
 <section class="part apart" id="remove" aria-labelledby="remove-head">
-{{ head("remove") }}
+{{ head(sections, "remove") }}
 {% if group.id == all_id %}
 <p>{{ w.GROUP_ALL_SAYS }}</p>
 {% elif group.endpoints %}
@@ -387,7 +380,7 @@
 <p>{{ w.GROUPS_READ_ONLY }}</p>
 {% else %}
 <p>{{ w.GROUP_REMOVE_LAST }}</p>
-{{ opens("remove") }}
+{{ opens("remove", refused_act == "remove") }}
 <summary>{{ w.REMOVE_GROUP }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">

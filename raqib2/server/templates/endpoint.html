@@ -1,6 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import field, server_row, line_row, pages, plain_state, refusal, cut, not_policys, reason, guard, does %}
-{% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
+{% from "parts.html" import field, server_row, line_row, pages, plain_state, refusal, cut, not_policys, reason, guard, does, head, alarms, links %}
 {% macro alarm(said) %}{{ plain_state("alarm", w) }} {{ said }}{% endmacro %}
 {% macro unknown(said) %}<span class="quiet">{{ said }}</span>{% endmacro %}
 {% macro past(said, newest) %}<p>{{ said }} <a href="{{ newest }}">{{ w.NEWER }}</a></p>{% endmacro %}
@@ -18,11 +17,7 @@
 <div>{{ field(w.ROW_RECORD, w.CHAIN) }}<dd>{% if about.breaks %}{{ plain_state("break", w) }} <span class="exact">{{ w.many(about.breaks, "break") }}</span>{% else %}{{ plain_state("whole", w) }}{% endif %}</dd></div>
 </dl>
 {% if standing %}
-<ul class="standing">
-{% for said, section in standing %}
-<li>{{ plain_state("alarm", w) }} <a href="{{ '#' ~ section }}">{{ said }}</a></li>
-{% endfor %}
-</ul>
+{{ alarms(standing, w) }}
 {% endif %}
 {% if move_said %}<p class="notice alarm">{{ move_said }}</p>{% endif %}
 {% if movable or (enrolled and may and not enrolled.withdrawn) %}
@@ -52,13 +47,9 @@
 </div>
 {% endif %}
 </section>
-<nav class="links" aria-label="{{ w.SECTIONS_SAID }}">
-{% for key, said in sections %}
-<a href="{{ '#' ~ key }}">{{ said }}</a>
-{% endfor %}
-</nav>
+{{ links(sections, w) }}
 <section class="part" id="alerts" aria-labelledby="alerts-head">
-{{ head("alerts") }}
+{{ head(sections, "alerts") }}
 {% if server %}
 <div class="fleet-list">
 <table class="fleet alerts own from-server" aria-labelledby="alerts-head">
@@ -79,7 +70,7 @@
 {% if alarmed %}<p>{{ plain_state("alarm", w) }} <a href="{{ '#lines' }}">{{ alarmed }}</a></p>{% endif %}
 </section>
 <section class="part" id="cannot-see" aria-labelledby="cannot-see-head">
-{{ head("cannot-see") }}
+{{ head(sections, "cannot-see") }}
 {% set nots = about.identity["not read"] if about.identity else [] %}
 {% set places_none = places.said is not none and not (places.said or places.apart or places.more or places.other or places.unwatched) %}
 {% if places_none and not about.blind and not nots %}
@@ -139,7 +130,7 @@
 {% endif %}
 </section>
 <section class="part" id="machine" aria-labelledby="machine-head">
-{{ head("machine") }}
+{{ head(sections, "machine") }}
 <div class="pair">
 <div>
 <h3>{{ w.IDENTITY }}</h3>
@@ -231,7 +222,7 @@
 </div>
 </section>
 <section class="part" id="policy" aria-labelledby="policy-head">
-{{ head("policy", w.POLICY_ON_ENDPOINT) }}
+{{ head(sections, "policy", w.POLICY_ON_ENDPOINT) }}
 <div class="held">
 <dl class="facts">
 {{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
@@ -272,7 +263,7 @@
 {% endif %}
 </section>
 <section class="part" id="runs" aria-labelledby="runs-head">
-{{ head("runs", w.RUNS) }}
+{{ head(sections, "runs", w.RUNS) }}
 {% if runs %}
 <div class="fleet-list">
 <table class="fleet own runs" aria-labelledby="runs-head">
@@ -298,7 +289,7 @@
 {% if runs %}{{ pages(runs_paged, runs_more, runs_newest, w) }}{% endif %}
 </section>
 <section class="part" id="lines" aria-labelledby="lines-head">
-{{ head("lines", w.EVENTS) }}
+{{ head(sections, "lines", w.EVENTS) }}
 {% if about.breaks %}
 <p class="unread-part" role="alert">{{ plain_state("break", w) }} <span>{{ w.endpoint_breaks(about.breaks) }}</span></p>
 {% endif %}
