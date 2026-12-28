@@ -794,3 +794,32 @@ Taken under D-17, the commander's to overrule:
   never the code - so that a person mends one field and not all.
 - V-9 (the questions). q-1, q-2, q-3, q-7: as built. q-4: the paper's words mended. q-5, q-6, q-8: carried to
   the task of the other pages.
+
+## Amendment W - P15.7b reviewed REDO, two musts; one is the Table's own ruling's; ruled (2026-12-28)
+
+P15.7b (5fe552a) built Amendment V behind the gate green both ways (2849 tests on SQLite, 3781 with PostgreSQL
+in three parts). The Table sent a refused act in a browser on the rig: what was typed came back, the password
+did not, a tag typed in a field came back as text, and a link filled nothing. A fresh reviewer found two musts
+(docs/review/2026-12-28-P15.7b.md). The first is the fault of the Table's own V-8, which ruled that what was
+typed is given back and named only the password and the code as never given back: a field made for a certificate
+can be given a private key by mistake, and V-8 would have written it back. Taken under D-17, the commander's to
+overrule:
+
+- W-1 (must 1: what may hold a secret is never given back). V-8 is narrowed. A field is given back only where it
+  is a short text, a choice or a box that cannot hold a secret. Never given back, whatever was typed in them:
+  the certificate's field, the authority's, an output's trust, an output's address, and any other field of many
+  lines or of a kind where a key, a token, or a name and password could be pasted. For each of these a test
+  types a made-up combined text - a certificate's block and a key's block, plainly not real - and holds that no
+  part of it stands anywhere in the page that answers. The forms' walk holds, for every form, that no value
+  typed in a field outside the fixed list stands anywhere in the whole page that answers.
+- W-2 (must 2: an output). The sentence says what goes where: where the address changes while the output is on,
+  what is waiting goes to the new address; a trial already asked is still sent. A test holds it with a line
+  waiting.
+- W-3 (SHOULD 1, 2, 5; q-1: rule 4). A choice that is no longer offered is not replaced by another: the form
+  comes back with no choice made and says that what was chosen is no longer there. Beside the act that sets
+  single sign-on: that only the accounts kept for an emergency then sign in by a password, and that after an
+  issuer's change accounts are refused until unbound. An endpoint that says the rules in force are not the
+  policy's is counted apart on the list of groups and on the Overview, whatever word it holds, and never as up
+  to date.
+- W-4 (carried). q-4 and q-7 to the task of the other pages. q-2, the README's sentence of what leaves by an
+  output, is the Table's and is mended at the merge.
