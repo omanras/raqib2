@@ -1344,6 +1344,9 @@ OUTPUT_FROM = "Sends from"
 LOG_OUTPUT = "the output to a collector: a fault of the kind %s; its detail is not logged; it is tried again"
 
 
+OUTPUT_TOKEN_NONE = "None is held: it is to be set again."   # ADR-0029 AB-4
+
+
 def output_token_at(at):
     return "A token is set (%s); it is never shown again." % at
 
@@ -4595,7 +4598,8 @@ STARTED_OUTPUT_KEY = ("An output is set, but alerts are not sent on: its token c
                       "organisation's own key is in trouble (%s). Whoever runs the server can put the key "
                       "back.")   # G-3
 STARTED_OUTPUT_TOKEN = ("An output is set, but alerts are not sent on: its token cannot be opened by the key "
-                        "this console has now.")   # H-1: the token was sealed by another key, or none is held
+                        "this console has now.")   # H-1: the token was sealed by another key
+STARTED_OUTPUT_NO_TOKEN = "An output is set, but alerts are not sent on: it holds no token."   # AB-4
 STARTED_OUTPUT_TOKEN_DO = "Set its token again"
 STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
                          "without the server's key. Whoever runs the server can give it (raqib2 server run "
@@ -5096,8 +5100,6 @@ SETTINGS_SECTIONS = (("time", "Time"), ("sso", SSO_TITLE), ("reading", "Reading 
                      ("installation", "What this installation says"), ("always", "What is always so"))
 SETTINGS_TIME_ACT = "Set the organisation's time"
 SSO_NEVER_SET = "Not set"
-SSO_STANDING_KEY = "Single sign-on cannot be set here: this console was started without the server's key"
-SSO_STANDING_ORIGIN = "Single sign-on cannot be turned on here: this console has no https address of its own"
 READ_ACT = "Make a reading token"
 READ_TOKEN_MADE = "The token made now"
 READ_ENDED_WHEN = "Ended, and by whom"
@@ -5125,6 +5127,7 @@ OUTPUT_SENDS_TO = "Sends to"
 OUTPUT_LAST_SENT = "Last sent"
 OUTPUT_STANDING_KEY = "The output cannot be set here: this console was started without the server's key"
 OUTPUT_STANDING_TOKEN = "The output's token cannot be opened now"
+OUTPUT_STANDING_NO_TOKEN = "The output holds no token"
 OUTPUT_TRIAL_NO = "No trial waits to be sent, and no answer of one is held."
 
 
@@ -5162,7 +5165,6 @@ INSTALLATION_SERVED_UNREAD = "The certificate this console serves could not be r
 INSTALLATION_AT = "Address"
 INSTALLATION_ENROLLED = "Endpoints enrolled"
 INSTALLATION_STEP = "Next step"
-INSTALLATION_STEP_START = "What was set here takes force at the service's next start"
 INSTALLATION_STEP_REQUEST = ("A request waits: take it to the organisation's authority, and bring the "
                              "certificate it gives")
 CERTIFICATE_BRING_ACT = "Bring the certificate the authority gave"

@@ -4,30 +4,36 @@ from its own cause and nothing where none does, a row of links, the sections in 
 act a closed part of its own section with the fields it had, open on the answer that refuses it, and what
 cannot be undone last and apart. H-1: the Outputs page and the Overview's step rest on one question, whether
 the output's token opens now. No alarm stands inside a closed part, no page gives a verdict of calm, and
-nothing of a second customer stands on a page of the first (rule 11). On SQLite and on each database that
-RAQIB2_TEST_DATABASES names. How the pages look is judged by no test."""
+nothing of a second customer stands on a page of the first (rule 11). Amendment AB (P15.8b): AB-1 to AB-7, what
+the review of these pages found. On SQLite and on each database that RAQIB2_TEST_DATABASES names. How the pages
+look is judged by no test."""
 
 import html
 import html.parser
+import os
 import re
 import time
 
 import pytest
+from cryptography.fernet import Fernet
 
 import server_fixtures as fx
 import test_overview
 from raqib2.server import installation, store, web, words
 from test_console_frame import about, between, body, css
 from test_endpoint_page import WHO, alpha, heard, url  # noqa: F401
-from test_installation import HOST, Made, console, page_of
+from test_installation import HOST, Bound, Made, console, kept_pair, page_of, unit_of
 from test_overview import VERDICT, said
 from test_server_provider import provider_installation
 from test_server_web import (PASSWORD, add_account, client, clock, escaped, fast_digests,  # noqa: F401
                              form_of, sign_in)
+from test_stores_p103 import keys   # noqa: F401
 
 EXACT = "2026-11-28 10:00:00 +00:00"
 YOU = ["mine", "code"]   # the block that ends each guarded act's form
 KEY = b"0" * 43 + b"="   # made up, of a key's form
+TOKEN = "a-made-up-token"
+ROLES = ("administrator", "analyst", "auditor")
 PAGES = ("/accounts", "/settings", "/output", "/record", "/installation")
 SECTIONS = {
     "/accounts": ["Accounts", "Add an account", "Change an account"],
@@ -332,20 +338,42 @@ def test_each_alarm_of_settings_stands_from_its_own_cause_and_leads_to_the_words
     s, tenant, at = alpha["store"], alpha["tenant"], alpha["clock"]
     _made, c = keyed(alpha, origin=None, key=None)   # a console with neither the key nor an address of its own
     text = page(c, "/settings")
-    assert standing(text) == [(words.SSO_STANDING_KEY, "#sso")]
-    assert escaped(words.SSO_NO_KEY) in section(text, "sso")
-    _made, c = keyed(alpha, origin=None)
-    text = page(c, "/settings")
-    assert standing(text) == [(words.SSO_STANDING_ORIGIN, "#sso")]
-    assert escaped(words.SSO_NO_ORIGIN) in section(text, "sso")
-    _made, c = keyed(alpha)
+    assert standing(text) is None   # AB-5: none is set, and the notice stands in its section alone
+    assert '<p class="notice alarm" role="status">%s</p>' % escaped(words.SSO_NO_KEY) in section(text, "sso")
+    _made, bare = keyed(alpha, origin=None)
+    text = page(bare, "/settings")
+    assert standing(text) is None
+    assert '<p class="notice alarm" role="status">%s</p>' % escaped(words.SSO_NO_ORIGIN) in section(text, "sso")
     s.sso_set(tenant, sso_held(), at(), WHO)
+    for seat, why in ((c, words.SSO_NO_KEY), (bare, words.SSO_NO_ORIGIN)):   # set: in the section's own words
+        text = page(seat, "/settings")
+        assert standing(text) == [(why, "#sso")] and escaped(why) in section(text, "sso")
+        assert text.count(escaped(why)) == 2
+    _made, c = keyed(alpha)
     assert standing(page(c, "/settings")) is None
     fx.tamper(url, lambda st: st.update(st.SSO).where(st.SSO.c.tenant == tenant).values(
         differs="its keys <moved>"))
     text = page(c, "/settings")
     assert standing(text) == [(words.SSO_DIFFERS, "#sso")]
     assert '<dd class="notice alarm">its keys &lt;moved&gt;</dd>' in section(text, "sso")
+
+
+def test_a_reading_token_s_failures_of_this_hour_stand_in_sight_in_its_row(alpha, url):  # noqa: F811
+    """AB-6: as in 0.29.0, for each role; and this hour's alone."""
+    at = alpha["clock"]
+    made, c = keyed(alpha)
+    token(c, "one"), token(c, "two")
+    hour = web.written(at.t // 3600 * 3600)
+    fx.tamper(url, lambda st: st.update(st.READ_TOKENS).where(st.READ_TOKENS.c.name == "one").values(
+        failures=4, failed_hour=hour))
+
+    def failures(seat):
+        rows = section(page(seat, "/settings"), "reading").split("<tbody>")[1].split("</tr>")[:-1]
+        shown = [said(re.sub(r"<details.*?</details>", "", row, flags=re.S)) for row in rows]
+        return {row.split()[0]: re.findall(r"Failures this hour: ([0-9]+)", row) for row in shown}
+    assert failures(c) == failures(seated_reader(alpha, made)) == {"one": ["4"], "two": ["0"]}
+    at.t += 3600
+    assert failures(keyed(alpha)[1]) == {"one": ["0"], "two": ["0"]}
 
 
 def test_the_sections_of_settings_hold_their_acts_and_a_token_made_stands_first_and_in_sight(
@@ -439,14 +467,17 @@ def test_each_alarm_of_outputs_stands_from_its_own_cause_and_the_step_of_the_ove
     assert standing(keyless) == [(words.OUTPUT_STANDING_KEY, "#output"), unopened]
     assert escaped(words.STARTED_OUTPUT_KEYLESS) in section(keyless, "output")
     assert step(bare) == ("not-here", words.STARTED_OUTPUT_KEYLESS, [])
-    for sealed in (fx.SEALED_KEY, "", made.seal_as(["cd" * 16, web.output.OWNER], "a-made-up-token")):
+    none = (words.OUTPUT_STANDING_NO_TOKEN, "#output")   # AB-4: none held is said as what it is
+    for sealed, line, why in (
+            (fx.SEALED_KEY, unopened, words.STARTED_OUTPUT_TOKEN), ("", none, words.STARTED_OUTPUT_NO_TOKEN),
+            (made.seal_as(["cd" * 16, web.output.OWNER], "a-made-up-token"), unopened,
+             words.STARTED_OUTPUT_TOKEN)):
         told(token=sealed)   # sealed by another key; none; and one sealed for another customer
         text = page(c, "/output")
-        assert standing(text) == [unopened]
-        assert escaped(words.STARTED_OUTPUT_TOKEN) in section(text, "output") and "a-made-up-token" not in text
-        assert step(c) == ("to-do", "%s %s" % (words.STARTED_OUTPUT_TOKEN, words.STARTED_OUTPUT_TOKEN_DO),
-                           ["/output"])
-        assert standing(page(seated_reader(alpha, made), "/output")) == [unopened]
+        assert standing(text) == [line]
+        assert escaped(why) in section(text, "output") and "a-made-up-token" not in text
+        assert step(c) == ("to-do", "%s %s" % (why, words.STARTED_OUTPUT_TOKEN_DO), ["/output"])
+        assert standing(page(seated_reader(alpha, made), "/output")) == [line]
     told(token=good, failures=1, failure="the collector answered 503", failed_at=at(), failing_since=at())
     assert standing(page(c, "/output")) == [("The last try to send failed", "#output")]
     told(failures=3)
@@ -464,6 +495,152 @@ def seated_reader(alpha, made):  # noqa: F811
     c = client(web_app(made), https=True)
     assert sign_in(c, "Alpha organisation", "alpha-auditor").status_code == 303
     return c
+
+
+# --- AB-1, AB-2, AB-4: an output whose token the organisation's own key opens, or does not ---
+
+@pytest.fixture
+def own(url, clock, keys):  # noqa: F811
+    """An organisation whose fields its own key seals, its output set: (its store, its tenant, start, its key's
+    file). start(factor): a console over it, started now, and a browser of each role signed in to it."""
+    s, factor = store.make(url), Fernet.generate_key()
+    tenant = store.new_tenant_id()
+    s.tenant_add(tenant, "Alpha organisation", web.now())
+    for role in ROLES:
+        add_account(s, tenant, "alpha-" + role, role)
+
+    def start(given=factor):
+        application = web.app(s, factor_key=given, keys=keys)
+        seats = {role: client(application) for role in ROLES}
+        for role, c in seats.items():
+            assert sign_in(c, "Alpha organisation", "alpha-" + role).status_code == 303
+        return application.console, seats
+    sealed = start()[0].seal_as([tenant, web.output.OWNER], TOKEN)
+    s.output_set(tenant, fx.output_settings("https://collector.example:8088", token=sealed), web.now(), WHO)
+    try:
+        yield s, tenant, start, os.path.join(keys, tenant + web.KEY_SUFFIX)
+    finally:
+        s.close()
+
+
+def held_token(url, tenant, token):
+    fx.tamper(url, lambda st: st.update(st.OUTPUTS).where(st.OUTPUTS.c.tenant == tenant).values(token=token))
+
+
+def test_the_frame_s_alarm_of_the_second_factors_keys_is_on_outputs_in_no_state_of_the_token(own, url):
+    """AB-1: the page's own finding has its own name. Each of the four states is reached, and is said."""
+    s, tenant, start, path = own
+    sealed = s.output(tenant)["token"]
+
+    def shown(got, why):
+        for role, c in got[1].items():
+            text = page(c, "/output")
+            assert '<p class="notice alarm" role="alert">%s</p>' % escaped(why) in section(text, "output"), role
+            assert escaped(words.FACTOR_KEYS_UNOPENED) not in text, (role, why)
+    shown(start(None), words.STARTED_OUTPUT_KEYLESS)   # the server's key not given
+    os.rename(path, path + ".aside")
+    shown(start(), words.STARTED_OUTPUT_KEY % store.WHY["key missing"])   # the customer's own key in trouble
+    os.rename(path + ".aside", path)
+    held_token(url, tenant, fx.SEALED_KEY)
+    shown(start(), words.STARTED_OUTPUT_TOKEN)   # sealed by another key
+    held_token(url, tenant, "")
+    shown(start(), words.STARTED_OUTPUT_NO_TOKEN)   # none held
+    held_token(url, tenant, sealed)
+    made, seats = start()
+    made.unopened = True   # found so at a start: said where it was in 0.29.0, and not here
+    assert escaped(words.FACTOR_KEYS_UNOPENED) in page(seats["administrator"], "/accounts")
+    assert escaped(words.FACTOR_KEYS_UNOPENED) not in page(seats["administrator"], "/output")
+
+
+def test_a_read_of_the_overview_or_of_outputs_writes_nothing_and_says_what_is_so_now(own, url):
+    """AB-2: a key in trouble at the start and put back since, another put in its place since, and one put back
+    whose identifier the directory does not hold. Each page read by each role: the findings, the installation's
+    record, the identifier kept, the key's files and the console's memory of keys are the same before and after.
+    The timer's road is what ends the alarm, as in 0.29.0 - and it opens the token where the page said it opens."""
+    s, tenant, start, path = own
+    sealed = s.output(tenant)["token"]
+
+    def kept(made):
+        folder = os.path.dirname(path)
+        files = {}
+        for name in sorted(os.listdir(folder)):
+            with open(os.path.join(folder, name), "rb") as handle:
+                files[name] = handle.read()
+        return {"findings": s.installation_findings(open_only=False), "record": s.installation_record(),
+                "its record": s.record(tenant), "identifier": s.customer_key(tenant), "files": files,
+                "keys": dict(made.customer_keys), "said": dict(made.keys_said)}
+
+    def read(made, seats, why):
+        """Each page by each role, twice; why: what they say the token's trouble is (None: it opens now)."""
+        before = kept(made)
+        for _n in range(2):
+            for role, c in seats.items():
+                text, first = page(c, "/output"), c.get("/overview").text
+                assert kept(made) == before, role
+                assert standing(text) == ([(words.OUTPUT_STANDING_TOKEN, "#output")] if why else None), role
+                assert (escaped(words.STARTED_OUTPUT_KEY.split("%s")[0]) in text) is bool(why), role
+                assert why is None or escaped(why) in section(text, "output"), role
+                if role == "administrator":
+                    assert test_overview.steps(first)[1] == (
+                        ("not-here", why, []) if why else ("done", words.STARTED_OUTPUT[0], []))
+        return before
+    missing = words.STARTED_OUTPUT_KEY % store.WHY["key missing"]
+    os.rename(path, path + ".aside")
+    made, seats = start()
+    before = read(made, seats, missing)
+    assert [(f["why"], f["ended"]) for f in before["findings"]] == [("key missing", None)] and before["keys"] == {}
+    os.rename(path + ".aside", path)   # put back, the same console running
+    read(made, seats, None)
+    said_ = escaped(words.key_missing(store.WHY["key missing"]))   # the key's alarm stands beside it
+    assert all(said_ in page(c, "/output") for c in seats.values())
+    for where in ("/overview", "/output"):
+        assert escaped(words.installation_findings(1)) in seats["administrator"].get(where).text
+    assert made.output_token(tenant, sealed) == TOKEN   # the timer's road: it ends the finding, and says so
+    after = kept(made)
+    assert after["findings"][0]["ended"] and len(after["record"]) == len(before["record"]) + 1
+    assert said_ not in page(seats["analyst"], "/output")
+    os.rename(path, path + ".aside")
+    made, seats = start()
+    assert web.factor_key_make(path)   # a trouble of another kind since the start: shown, and said by no page
+    before = read(made, seats, words.STARTED_OUTPUT_KEY % store.WHY["key another"])
+    assert [f["why"] for f in before["findings"] if f["ended"] is None] == ["key missing"]
+    assert made.output_token(tenant, sealed) is None and made.keys_said[tenant] == "key another"
+    os.remove(path)
+    fx.tamper(url, lambda st: st.delete(st.CUSTOMER_KEYS).where(st.CUSTOMER_KEYS.c.tenant == tenant))
+    made, seats = start()
+    read(made, seats, words.STARTED_OUTPUT_KEY % words.finding_why("sealed no key o1", store.WHY))
+    os.rename(path + ".aside", path)
+    assert read(made, seats, None)["identifier"] is None
+    assert made.output_token(tenant, sealed) == TOKEN and s.customer_key(tenant) is not None
+
+
+def test_where_the_output_holds_no_token_it_says_so_and_never_that_one_cannot_be_opened(own, url):
+    """AB-4: at the head, in the section, beside the field and in the Overview's step; and what else must be
+    mended before one can be set stands with it, with no link then (E-7, G-3)."""
+    s, tenant, start, path = own
+    none = words.STARTED_OUTPUT_NO_TOKEN
+
+    def shown(got, step, *others):
+        for role, c in got[1].items():
+            text = page(c, "/output")
+            assert standing(text) == [(line, "#output") for line in others + (words.OUTPUT_STANDING_NO_TOKEN,)]
+            part = section(text, "output")
+            assert '<dt>Token</dt><dd>%s</dd>' % escaped(words.OUTPUT_TOKEN_NONE) in part and escaped(none) in part
+            assert "token cannot be opened" not in text and "A token is set" not in text, role
+            assert escaped(words.OUTPUT_TOKEN_KEEP) not in text, role
+        first = got[1]["administrator"].get("/overview").text
+        assert "token cannot be opened" not in first and test_overview.steps(first)[1] == step
+        return got[1]["administrator"]
+    text = page(start()[1]["administrator"], "/output")
+    assert escaped(words.OUTPUT_TOKEN_KEEP) in text and escaped(words.OUTPUT_TOKEN_NONE) not in text
+    held_token(url, tenant, "")
+    c = shown(start(), ("to-do", "%s %s" % (none, words.STARTED_OUTPUT_TOKEN_DO), ["/output"]))
+    (act,) = [fields for act, _open, _head, fields in acts(page(c, "/output")) if act == "set"]
+    assert "token" in act and escaped(words.OUTPUT_SECRET) in page(c, "/output")
+    shown(start(None), ("not-here", "%s %s" % (none, words.STARTED_OUTPUT_NO_KEY), []), words.OUTPUT_STANDING_KEY)
+    os.rename(path, path + ".aside")
+    shown(start(), ("not-here", "%s %s" % (none, words.key_missing(store.WHY["key missing"])), []))
+    os.rename(path + ".aside", path)
 
 
 # --- AA-6: the Activity record ---
@@ -521,17 +698,17 @@ def test_a_break_of_the_record_stands_in_sight_as_an_alarm_and_a_time_that_is_no
 
 # --- AA-7: the installation ---
 
-def installed(url_, tmp_path, clock, **more):  # noqa: F811
-    """A console that serves a certificate of the tests' own, with two endpoints: (the store, its application,
-    its administrator's browser). Its certificates are made by the real clock's time."""
+def installed(url_, tmp_path, clock, serves=True, endpoints=2, **more):  # noqa: F811
+    """A console that serves a certificate of the tests' own (serves: False, none), with its endpoints: (the
+    store, its application, its administrator's browser). Its certificates are made by the real clock's time."""
     clock.t = time.time()
     s = store.make(url_)
     tenant = store.new_tenant_id()
     s.tenant_add(tenant, "Alpha organisation", web.now())
     add_account(s, tenant, "alpha-admin", "administrator")
-    for n in range(2):
+    for n in range(endpoints):
         s.endpoint_heard(tenant, "ep%d.example" % n, fx.ENGINE_VERSION, "none", [], web.now(), beat=3600)
-    application = console(tmp_path, s, Made(), **more)
+    application = console(tmp_path, s, Made() if serves else None, **more)
     c = page_of(application)
     assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
     return s, application, c
@@ -559,9 +736,9 @@ def test_the_head_of_the_installation_says_how_it_is_served_and_the_one_next_ste
         assert "-----BEGIN CERTIFICATE REQUEST-----" in section(text, "authority").split("<details")[0]
         assert [act for act, *_rest in acts(section(text, "authority"))] == ["certificate", "request"]
         assert done(c, act="address", listen="127.0.0.1:9443").status_code == 200
-        text = page(c, "/installation")   # one step: what waits for the next start alone
-        assert step.findall(at_once(text)) == [("restart", escaped(words.INSTALLATION_STEP_START))]
-        assert "127.0.0.1:9443" in section(text, "address")
+        text = page(c, "/installation")   # AB-3: the request's step stands; what waits for a start, in its section
+        assert step.findall(at_once(text)) == [("authority", escaped(words.INSTALLATION_STEP_REQUEST))]
+        assert "127.0.0.1:9443" in section(text, "address") and "next start" not in said(at_once(text))
         add_account(s, s.tenant_named("Alpha organisation"), "alpha-auditor", "auditor")
         other = page_of(application)
         assert sign_in(other, "Alpha organisation", "alpha-auditor").status_code == 303
@@ -583,6 +760,67 @@ def test_the_head_of_the_installation_says_how_it_is_served_and_the_one_next_ste
         text = page(c, "/installation")
         assert glance(text)["Served now"] == "Plain HTTP"
         assert escaped(words.INSTALLATION_SERVED_NONE) in at_once(text)
+    finally:
+        s.close()
+
+
+def test_the_head_says_no_step_that_waits_for_a_start_and_nothing_hides_the_step_of_a_request(
+        url, tmp_path, clock):  # noqa: F811
+    """AB-3: behind a proxy a pair kept is served by no start; after a start that fell back, what is kept is still
+    not in force. Each stands in its own section, under its own words; the head holds the request's step alone."""
+    origin, state, pair = "https://proxy.example", str(tmp_path / "state"), Made()
+    s, application, c = installed(url, tmp_path, clock, serves=False, origin=origin, restarts=True,
+                                  listen=("127.0.0.1", 8443))
+    asked = [("authority", escaped(words.INSTALLATION_STEP_REQUEST))]
+    try:
+        c = client(application, https=True)
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+
+        def shown(step, fell=False):
+            text = page(c, "/installation")
+            assert re.findall(r'<p>Next step: <a href="#([a-z]+)">([^<]*)</a></p>', at_once(text)) == step
+            assert ("Next step" in text) is bool(step) and "next start" not in said(at_once(text))
+            assert standing(text) == ([(words.INSTALLATION_STANDING_FELL, "#restart")] if fell else None)
+            restart = section(text, "restart")
+            assert "<h3>%s</h3>" % words.INSTALLATION_NEXT in restart and pair.fingerprint() in restart
+            return text
+        pid = kept_pair(state, pair)
+        held = dict(installation.DEFAULT, pair=pid, origin=origin)
+        unit = unit_of(origin=origin)
+        installation.settings_write(state, held)
+        got = application.console.started = installation.started(state, unit, bind=Bound())
+        assert words.START_PAIR_BEHIND in got.rules and got.cert is None and got.fell == []   # as after each start
+        shown([])
+        assert done(c, act="request", names=HOST, kind="ec-p256").status_code == 200
+        shown(asked)
+        held = dict(installation.settings_read(state), origin=None, listen="127.0.0.1:9443")
+        installation.settings_write(state, held)
+        with open(installation.pair_paths(state, pid)[1], "wb") as handle:   # its key cannot be read now
+            handle.write(b"no key")
+        got = installation.started(state, unit, bind=Bound(refused=["127.0.0.1:9443"]))
+        assert got.fell and got.sock == ("bound", "127.0.0.1:8443")
+        application.console.started = got
+        text = shown(asked, fell=True)
+        assert "%s: <span class=\"mono\">127.0.0.1:9443</span>" % words.INSTALLATION_NEXT in section(text, "address")
+        installation.settings_write(state, dict(held, pending=None))
+        shown([], fell=True)
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("count", (0, 1, 2))
+def test_no_endpoint_is_enrolled_stands_only_where_none_is(url, tmp_path, clock, count):  # noqa: F811
+    """AB-7: a console that serves no certificate hands nothing, and keeps no trust handed; the endpoints that are
+    enrolled are counted beside it."""
+    s, _application, c = installed(url, tmp_path, clock, serves=False, endpoints=count, listen=("127.0.0.1", 8443))
+    try:
+        text = page(c, "/installation")
+        assert glance(text)["Endpoints enrolled"] == str(count)
+        part = section(text, "trust")
+        assert (escaped(words.TRUSTS_HANDED_NONE) in part) is (count == 0)
+        assert ("No endpoint is enrolled" in text) is (count == 0)
+        assert escaped(words.TRUST_SELF_NONE) in part and escaped(words.TRUSTS_HANDED) not in part
+        assert "<p></p>" not in part and '<ul class="handed">' not in part
     finally:
         s.close()
 

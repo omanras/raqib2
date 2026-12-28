@@ -22,7 +22,7 @@
 <section class="part" id="output" aria-labelledby="output-head">
 {{ head(sections, "output") }}
 {% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
-{% if unopened %}<p class="notice alarm" role="alert">{{ unopened }}</p>{% endif %}
+{% if token_trouble %}<p class="notice alarm" role="alert">{{ token_trouble }}</p>{% endif %}
 {% if row %}
 <div class="held">
 <dl class="facts">
@@ -30,7 +30,7 @@
 {{ field(w.OUTPUT_FORM) }}<dd>{{ row.form_said }}</dd>
 {{ field(w.OUTPUT_KIND) }}<dd>{{ row.kind_said }}</dd>
 {{ field(w.OUTPUT_ADDRESS) }}<dd>{{ row.address }}{{ row.path }}</dd>
-{{ field(w.OUTPUT_TOKEN) }}<dd>{{ told(w.output_token_at, row.token_at|kept) }}</dd>
+{{ field(w.OUTPUT_TOKEN) }}<dd>{% if row.holds %}{{ told(w.output_token_at, row.token_at|kept) }}{% else %}{{ w.OUTPUT_TOKEN_NONE }}{% endif %}</dd>
 {{ field(w.OUTPUT_FROM) }}<dd>{{ row["from"] }}</dd>
 {{ field(w.OUTPUT_WAITING) }}<dd>{{ row.waiting }}</dd>
 {{ field(w.OUTPUT_SENT_AT) }}<dd>{{ row.sent_at|when(w.OUTPUT_NEVER_SENT) }}</dd>
@@ -55,7 +55,7 @@
 <label>{{ w.OUTPUT_FORM }}<select name="line_form">{% for f in forms %}<option value="{{ f }}"{% if row and row.form == f %} selected{% endif %}>{{ w.FORM_WORDS[f] }}</option>{% endfor %}</select></label>
 <label>{{ w.OUTPUT_KIND }}<select name="kind">{% for k in kinds %}<option value="{{ k }}"{% if row and row.kind == k %} selected{% endif %}>{{ w.KIND_WORDS[k] }}</option>{% endfor %}</select></label>
 <label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="400" autocomplete="off" spellcheck="false" value="{{ (row.address ~ row.path) if row else '' }}"></label>
-<label>{% if row %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_SECRET }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
+<label>{% if row and row.holds %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_SECRET }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
 <label>{{ w.OUTPUT_INDEX }}<input name="index" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.index if row else '' }}"></label>
 <label>{{ w.OUTPUT_SOURCE }}<input name="source" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.source if row else '' }}"></label>
 <label>{{ w.OUTPUT_SOURCETYPE }}<input name="sourcetype" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.sourcetype if row else '' }}"></label>

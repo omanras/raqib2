@@ -1058,9 +1058,19 @@ class Console:
         self.key_said(tenant, None)
         return held
 
-    def key_read(self, tenant, make):
+    def key_seen(self, tenant):
+        """ADR-0029 AB-2: the key a customer's sealed field would be opened by now, for a page that only shows
+        what is so - the one in this console's memory, as the timer that sends takes it, else read from its file
+        and judged as customer_sealer judges it; and nothing said, made, kept or put into that memory. None where
+        its key is not made yet; KeyMissing where it is in trouble."""
+        with self.keys_lock:
+            held = self.customer_keys.get(tenant)
+        return held if held is not None else self.key_read(tenant, False, keep=False)
+
+    def key_read(self, tenant, make, keep=True):
         """A-9: the customer's key read from its file and judged by the identifier the directory keeps - made only
-        where none was ever made (no identifier kept, and no file), and its identifier kept at its making."""
+        where none was ever made (no identifier kept, and no file), and its identifier kept at its making. keep:
+        False (key_seen) keeps no identifier where the directory holds none; the judgement is the same."""
         path = os.path.join(self.keys, tenant + KEY_SUFFIX)
         kept = self.store.customer_key(tenant)
         if not os.path.lexists(path):
@@ -1081,7 +1091,7 @@ class Console:
             raise KeyMissing("key unreadable") from None
         made = key_id_of(data)
         if kept is None:   # made now, or made before the directory kept identifiers: kept from here on
-            kept = self.store.customer_key_set(tenant, made)
+            kept = self.store.customer_key_set(tenant, made) if keep else made
         if kept != made:
             raise KeyMissing("key another")
         return Fernet(data)
@@ -1201,29 +1211,34 @@ class Console:
         return words.key_missing(words.finding_why(why, store.WHY)) if why else None
 
     def token_unopened(self, tenant, sealed):
-        """ADR-0029 F-3, G-3, H-1: whether the token of a customer's output opens now - read as the timer that
-        sends reads it (output_token), by the Outputs page and by the Overview's step alike, and never from
-        what was found at the console's start. None where it does; else (why, in words; whether to set the
-        token again, on the Outputs page, is what mends it): the server's key not given, or the customer's own
-        key in trouble, is mended by whoever runs the server; a token that the key read now does not open is
-        set again."""
-        if self.sealer is None:
-            return words.STARTED_OUTPUT_KEYLESS, False
-        if self.output_token(tenant, sealed) is not None:
-            return None
-        why = None
-        if self.keys is not None:
+        """ADR-0029 F-3, G-3, H-1, AB-2: whether the token of a customer's output opens now - by the key the timer
+        that sends would open it with (key_seen), for the Outputs page and the Overview's step alike; a read:
+        nothing is said, made or kept by it. None where it does; else (why, in words; whether to set the token
+        again, on the Outputs page, is what mends it): the server's key not given, or the customer's own key in
+        trouble, is mended by whoever runs the server; a token that the key read now does not open is set
+        again. AB-4: where no token is held it says so, and never that one cannot be opened."""
+        sealer, why = self.sealer, None
+        if sealer is not None and self.keys is not None:
             try:
-                none = self.customer_sealer(tenant) is None   # C-14: none is made while a sealed field is held
-                if none and sealed:
+                sealer = self.key_seen(tenant)
+                if sealer is None and sealed:   # C-14: none is made while a sealed field is held
                     why = words.counted_why("sealed no key", {"o": 1})
-                elif none:   # no token is held: another sealed field may be, as was found before
+                elif sealer is None:   # no token is held: another sealed field may be, as was found before
                     with self.keys_lock:
                         why = self.keys_said.get(tenant)
             except KeyMissing as exc:
                 why = exc.args[0]
-        if why is not None:
-            return words.STARTED_OUTPUT_KEY % words.finding_why(why, store.WHY), False
+        trouble = words.finding_why(why, store.WHY) if why is not None else None
+        if not sealed:   # what else must be mended before one can be set is said with it
+            more = words.STARTED_OUTPUT_NO_KEY if self.sealer is None else (
+                words.key_missing(trouble) if trouble is not None else None)
+            return " ".join(filter(None, (words.STARTED_OUTPUT_NO_TOKEN, more))), more is None
+        if self.sealer is None:
+            return words.STARTED_OUTPUT_KEYLESS, False
+        if trouble is not None:
+            return words.STARTED_OUTPUT_KEY % trouble, False
+        if self.opened_by(sealer, [tenant, output.OWNER], sealed) is not None:
+            return None
         return words.STARTED_OUTPUT_TOKEN, True
 
     def output_private_ok(self, tenant):
@@ -1254,6 +1269,11 @@ class Console:
                 return None
             if sealer is None:   # no key made for it: nothing of it was sealed by one
                 return None
+        return self.opened_by(sealer, owner, sealed)
+
+    @staticmethod
+    def opened_by(sealer, owner, sealed):
+        """The value sealed for owner, where sealer opens it and it is that owner's; else None."""
         try:
             said = json.loads(sealer.decrypt(sealed.encode("ascii")).decode("utf-8"))
         except (InvalidToken, ValueError, UnicodeError):
@@ -3926,7 +3946,8 @@ class Console:
         return self.page("output.html", seat, "output", status, row=output_shown(row), may=may,
                          sealed=self.sealer is not None, message=message, tone=tone, forms=store.OUTPUT_FORMS,
                          kinds=store.DESTINATION_KINDS, sections=words.OUTPUT_SECTIONS,   # ADR-0029 AA-5
-                         refused_act=act if status != 200 else None, unopened=unopened[0] if unopened else None,
+                         refused_act=act if status != 200 else None,
+                         token_trouble=unopened[0] if unopened else None,   # AB-1: a name the frame does not read
                          ago=ago_of(row["sent_at"], seconds(now())) if row is not None else None,
                          standing=output_standing(row, self.sealer is not None, unopened))
 
@@ -5154,7 +5175,7 @@ class Console:
     def trusts_handed(self, settings, count):
         """A-2: the trusts the installation has handed to machines - those kept; where none is kept and endpoints are
         enrolled (an installation made before this number), the unit's own certificate, as its way asks - and the one
-        handed now; each once. Empty where no endpoint is enrolled."""
+        handed now; each once. Empty where no endpoint is enrolled, or where none is kept and none handed now."""
         if not count:
             return []
         entries = list(settings["handed"])
@@ -5505,22 +5526,18 @@ class Console:
         elif s["before"]:
             before = installation.facts_of(installation.pair_paths(self.state, s["before"])[0])
         served = installation.facts_of(self.cert) if self.cert else None
-        next_pair, pair_waits = None, False
+        next_pair = None
         if s["pair"] and (not self.cert or installation.pair_paths(self.state, s["pair"])[0] != self.cert):
             next_pair = installation.facts_of(installation.pair_paths(self.state, s["pair"])[0])
-            pair_waits = True
         way = machine.way_of(self.facts) if self.facts else None
         count = self.endpoints_once(memo)
         handed = [installation.entry_shown(e) for e in self.trusts_handed(s, count)]
         now_ = self.trust_entry()   # ADR-0014 B-0 (P4.4): the trusts kept, each with what it stood on and since when
         kept = [dict(installation.entry_shown(e), id=trust_kept_id(e), in_force=now_ is not None and (
             now_["way"], now_["pem"]) == (e["way"], e["pem"])) for e in s["handed"]]
-        # ADR-0029 AA-7: the one next step - what was set and waits for the next start; else, to who may act on
-        # it, a request that waits for its certificate; None where neither stands
-        waits = pair_waits or (s["listen"] and s["listen"] != self.listen_now()) or (
-            s["origin"] is not None and (s["origin"] or None) != self.origin)
-        step = ((words.INSTALLATION_STEP_START, "restart") if waits else
-                (words.INSTALLATION_STEP_REQUEST, "authority") if pending and may else None)
+        # ADR-0029 AA-7, AB-3: the one next step - to who may act on it, a request that waits for its certificate.
+        # What is kept and is not in force is said in its own section alone: a start may not bring it
+        step = (words.INSTALLATION_STEP_REQUEST, "authority") if pending and may else None
         fell = self.started.fell if self.started else []
         found = ((self.state is None, words.INSTALLATION_STANDING_STATE, "authority"),
                  (unread, words.INSTALLATION_STANDING_UNREAD, "restart"),
@@ -5814,6 +5831,7 @@ def output_shown(row):
             "sent_at": row["sent_at"], "failures": row["failures"], "failure": row["failure"] or "",
             "failed_at": row["failed_at"], "failing_since": row["failing_since"],
             "next_try": written(row["next_try"] / 1000.0) if row["next_try"] else None,
+            "holds": bool(row["token"]),   # AB-4: whether a token is held, and never the token
             "waiting": words.output_waiting(row["waiting"]["events"], row["waiting"]["findings"],
                                             row["waiting"]["record"]) if row["waiting"] else words.OUTPUT_WAITING_OFF,
             "from": words.output_from(row["events_mark"], row["findings_mark"], row["record_mark"]),
@@ -6001,11 +6019,12 @@ def ago_of(at, t):
 
 def output_standing(row, sealed, unopened):
     """ADR-0029 AA-5: each alarm that stands for the organisation's output now, [(one line, the section that
-    says it whole)]: the server's key not given (sealed), its token that does not open (token_unopened), and
-    its failures in a row. [] where none stands, and then nothing is said of it: no word of calm (Amendment
-    G)."""
+    says it whole)]: the server's key not given (sealed), its token that does not open (token_unopened) or is
+    not held (AB-4), and its failures in a row. [] where none stands, and then nothing is said of it: no word of
+    calm (Amendment G)."""
     failures = row["failures"] if row is not None else 0
-    found = ((not sealed, words.OUTPUT_STANDING_KEY), (unopened, words.OUTPUT_STANDING_TOKEN),
+    found = ((not sealed, words.OUTPUT_STANDING_KEY),
+             (unopened, words.OUTPUT_STANDING_TOKEN if row and row["token"] else words.OUTPUT_STANDING_NO_TOKEN),
              (failures, words.output_standing_failures(failures)))
     return [(line, "output") for stands, line in found if stands]
 
@@ -6013,11 +6032,11 @@ def output_standing(row, sealed, unopened):
 def settings_standing(held, why, more):
     """ADR-0029 AA-4: each alarm that stands for the Settings page now, [(one line, the section that says it
     whole)]: the provider's addresses changed (held: single sign-on as the store holds it, or None), why it
-    cannot be set or turned on here (the page's own words, or None), and more reading tokens held than are
-    listed. [] where none stands, and then nothing is said of it: no word of calm (Amendment G)."""
+    cannot be set or turned on here (the section's own sentence, or None) - only where it is set (AB-5) - and
+    more reading tokens held than are listed. [] where none stands, and then nothing is said of it: no word of
+    calm (Amendment G)."""
     found = ((held and held["differs"], words.SSO_DIFFERS, "sso"),
-             (why == words.SSO_NO_KEY, words.SSO_STANDING_KEY, "sso"),
-             (why == words.SSO_NO_ORIGIN, words.SSO_STANDING_ORIGIN, "sso"),
+             (held and why, why, "sso"),
              (more, words.READ_STANDING_MORE, "reading"))
     return [(line, section) for stands, line, section in found if stands]
 

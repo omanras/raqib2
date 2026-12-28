@@ -699,7 +699,8 @@ def test_an_output_whose_token_the_organisation_s_own_key_cannot_open_is_not_don
     the installation stands at the page's head, and no word of calm beneath it. H-1: the step rests on whether
     the token opens now, never on what was found at the console's start: put back while the console runs, it is
     done; with a key that is another, or none for a sealed token, it is not, and says why; and where the key
-    reads well and does not open the token, or none is held, it leads to where the token is set again."""
+    reads well and does not open the token, or none is held (AB-4: and then it says so), it leads to where the
+    token is set again."""
     s, factor = store.make(url), Fernet.generate_key()
     try:
         tenant = store.new_tenant_id()
@@ -741,11 +742,12 @@ def test_an_output_whose_token_the_organisation_s_own_key_cannot_open_is_not_don
         os.rename(path + ".aside", path)
         _console, c = console()
         assert steps(c.get("/overview").text)[1] == done
-        for token in (fx.SEALED_KEY, ""):   # sealed by another key; and none
+        for token, why in ((fx.SEALED_KEY, words.STARTED_OUTPUT_TOKEN),   # sealed by another key; and none:
+                           ("", words.STARTED_OUTPUT_NO_TOKEN)):          # AB-4, said as what it is
             fx.tamper(url, lambda st, token=token: st.update(st.OUTPUTS).where(
                 st.OUTPUTS.c.tenant == tenant).values(token=token))
             assert steps(c.get("/overview").text)[1] == ("to-do", "%s %s" % (
-                words.STARTED_OUTPUT_TOKEN, words.STARTED_OUTPUT_TOKEN_DO), ["/output"])
+                why, words.STARTED_OUTPUT_TOKEN_DO), ["/output"])
             assert test_output.set_output(c, clock).status_code == 200
             assert steps(c.get("/overview").text)[1] == done
     finally:

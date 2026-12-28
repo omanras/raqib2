@@ -174,8 +174,10 @@
 <dt>{{ w.INSTALLATION_ENDPOINTS }}</dt><dd>{{ count }}</dd>
 </dl>
 </div>
-<p>{% if handed %}{{ w.TRUSTS_HANDED }}{% else %}{{ w.TRUSTS_HANDED_NONE }}{% endif %}</p>
-{% if handed %}<ul class="handed">{% for h in handed %}<li>{{ w.TRUST_WAYS[h.way] }} - {{ h.since|when(w.HANDED_UNIT) }}{% if h.marks %} - <span class="mono">{{ h.marks | join(", ") }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if handed %}<p>{{ w.TRUSTS_HANDED }}</p>
+<ul class="handed">{% for h in handed %}<li>{{ w.TRUST_WAYS[h.way] }} - {{ h.since|when(w.HANDED_UNIT) }}{% if h.marks %} - <span class="mono">{{ h.marks | join(", ") }}</span>{% endif %}</li>{% endfor %}</ul>
+{% elif not count %}<p>{{ w.TRUSTS_HANDED_NONE }}</p>
+{% endif %}
 <p>{{ w.TRUST_SAID }}</p>
 {% if may and state %}
 <div class="acts listed">

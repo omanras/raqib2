@@ -123,9 +123,8 @@
 {% endif %}
 {{ field(w.READ_COLUMNS[6]) }}<dd>{{ r.quiet }}</dd>
 {{ field(w.READ_COLUMNS[8]) }}<dd>{{ r.hour }}</dd>
-{{ field(w.READ_COLUMNS[9]) }}<dd>{{ r.failures }}</dd>
 </dl>
-</details></td><td data-label="{{ w.READ_COLUMNS[10] }}"><span title="{{ w.READ_STATES[r.state] }}"><span class="state{% if r.state == 'live' %} active{% endif %}">{{ w.READ_PLAIN[r.state] }}</span></span></td><td data-label="{{ w.READ_COLUMNS[5] }}">{{ r.kinds|join(", ") }}</td><td data-label="{{ w.READ_COLUMNS[7] }}">{{ r.used|when(w.READ_NEVER_USED) }}{% if r.unused %} - {{ r.unused }}{% endif %}</td><td data-label="{{ w.READ_COLUMNS[4] }}">{{ r.ends|when }}{% if may_end and r.state in ("live", "past") %}<form method="post" action="/settings"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="read_end"><input type="hidden" name="token" value="{{ r.id }}"><button type="submit">{{ w.READ_FORM_END }}</button></form>{% endif %}</td></tr>
+</details></td><td data-label="{{ w.READ_COLUMNS[10] }}"><span title="{{ w.READ_STATES[r.state] }}"><span class="state{% if r.state == 'live' %} active{% endif %}">{{ w.READ_PLAIN[r.state] }}</span></span></td><td data-label="{{ w.READ_COLUMNS[5] }}">{{ r.kinds|join(", ") }}</td><td data-label="{{ w.READ_COLUMNS[7] }}">{{ r.used|when(w.READ_NEVER_USED) }}{% if r.unused %} - {{ r.unused }}{% endif %} <span class="also">{{ w.READ_COLUMNS[9] }}: {{ r.failures }}</span></td><td data-label="{{ w.READ_COLUMNS[4] }}">{{ r.ends|when }}{% if may_end and r.state in ("live", "past") %}<form method="post" action="/settings"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="read_end"><input type="hidden" name="token" value="{{ r.id }}"><button type="submit">{{ w.READ_FORM_END }}</button></form>{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>
