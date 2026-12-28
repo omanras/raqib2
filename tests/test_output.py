@@ -403,6 +403,43 @@ def test_the_page_says_what_leaves_before_it_is_on_and_the_token_is_sealed_and_n
     s.close()
 
 
+def test_the_words_beside_the_button_say_what_setting_the_output_does_and_promise_no_silence(url, clock):
+    """ADR-0029 V-2: each thing the sentence says, and the store's own doing of it."""
+    s, tenant, _application, c = console(url)
+    says = words.DOES["output.set"]
+    first, second = "https://collector.example:8088", "https://other.example:8088"
+    assert '<div class="does"><p>%s</p><button type="submit">%s' % (escaped(says), words.OUTPUT_SAVE) in (
+        c.get("/output").text)
+    assert "nothing does" not in says and "sending stops" in says
+    assert "each line of the administrators' record" in words.OUTPUT_WHAT_LEAVES   # what the box says was read
+
+    def told():   # by the timer's pass: the destination before, once; then the change takes effect
+        row = s.output(tenant)
+        s.output_told(tenant, row["told_seq"], clock(), "taken", True)
+        assert s.output(tenant)["told"] is None   # once
+        return row["told"]["address"]
+    s.record_add(tenant, "alpha-admin", "a line kept before", clock())
+    assert set_output(c, clock, address=first, beginning="on").status_code == 200
+    assert "with From the beginning ticked what the server kept before now goes too" in says
+    row = s.output(tenant)
+    assert (row["events_mark"], row["findings_mark"], row["record_mark"]) == (0, 0, 0)
+    assert row["told"] is None   # none was on before
+    assert "given another address, form, kind of destination or trust, is told of that change once, at the " \
+           "address it had" in says
+    assert set_output(c, clock, address=second).status_code == 200
+    assert s.output(tenant)["address"] == second and told() == first
+    assert set_output(c, clock, address=second, line_form=store.FORM_OCSF).status_code == 200
+    assert told() == second
+    assert "an output that is on and is turned off" in says   # rule 4: turned off is no silence either
+    assert set_output(c, clock, address=second, line_form=store.FORM_OCSF, enabled=None).status_code == 200
+    assert s.output(tenant)["enabled"] == 0 and told() == second
+    assert set_output(c, clock, address=first, enabled=None).status_code == 200
+    assert s.output(tenant)["told"] is None   # one that is off is told nothing
+    assert set_output(c, clock, address=first).status_code == 200   # on again, from now: not what was before
+    assert s.output(tenant)["record_mark"] > 0 and "goes to this address from now on" in says
+    s.close()
+
+
 def test_an_analyst_and_an_auditor_see_its_state_and_never_the_token_and_set_nothing(url, clock):
     s, tenant, application, c = console(url)
     set_output(c, clock)

@@ -20,7 +20,7 @@
 <form method="post" action="/second-factor" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="off">
-{{ guard(w, not seat.provider, true, code=w.FACTOR_CODE) }}
+{{ guard(w, not seat.provider, true, code=w.FACTOR_CODE, provider=seat.provider) }}
 {{ does(w.DOES["second-factor.off"], w.FACTOR_TURN_OFF) }}
 </form>
 </section>
@@ -40,7 +40,7 @@
 <form method="post" action="/second-factor" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="begin">
-{{ guard(w, not seat.provider, code=false) }}
+{{ guard(w, not seat.provider, code=false, provider=seat.provider) }}
 {{ does(w.DOES["second-factor.begin"], w.FACTOR_BEGIN) }}
 </form>
 {% endif %}

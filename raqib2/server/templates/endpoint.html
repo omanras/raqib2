@@ -42,9 +42,9 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="move">
-<label>{{ w.GROUP }}<select name="group">{% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
-{{ reason(w) }}
-{{ guard(w) }}
+<label>{{ w.GROUP }}<select name="group">{% for g in groups %}<option value="{{ g.id }}"{% if typed("move", "group") == g.id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
+{{ reason(w, typed("move", "reason")) }}
+{{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["endpoint.move"], w.MOVE_DO) }}
 </form>
 </details>

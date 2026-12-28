@@ -139,15 +139,15 @@
 <td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
 <td data-label="{{ w.POLICY }}">{{ plain_state(r.policy.state, w) }}{% if r.policy.not_policy %} <span class="also tone-alarm">{{ plain_state("alarm", w) }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}{% if r.policy.refused and r.policy.state != "refused" %} <span class="also tone-alarm">{{ plain_state("alarm", w) }} {{ w.refused_shown(r.policy.refused.word) }}</span>{% endif %}</td>
 <td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ plain_state("break", w) }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ plain_state("whole", w) }}{% endif %}</td>
-<td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ plain_state("unwatched", w, w.places_in_sight(r.unwatched)) }}</span>{% endif %}</td>
+<td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ plain_state("unwatched", w, w.places_in_sight(r.unwatched)) }}</span>{% endif %}{% if r.unsaid %} <span class="also">{{ plain_state("unsaid", w, w.PLACES_UNSAID_SHOWN) }}</span>{% endif %}</td>
 </tr>
 {% endmacro %}
 {% macro reason(w, given="") %}<label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off"{% if given %} value="{{ given }}"{% endif %}></label>{% endmacro %}
-{# ADR-0029 U-2: the one block that ends every guarded act's form: the person's own password again, and their code; the server's guard (web.py, guarded) reads the two by these names. need, need_code: the browser asks for it before it sends; most: a code's bound in the field; code: the label of its own, or false: no code is asked #}
-{% macro guard(w, need=false, need_code=false, most=none, code=none) %}
+{# ADR-0029 U-2: the one block that ends every guarded act's form: the person's own password again, and their code; the server's guard (web.py, guarded) reads the two by these names. need, need_code: the browser asks for it before it sends; most: a code's bound in the field; code: the label of its own, or false: no code is asked; provider (V-5): the person who reads it comes by the organisation's provider, and is told what is asked of them #}
+{% macro guard(w, need=false, need_code=false, most=none, code=none, provider=false) %}
 <fieldset class="confirm-you">
 <legend>{{ w.CONFIRM_YOU }}</legend>
-<p>{{ w.CONFIRM_YOU_SAYS }}</p>
+<p>{% if provider %}{{ w.CONFIRM_YOU_PROVIDER }}{% else %}{{ w.CONFIRM_YOU_SAYS }}{% endif %}</p>
 <label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if need %} required{% endif %} autocomplete="current-password"></label>
 {% if code is not sameas false %}
 <label>{{ code or w.FACTOR_ASKED }}<input name="code"{% if need_code %} required{% endif %}{% if most %} maxlength="{{ most }}"{% endif %} autocomplete="one-time-code" spellcheck="false"></label>

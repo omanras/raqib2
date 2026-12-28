@@ -14,9 +14,9 @@
 <form method="post" action="/groups" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="make">
-<label>{{ w.GROUP_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-{{ reason(w) }}
-{{ guard(w) }}
+<label>{{ w.GROUP_NAME }}<input name="name" value="{{ typed("make", "name") }}" required maxlength="200" autocomplete="off"></label>
+{{ reason(w, typed("make", "reason")) }}
+{{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["groups.make"], w.MAKE_GROUP_DO) }}
 </form>
 </details>

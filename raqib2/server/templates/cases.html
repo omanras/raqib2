@@ -4,7 +4,7 @@
 <form method="post" action="/cases" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <h2>{{ w.CASE_MAKE }}</h2>
-<label>{{ w.CASE_NAME }} <input name="name" maxlength="200" required autocomplete="off"></label>
+<label>{{ w.CASE_NAME }} <input name="name" value="{{ typed("make", "name") }}" maxlength="200" required autocomplete="off"></label>
 <button type="submit">{{ w.CASE_MAKE_DO }}</button>
 </form>
 {% endif %}

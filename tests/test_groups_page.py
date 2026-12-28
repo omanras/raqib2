@@ -43,6 +43,14 @@ def document(**more):
     return policy.canonical(policy.form(dict(policy.empty(), **more)))
 
 
+def judging(alpha, tmp_path):
+    """The console's own closed folder: on a database server a policy is judged there (K-8 q-2), and a console
+    that was given none makes no policy."""
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    alpha["app"].console.state = str(state)
+
+
 def section(text, key):
     return between(text, '<section class="part%s" id="%s" aria-labelledby="%s-head">' % (
         " apart" if key == "remove" else "", key, key), "</section>")
@@ -134,6 +142,27 @@ def test_a_row_is_a_group_with_its_endpoints_its_policy_and_what_they_say_of_it(
     assert not VERDICT.search(said(body(text)))
     for fixed in ("GROUPS_INTRO", "POLICY_STATES_SAID"):
         assert escaped(getattr(words, fixed)) in about(text)
+
+
+def test_one_that_says_its_rules_are_not_the_policy_s_is_counted_apart_and_never_up_to_date(
+        alpha):  # noqa: F811
+    first, word = stocked(alpha)
+    for name, why in (("f-changed.example", store.NOT_POLICY_SAID),
+                      ("g-changed.example", store.NOT_POLICY_BEFORE)):
+        heard(alpha, name, policy_=word, places=WATCHED, said=takes(
+            refused={"policy": word, "why": why + "a <made-up> why", "cut": False}))
+    c, all_ = alpha["client"], group_at(store.ALL)
+    for path in ("/groups", all_, "/fleet"):
+        assert c.get(path).status_code == 200
+    cells, _more, row = groups(c.get("/groups").text)["all"]   # V-4: first, the alarm's mark; e-kept as before
+    assert cells[3] == ("2 say its rules in force are not the policy's 1 refused it 1 out of date "
+                        "1 report none 2 up to date")
+    assert '<span title="%s"><span class="state state-alarm">2 say its rules' % words.STATES["alarm"] in row
+    assert ("Alarm", words.group_refused(4), "#endpoints") in standing(c.get(all_).text)
+    alpha["store"].endpoint_move(alpha["tenant"], "g-changed.example", HELD, alpha["clock"](), WHO)
+    rows = groups(c.get("/groups").text)   # one alone; in a group whose policy it does not hold, out of date
+    assert rows["all"][0][3].startswith("1 says its rules in force are not the policy's 1 refused it")
+    assert rows["held"][0][3] == "1 out of date"
 
 
 def test_making_a_group_is_one_closed_part_at_the_head_open_on_the_answer_that_refuses_it(alpha):  # noqa: F811
@@ -238,6 +267,8 @@ def test_the_links_lead_to_the_sections_in_the_order_they_are_used_and_no_word_i
     _first, word = stocked(alpha)
     text = alpha["client"].get(group_at(store.ALL)).text
     links = between(text, '<nav class="links" aria-label="%s">' % words.SECTIONS_SAID, "</nav>")
+    unsaid = rows_of(text, "fleet members")["d-older.example"]["cells"]["Cannot see"]   # V-7
+    assert unsaid.endswith(words.PLACES_UNSAID_SHOWN)
     assert re.findall(r'<a href="#([^"]*)">([^<]*)</a>', links) == SECTIONS == list(words.GROUP_SECTIONS)
     assert re.findall(r'<section class="part[a-z ]*" id="([^"]*)"', text) == [key for key, _head in SECTIONS]
     assert re.findall(r'<h2 id="([a-z]*)-head"[^>]*>([^<]*)</h2>', text) == SECTIONS
@@ -378,6 +409,123 @@ def test_its_history_is_paged_in_its_own_part_which_is_open_there(alpha, monkeyp
     assert held[0] in table and held[1] not in table
     past = section(alpha["client"].get(group_at(store.ALL) + "&before=1").text, "policy")
     assert escaped(words.POLICY_HISTORY_PAST) in past and escaped(words.POLICY_HISTORY_NONE) not in past
+
+
+def test_a_copy_names_the_group_whose_policy_is_replaced_beside_its_button_and_in_its_confirmation(
+        alpha, tmp_path):  # noqa: F811
+    judging(alpha, tmp_path)
+    s, tenant, c, at = alpha["store"], alpha["tenant"], alpha["client"], alpha["clock"]
+    _first, word = stocked(alpha)
+    here = group_at(store.ALL)
+    text = c.get(here).text
+    part = section(text, "policy")
+    before, copying = part.split("<h3>%s</h3>" % escaped(words.GROUP_COPY))
+    changing = before.split("<h3>%s</h3>" % words.GROUP_CHANGE)[1]   # V-3: the line stands over these alone
+    assert escaped(words.GROUP_CHANGE_SAYS) in changing and [act for act, *_rest in acts(changing)] == [
+        "switch", "threshold", "add", "remove-rule", "beat", "back"]
+    assert [act for act, *_rest in acts(copying)] == ["copy"]
+    assert escaped(words.GROUP_CHANGE_SAYS) not in copying
+    does = '<div class="does"><p>%s</p><button type="submit">%s</button></div>'
+    others = [g for g in s.group_list(tenant) if g["id"] != store.ALL]
+    assert len(others) == 2
+    assert does % (escaped(words.group_copies("all", others)), words.POLICY_COPY_DO) in copying
+    assert "group chosen here is replaced" in words.group_copies("all", others)
+    s.group_remove(tenant, LAB, at(), WHO)   # one other is left: it is that one, by its name
+    copying = section(c.get(here).text, "policy").split("<h3>%s</h3>" % escaped(words.GROUP_COPY))[1]
+    assert escaped('The policy of the group "held" is replaced') in copying
+    s.group_add(tenant, GONE, "not <said>", at(), WHO)
+    heard(alpha, "g-says-nothing.example")
+    s.endpoint_move(tenant, "g-says-nothing.example", GONE, at(), WHO)
+    given = {"act": "copy", "group": GONE, "reason": "a trial", "mine": PASSWORD}
+    asked = c.post(here, data=dict(given, form=form_of(c.get(here))))
+    assert asked.status_code == 409 and s.policy(tenant, GONE) is None
+    part = between(asked.text, '<section class="asked" aria-labelledby="asked">', "</section>")
+    assert "<p>%s</p>" % escaped(words.group_copy_confirms("all", "not <said>")) in part
+    assert does % (escaped(words.group_copied("all", "not <said>")), words.PLACE_CONFIRM) in part
+    assert escaped(words.DOES["group.confirm"]) not in part   # "the group's": this page's group is not changed
+    value = re.search(r'name="confirm" value="([^"]*)"', part).group(1)
+    done = c.post(here, data=dict(given, form=form_of(asked), confirm=value))
+    held = {g["id"]: g["word"] for g in s.group_list(tenant)}
+    assert done.status_code == 200 and escaped(words.policy_made("not <said>", held[GONE])) in done.text
+    copied = s.policy(tenant, GONE)
+    assert held[store.ALL] == word and (copied["kind"], copied["from_word"]) == ("copy", word)
+    assert policy.places_of(policy.read(copied["document"])) == {("linux", "deeds"): PLACE}
+    own = c.post(here, data={"form": form_of(asked), "act": "notices", "level": "high", "places": "always",
+                             "reason": "a trial", "mine": PASSWORD})   # this group's own: as it was
+    part = between(own.text, '<section class="asked" aria-labelledby="asked">', "</section>")
+    assert own.status_code == 409 and escaped(words.DOES["group.confirm"]) in part and "is replaced" not in part
+
+
+def test_the_link_beneath_a_refusal_leads_to_a_part_of_the_page_or_is_not_there(
+        alpha, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)   # refused on purpose: held is the answer, not its wait
+    stocked(alpha)
+    c, led = alpha["client"], {}
+    for gid in (store.ALL, LAB, HELD):
+        form = form_of(c.get(group_at(gid)))
+        for act in web.Console.GROUP_ACTS:
+            for mine in ("not it", PASSWORD):
+                if mine == PASSWORD and act in ("rename", "remove", "add", "beat", "notices", "switch", "copy"):
+                    continue   # what these would change is not this test's
+                got = c.post(group_at(gid), data={"form": form, "act": act, "mine": mine, "number": "9"})
+                assert got.status_code in (400, 403), (act, got.status_code)
+                to = re.findall(r'<a href="#(act-[a-z-]*)">%s</a>' % words.FORM_AGAIN, got.text)
+                stands = 'id="act-%s"' % act in got.text
+                assert to == (["act-" + act] if stands else []), (gid, act)
+                opened = re.findall(r'<details class="opens"([^>]*) open>', got.text)
+                assert opened == ([' id="act-%s"' % act] if stands else []), (gid, act)
+                led.setdefault(act, set()).add(stands)
+    both = {"rename", "remove", "remove-rule", "back", "copy", "place-change", "place-remove"}
+    assert {act for act, seen in led.items() if seen == {True, False}} == both == set(web.Console.GROUP_ACTS_AT)
+    assert all(seen == {True} for act, seen in led.items() if act not in both)
+
+
+def typed_in(text, act):
+    """What the fields of an act's part hold: {name: its value; a list's chosen one, None where none is}."""
+    (part,) = [whole for mark, _open, _head, _fields, whole in acts(text) if mark == act]
+    held = {name: html.unescape(value) for name, value in re.findall(
+        r'<input name="([a-z]+)"[^>]*? value="([^"]*)"', part)}
+    for name, options in re.findall(r'<select name="([a-z]+)">(.*?)</select>', part):
+        held[name] = (re.findall(r'<option value="([^"]*)" selected>', options) or [None])[0]
+    return held, part
+
+
+def test_a_refused_act_gives_back_what_was_typed_and_never_the_password_or_the_code(
+        alpha, monkeypatch, tmp_path):  # noqa: F811
+    judging(alpha, tmp_path)
+    monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)
+    c = alpha["client"]
+    stocked(alpha)
+    here, odd = group_at(store.ALL), 'a "<b>&\' name'
+    secret, code = "not the password at all", "not-a-code"
+    given = {"add": {"id": odd, "title": odd, "when": "program", "values": "vagrant, <b>", "severity": "low",
+                     "fires": odd, "quiet": odd},
+             "switch": {"rule": "HOST-RHYTHM", "status": "on"},
+             "threshold": {"rule": "HOST-RHYTHM", "name": odd, "value": "4"},
+             "place-add": {"label": odd, "system": "windows", "path": odd, "names": "leave"},
+             "place-change": {"place": "linux:deeds", "path": odd, "names": "leave"},
+             "notices": {"level": "none", "places": "level"}, "copy": {"group": HELD}, "back": {"number": "1"},
+             "beat": {"beat": "90"}}
+    for act, fields in given.items():
+        want = dict(fields, reason="why " + odd)
+        got = c.post(here, data=dict(want, act=act, form=form_of(c.get(here)), mine=secret, code=code))
+        assert got.status_code == 403, act
+        held, part = typed_in(got.text, act)
+        assert {name: held.get(name) for name in want} == want, act
+        assert secret not in got.text and code not in got.text, act
+        assert odd not in got.text and "why " + escaped(odd) in part   # escaped, in the act's own form
+        for other in given:   # and in no other: each holds what it held
+            if other != act:
+                assert not typed_in(got.text, other)[0].get("reason"), (act, other)
+        clean = c.get(here).text   # of that request alone
+        assert escaped(odd) not in clean and not typed_in(clean, act)[0].get("reason")
+    made = c.post("/groups", data={"form": form_of(c.get("/groups")), "act": "make", "name": odd, "reason": odd,
+                                   "mine": secret, "code": code})
+    assert made.status_code == 403 and secret not in made.text and code not in made.text
+    assert made.text.count('value="%s"' % escaped(odd)) == 2 and odd not in made.text
+    done = c.post(here, data={"form": form_of(c.get(here)), "act": "beat", "beat": "90", "reason": odd,
+                              "mine": PASSWORD})   # done: nothing is given back
+    assert done.status_code == 200 and typed_in(done.text, "beat")[0] == {"beat": ""}
 
 
 # --- U-7: it fits the page, by the stylesheet's own words ---

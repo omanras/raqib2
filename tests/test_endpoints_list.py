@@ -241,10 +241,12 @@ def test_a_row_shows_six_things_and_the_rest_in_its_more_each_value_the_page_sho
     shown = "2026-11-28 10:00:00 +00:00"
     assert rows["a-server.example"]["cells"] == {
         "State": "Reporting", "Endpoint": "a-server.example", "Last heard": "3 min ago " + shown,
-        "Policy": "Out of date", "Record": "Record broken 2 breaks", "Cannot see": "2 named"}
+        "Policy": "Out of date", "Record": "Record broken 2 breaks",
+        "Cannot see": "2 named Protected places not said"}   # V-7: it never said them
     assert rows["b-quiet.example"]["cells"] == {
         "State": "Silent", "Endpoint": "b-quiet.example", "Last heard": "3 min ago " + shown,
-        "Policy": "No policy", "Record": "Record intact", "Cannot see": "nothing named"}
+        "Policy": "No policy", "Record": "Record intact",
+        "Cannot see": "nothing named Protected places not said"}
     assert rows["c-refused.example"]["cells"]["Policy"] == "Policy refused"
     more = rows["a-server.example"]["more"]
     assert list(more) == ["Host name", "Reaches the console from", "System", "Reports every", "Engine", "Group",
@@ -766,7 +768,10 @@ def test_a_place_not_watched_stands_in_sight_in_cannot_see_with_its_mark_and_nev
     rows = rows_of(text)
     seen = {name: row["cells"]["Cannot see"] for name, row in rows.items()}
     assert seen == {"a-two.example": "1 named Places not watched: 2", "b-whole.example": "nothing named",
-                    "c-unsaid.example": "nothing named"}
+                    "c-unsaid.example": "nothing named " + words.PLACES_UNSAID_SHOWN}
+    told = re.search(r'<td data-label="Cannot see">(.*?)</td>', rows["c-unsaid.example"]["row"], re.S).group(1)
+    assert '<span title="%s"><span class="state state-unsaid">%s</span></span>' % (   # V-7: in sight, its mark
+        escaped(words.STATES["unsaid"]), words.PLACES_UNSAID_SHOWN) in told
     cell = re.search(r'<td data-label="Cannot see">(.*?)</td>', rows["a-two.example"]["row"], re.S).group(1)
     assert '<span title="%s"><span class="state state-unwatched">' % words.STATES["unwatched"] in cell
     assert "quiet" not in cell   # nor inside "More" alone: that says it too

@@ -24,15 +24,15 @@
 <form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="withdraw"><input type="hidden" name="tenant" value="{{ r.tenant }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>
 <td><form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="enter"><input type="hidden" name="role" value="auditor"><input type="hidden" name="tenant" value="{{ r.tenant }}"><button type="submit">{{ w.ENTER_AUDITOR }}</button></form></td>
 <td><form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="enter"><input type="hidden" name="role" value="administrator"><input type="hidden" name="tenant" value="{{ r.tenant }}">
-<label>{{ w.REASON }}<input name="reason" required maxlength="1000"></label>
+<label>{{ w.REASON }}<input name="reason" value="{{ typed("enter", "reason", row=r.tenant) }}" required maxlength="1000"></label>
 {{ guard(w, true, true) }}
 {{ does(w.DOES["provider.enter"], w.ENTER_ADMIN) }}</form></td>
 <td><form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="private"><input type="hidden" name="tenant" value="{{ r.tenant }}">
-<label><input type="checkbox" name="allowed" value="on"{% if r.private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
+<label><input type="checkbox" name="allowed" value="on"{% if typed("private", "allowed", r.private, row=r.tenant) %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
 {{ guard(w, true, true) }}
 {{ does(w.DOES["provider.private"], w.PRIVATE_DO, w.PRIVATE_ALLOWED) }}</form>
 <form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="sso_private"><input type="hidden" name="tenant" value="{{ r.tenant }}">
-<label><input type="checkbox" name="allowed" value="on"{% if r.sso_private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
+<label><input type="checkbox" name="allowed" value="on"{% if typed("sso_private", "allowed", r.sso_private, row=r.tenant) %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
 {{ guard(w, true, true) }}
 {{ does(w.DOES["provider.sso_private"], w.SSO_PRIVATE_DO, w.SSO_PRIVATE_ALLOWED) }}</form></td></tr>{% endif %}
 {% endfor %}
@@ -48,8 +48,8 @@
 <form method="post" action="/provider" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="customer">
-<label>{{ w.CUSTOMER_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.CUSTOMER_SUFFIX }}<input name="suffix" maxlength="32" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.CUSTOMER_NAME }}<input name="name" value="{{ typed("customer", "name") }}" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.CUSTOMER_SUFFIX }}<input name="suffix" value="{{ typed("customer", "suffix") }}" maxlength="32" autocomplete="off" spellcheck="false"></label>
 {{ guard(w, true, true) }}
 {{ does(w.DOES["provider.customer"], w.ADD_CUSTOMER) }}
 </form>
@@ -95,7 +95,7 @@
 <form method="post" action="/provider" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="{{ act }}">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="184" autocomplete="off"></label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed(act, "name") }}" required maxlength="184" autocomplete="off"></label>
 {{ guard(w, true, true) }}
 {{ does(w.DOES["provider." ~ act], w.REMOVE_OPERATOR_DO if act == "remove" else w.RESET) }}
 </form>

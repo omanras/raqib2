@@ -7,8 +7,10 @@ list's chosen value, the button that is pressed - and what a person types is hel
 console must answer as that act answers, in that act's own words. Each `<form` of the templates is counted, and
 one that no state here reaches turns the test red. On the way each guarded form is held to U-2 - its own fields,
 then the one block that asks who it is, what the act changes, and its button - and is sent once with a password
-that is not right, whose answer is held to U-3. No browser runs here: what one does is written in Browser and
-Form, from the rules of HTML. On SQLite alone: a form is the same whatever database is beneath."""
+that is not right, whose answer is held to U-3 and to V-8: what was typed stands in it, and no secret of it. A
+form that is only read is not held as sent (V-6), and the block is read as the person it is shown to (V-5). No
+browser runs here: what one does is written in Browser and Form, from the rules of HTML. On SQLite alone: a form
+is the same whatever database is beneath."""
 
 import html
 import html.parser
@@ -31,7 +33,8 @@ from test_installation import HOST, Made, console, moment, page_of
 from test_server_provider import KEY, MADE, code_now, provider_installation, source, turn_on, typed as signed
 from test_server_web import (FACTOR_KEY, HTTP, PASSWORD, add_account, client, clock, escaped,  # noqa: F401
                              fast_digests, fill, first_run, made, sign_in)
-from test_sso_console import ORIGIN, lifted  # noqa: F401
+from test_sso_console import ORIGIN, lifted, person  # noqa: F401
+from test_sso_console import installation as signed_on, signed as by_provider
 from test_windows_console import CONSOLE, console_with_windows
 
 DAY = "2026-11-28"   # the tests' day, by their clock
@@ -189,10 +192,11 @@ class Page:
         return one
 
 
-def shaped(form):
-    """U-2, U-3: what of a guarded form is not as each is: its own fields first; then once, and last, the block
-    that asks who it is - its head, its one sentence, the password and the code; then what the act changes, and
-    the button that does it, named for it."""
+def shaped(form, says=words.CONFIRM_YOU_SAYS):
+    """U-2, U-3, V-5 (says: the block's sentence, to the person who reads it): what of a guarded form is not as
+    each is: its own fields first; then once, and last, the block that asks who it is - its head, its one
+    sentence, the password and the code; then what the act changes, and the button that does it, named for
+    it."""
     order = form.order
     if [said for kind, said in order if kind == "legend"].count(words.CONFIRM_YOU) != 1:
         return ["the block stands not once"]
@@ -200,7 +204,7 @@ def shaped(form):
     asks = [part for part in order[at + 1:] if part[0] == "input"]
     whole = [("input", "mine"), ("input", "code")]
     wrong = [] if asks in (whole, whole[:1]) else ["it asks %s" % asks]
-    if order[at + 1] != ("p", words.CONFIRM_YOU_SAYS) or order[at + 2:at + 2 + len(asks)] != asks:
+    if order[at + 1] != ("p", says) or order[at + 2:at + 2 + len(asks)] != asks:
         wrong.append("the block is not whole: %s" % order[at:])
     ends = order[at + 2 + len(asks):]
     kinds, said = [kind for kind, _said in ends], [text for _kind, text in ends]
@@ -537,7 +541,6 @@ class Walk:
         for form in page.forms:
             if form.guarded:
                 self.wrong += [(page.url, form.mark, which(form), why) for why in shaped(form)]
-            self.reached.setdefault(form.mark, set()).add(which(form))
             if (form.template, which(form)) not in ACTS:
                 self.wrong.append((page.url, form.mark, which(form), "no act of the console's is known by it"))
                 continue
@@ -568,7 +571,7 @@ class Walk:
         if form.guarded:
             self.refused(b, page, form, button, act, dict(given, mine="not the password at all"))
         got = b.send(page, form, given, button)
-        self.reached[form.mark].add(act)
+        self.reached.setdefault(form.mark, set()).add(act)   # V-6: sent, and here alone
         why = self.judged(one, form, dict({f["name"]: f["value"] for f in form.fields}, **given), got)
         if why:
             self.wrong.append((page.url, form.mark, act, b.address(page, form), got.status_code, why))
@@ -578,14 +581,56 @@ class Walk:
 
     def refused(self, b, page, form, button, act, given):
         """U-3: the same with a password that is not right: said at the head, in sight, and the form at hand."""
+        given = self.filled_up(form, given)
         got = b.send(page, form, given, button)
         said = head_of(got.text)
         if got.status_code != 403 or said not in (words.OWN_PASSWORD_WRONG, words.ENTER_REFUSED):
             self.wrong.append((page.url, form.mark, act, got.status_code, "refused, it says %r" % said))
         again = [f for f in Page(got).forms if (f.mark, which(f)) == (form.mark, which(form)) and (
-            f.held("system"), f.held("confirm")) == (form.held("system"), form.held("confirm"))]
+            f.held("system"), f.held("confirm"), f.held("tenant")) == (
+                form.held("system"), form.held("confirm"), form.held("tenant"))]
         if not form.held("confirm") and (not again or again[0].closed):
             self.wrong.append((page.url, form.mark, act, "refused, its form is not in sight again"))
+        elif again:
+            self.given_back(b, page, form, button, act, given, again[0], got.text)
+
+    @staticmethod
+    def filled_up(form, given):
+        """V-8: a field that is left as it stands shows nothing of being given back: what the act does not say
+        is typed too - a word where a text is empty, a list's last choice, a box the other way (not the one of
+        two that exclude each other)."""
+        given = dict(given)
+        for f in form.fields:
+            name = f["name"]
+            if name in given or name == "code" or f.get("hidden"):
+                continue
+            if f["kind"] in ("text", "textarea") and not f["value"]:
+                given[name] = ("typed in " + name)[:f["most"]]
+            elif f["kind"] == "select":
+                given[name] = f["options"][-1]
+            elif f["kind"] == "checkbox" and name != "unset":
+                given[name] = not f["ticked"]
+        return given
+
+    def given_back(self, b, page, form, button, act, given, again, text):
+        """V-8: the form of the answer holds what was typed in its own fields, and nothing of a secret."""
+        sent = dict(b.entries(form, dict(b.own(form), **given), button))
+        for f in again.fields:
+            name = f["name"]
+            if f["kind"] in ("hidden", "submit") or f.get("hidden"):
+                continue
+            if f["kind"] == "password" or name in ("code", "key"):
+                held, wanted = f["value"], ""
+                if name != "code" and sent.get(name) and sent[name] in html.unescape(text):
+                    self.wrong.append((page.url, form.mark, act, name, "a secret typed is on the page again"))
+            elif f["kind"] == "checkbox":
+                held, wanted = f["ticked"], name in sent
+            else:
+                held = f["chosen"] if f["kind"] == "select" else f["value"]
+                held, wanted = re.sub(r"\r\n|\r|\n", "\r\n", held), sent[name]
+            if held != wanted:
+                self.wrong.append((page.url, form.mark, act, name,
+                                   "refused, it holds %r, not %r" % (held, wanted)))
 
     def judged(self, one, form, given, got):
         """None where the console answered as the act answers; else what it said instead."""
@@ -895,3 +940,65 @@ def test_every_form_of_the_console_sent_as_a_browser_sends_it_is_answered_as_its
     assert held == set(reached), sorted(held ^ set(reached))   # each form of the templates, and none unknown
     done = {(mark.split(" ")[0], act) for mark, acts in reached.items() for act in acts}
     assert set(ACTS) <= done, sorted(set(ACTS) - done)
+
+
+def test_a_form_that_is_only_read_is_not_held_as_sent(marks, tmp_path, clock):  # noqa: F811
+    """V-6: a walk that leaves an act out has not reached its form, and the walk's own account says so."""
+    s, code, application = made(fx.sqlite_url(tmp_path))
+    c = client(application)
+    assert first_run(c, code).status_code == 200
+    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    b, reached = Browser(c, clock, name="alpha-admin"), {}
+    walk = Walk(reached, [], s=s, tenant=s.tenant_named("Alpha organisation"))
+    walk.visit(b, b.open("/groups"), skip=("make",))
+    assert reached == {}   # its form was read, and the frame's too: none was sent
+    walk.visit(b, b.open("/groups"))
+    walk.whole()
+    assert {mark.split(" ")[0]: done for mark, done in reached.items()} == {"groups.html": {"make"}}
+    s.close()
+
+
+def test_the_block_tells_a_person_who_comes_by_the_provider_what_is_asked_of_them(
+        marks, lifted, tmp_path, clock, monkeypatch):  # noqa: F811
+    """V-5: their own pages, each guarded form read: no word of a password they do not have, the way that is
+    asked in its place - which stands at the page's head, for each act of the page - and the fields as they
+    were; beside them, on the same console, one who signs in by a password reads the sentence of a password."""
+    monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)
+    p = stand.Provider(tmp_path)
+    p.now = lambda: web.seconds(web.now())
+    try:
+        got = signed_on(fx.sqlite_url(tmp_path), clock, p)
+        s, tenant = got["store"], got["tenant"]
+        person(s, tenant, role="administrator")
+        for number, name in ((1, "Open"),):
+            assert s.case_make(tenant, name, clock(), "alpha-admin", lambda n: "a case made") == number
+        s.group_add(tenant, LAB, "lab", clock(), WHO)
+        lately(s, tenant, clock(), "alpha-endpoint.example")
+        c, _answer = by_provider(got["app"], p)
+        read = 0
+        page = Page(c.get("/second-factor"))
+        for form in [f for f in page.forms if f.guarded]:
+            assert shaped(form, words.CONFIRM_YOU_PROVIDER) == [], form.mark
+            read += 1
+        s.factor_begin(tenant, "person", fx.SEALED_KEY, clock())
+        s.factor_confirm(tenant, "person", 1, ["%064x" % n for n in range(store.SPARE_CODES)], clock(), (
+            "person", "on"))
+        for path in ("/second-factor", "/accounts", "/output", "/settings", "/groups", "/group?id=" + LAB,
+                     "/endpoint?name=alpha-endpoint.example", "/case?n=1", "/enrolment", "/installation"):
+            theirs, own = Page(c.get(path)), Page(got["admin"].get(path))
+            assert (theirs.status, own.status) == (200, 200), path
+            links = set(re.findall(r'href="/sign-in/oidc/start\?fresh=([a-z_.-]+)"', theirs.text))
+            for form in [f for f in theirs.forms if f.guarded]:
+                assert shaped(form, words.CONFIRM_YOU_PROVIDER) == [], (path, form.mark, shaped(form))
+                acts = {b_["value"] for b_ in form.buttons if b_["name"] == "act"} or {which(form)}
+                assert all(any(link.endswith("." + (act or "add")) or act == "" and link.endswith(".export")
+                               for link in links) for act in acts), (path, form.mark, acts, links)
+                read += 1
+            assert escaped(words.CONFIRM_YOU_SAYS) not in theirs.text, path
+            for form in [f for f in own.forms if f.guarded]:
+                assert shaped(form) == [], (path, form.mark)
+            assert escaped(words.CONFIRM_YOU_PROVIDER) not in own.text, path
+        assert read >= 25
+        s.close()
+    finally:
+        p.close()
