@@ -1071,3 +1071,34 @@ task after. Taken under D-17, the commander's to overrule.
   the order of its sections; its alarms in sight and in no closed part; a refused act's part open with the
   refusal at the head; the tables' widths as tests/test_endpoint_page.py holds them. For Search: a filter of the
   closed part set opens it; the empty answer's words.
+
+## Amendment AE - P15.9 reviewed REDO: a class shared with a report's row; a case's rows (2026-12-29)
+
+P15.9 (36f7f50) made the five pages of Investigate anew behind the gate green both ways on the rig (2895 tests
+on SQLite; 3871 with PostgreSQL in three parts). A fresh reviewer found the forms, the guard, the reads and the
+tenants sound, and one must (docs/review/2026-12-29-P15.9.md). The Table sent forms in a browser on the rig and
+found them sound, and nothing past the edge at 420. Taken under D-17, the commander's to overrule; by Z-1 each
+ruling mends what was found and adds nothing:
+
+- AE-1 (MUST 1: the stylesheet's rule is bound to Search). The rule made for Search's closed filters, and the
+  one beside it for a span's form, name Search's own parts and reach no other page: a report's row of "others"
+  is a table's row as in 0.30.0, on Reports and on the provider's reports. A test holds it by the stylesheet and
+  the templates: no rule this task added styles a class that a template outside the five pages gives.
+- AE-2 (finding 2: what left sight on a case comes back). On a case's page the reason a line breaks its record,
+  a protected place's label and an unreadable line's own text stand in sight, as in 0.30.0 and as Search and the
+  timeline show them. The test's helper says what is so.
+- AE-3 (finding 3: what the export does stays beside it). The export's bounds, and that each export is said in a
+  finding of the server's own which leaves by the output where it is on, stand beside the act, as AD-4 said.
+  What an archive proves and does not stays in "About this page".
+- AE-4 (finding 4). A collection that holds lines, read past its last, is not said to hold none: it says what
+  the other sections say past their end. The paper names the sentence.
+- AE-5 (finding 6). The walk of forms proves the timeline's form by something that stands only where a span was
+  read.
+- AE-6 (AD-2 corrected: the Table's error). AD-2 said Search is sent by GET. It is posted, and has been since
+  ADR-0016 A-8, so that what is searched for never stands in an address; the builder kept it so, by AD-7, and
+  was right. AC-1 was a day old when the Table wrote AD-2 without reading the form. AD-5's "by GET" of Reports
+  is so.
+- AE-7 (as built, and carried). The rows of lines on these pages are the Alerts list's rows, and a state's exact
+  word stands in the mark's title as it does there: as built. Carried: open cases before closed over the whole
+  list (q-2), with the store's task; "Close it again here to confirm" before anyone has asked (q-3, 0.30.0's);
+  links that open a page at its top (q-4, with N-4); finding 5.
