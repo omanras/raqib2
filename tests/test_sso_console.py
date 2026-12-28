@@ -85,7 +85,8 @@ def installation(url_, clock, p, roles=None, **more):
     assert sign_in(admin, "Alpha organisation", "alpha-admin").status_code == 303
     key, _spare = turn_on(admin, clock)
     marked = act(admin, clock, "/accounts", key, act="way", name="alpha-admin", glass="on")
-    assert escaped(words.BREAK_GLASS_DONE) in marked.text
+    assert escaped(words.BREAK_GLASS_DONE) in marked.text, (   # Z-3: it says what the page said
+        marked.status_code, NOTICE.findall(marked.text))
     sso_on(admin, clock, key, p, roles=roles, **more)
     return {"store": s, "tenant": tenant, "app": application, "admin": admin, "key": key}
 
@@ -309,10 +310,12 @@ def test_the_three_addresses_stand_on_the_page_and_on_the_page_that_asks_their_c
     assert all(address.startswith(provider.issuer + "/") for address in wanted) and len(set(wanted)) == 3
     page = admin.get("/settings").text
     assert addresses(page, "sso-now") == wanted and "sso-found" not in page
+    moved = [address + "/new" for address in wanted]   # AA-1: the provider names others now, each of the three
+    provider.document.update(zip(("authorization_endpoint", "token_endpoint", "jwks_uri"), moved))
     asked = act(admin, clock, "/settings", key, act="sso_discover", issuer=provider.issuer,
                 trust=provider.trust)
     assert asked.status_code == 200 and CONFIRMED.search(asked.text)
-    assert addresses(asked.text, "sso-found") == addresses(asked.text, "sso-now") == wanted
+    assert addresses(asked.text, "sso-found") == moved and addresses(asked.text, "sso-now") == wanted
     for text in (page, asked.text):
         assert "built-in method" not in text and " object at 0x" not in text
     s.close()

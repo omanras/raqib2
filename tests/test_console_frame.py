@@ -417,8 +417,14 @@ def test_what_an_act_does_stands_in_sight_before_its_act_and_not_in_the_closed_p
 
 
 def test_what_leaves_stands_in_sight_for_every_role_the_output_on_or_off_and_with_no_key(url, clock):
-    """ADR-0029 C-2: in the notice it had, at the page's head; and in the form that turns it on, as before."""
+    """ADR-0029 C-2, AA-5: in the notice it had, whole and in sight, beneath the page's head and its links
+    alone - before every act of the page and in no closed part; and in the form that turns it on, as before."""
     said = '<p class="notice alarm">%s</p>' % escaped(words.OUTPUT_WHAT_LEAVES)
+
+    def in_sight(text):
+        before = body(text).split(said, 1)[0]
+        return re.findall(r'<section class="([a-z-]+)"', before) == ["at-once", "part"] and not re.search(
+            r"<details|<form|<h2(?! id=\"leaves-head\")", before)
     s, tenant, application, c = test_output.console(url)
     try:
         for role in ("analyst", "auditor"):
@@ -432,13 +438,13 @@ def test_what_leaves_stands_in_sight_for_every_role_the_output_on_or_off_and_wit
                 assert test_output.set_output(c, clock).status_code == 200 and s.output(tenant)["enabled"] == 1
             for role, reader in readers.items():
                 text = reader.get("/output").text
-                assert body(text).lstrip().startswith(said) and said not in about(text), (role, on)
+                assert in_sight(text) and said not in about(text), (role, on)
                 assert text.count(escaped(words.OUTPUT_WHAT_LEAVES)) == (2 if role == "administrator" else 1)
         monkey = web.app(s, factor_key=None)   # the server's key not given
         keyless = client(monkey)
         assert sign_in(keyless, "Alpha organisation", "alpha-auditor").status_code == 303
         text = keyless.get("/output").text
-        assert body(text).lstrip().startswith(said) and escaped(words.OUTPUT_NO_KEY) in body(text)
+        assert in_sight(text) and escaped(words.OUTPUT_NO_KEY) in body(text)
     finally:
         s.close()
 

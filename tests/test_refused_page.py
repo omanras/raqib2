@@ -12,7 +12,6 @@ import re
 
 import pytest
 
-import needs
 import server_fixtures as fx
 from raqib2.server import policy, store, web, words
 from test_server_provider import code_now, provider_installation
@@ -85,6 +84,10 @@ REFUSED = (
     ("/accounts", None, {"act": "way", "name": ODD, "glass": "on"}, True),
     ("/accounts", None, {"act": "remove", "name": ODD, "again_name": ODD + "x"}, True),
     ("/accounts", None, {"act": "require", "required": "on"}, False),
+    ("/accounts", None, {"act": "role", "name": ODD, "role": "auditor"}, True),   # AA-9: and the next three
+    ("/accounts", None, {"act": "unbind", "name": ODD}, True),
+    ("/accounts", None, {"act": "reset", "name": ODD}, True),
+    ("/output", None, {"act": "trial"}, False),
     ("/enrolment", None, {"act": "make", "hours": "719999", "uses": "77"}, True),
     ("/cases", None, {"name": " " + ODD}, True),
     (ASKED, "/case", {"act": "collect", "case": "1", "endpoint": ODD, "since": ODD, "until": ODD,
@@ -143,12 +146,13 @@ def the_same_after(c, refused):
 def test_the_page_after_a_refusal_is_the_page_before_it_but_for_its_notice_and_its_open_part(
         settled, monkeypatch):
     monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)   # refused on purpose: held is the answer, not its wait
-    assert the_same_after(settled["client"], REFUSED) >= 54
+    assert the_same_after(settled["client"], REFUSED) >= 61
 
 
-@needs.zones
 def test_the_page_after_the_time_s_refusal_is_the_page_before_it(settled):
-    """Y-3: the act that names a zone: a zone that is none, and one that is, with a day that is none."""
+    """The act that names a zone: a zone that is none, and one that is, with a day that is none. On a machine
+    that holds no data of time zones the act is refused in words too, on the same page (Z-2: Y-3's mark is
+    off)."""
     assert the_same_after(settled["client"], (
         ("/settings", None, {"act": "time", "zone": ODD, "week": "friday"}, True),
         ("/settings", None, {"act": "time", "zone": "Asia/Muscat", "week": "typedByAPerson"}, True))) == 4
@@ -228,16 +232,23 @@ def test_no_sentence_stands_beneath_an_answer_whatever_it_says(settled, monkeypa
     told_alone(unsure, words.STORE_ACT_NOT_KNOWN, 400, c.get("/groups"))
 
 
-def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_is_told_what_happened(
+def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_reads_the_act_s_own_words_alone(
         url, clock, capsys, monkeypatch):  # noqa: F811
-    """The review's own case: the first customer is left before the second one's record is written, and that
-    write fails, or the session is moved meanwhile: the act's own words stand at the head, and no other."""
+    """AA-1: the review's own case, the entry itself run each time and nothing of it played: the first customer
+    is left, and then the second one's own store refuses the line of the entry; or another entry of the same
+    session is written at the very moment the first is left, and this one is refused for it. In both the first
+    was left in the act that was refused, and the operator is not in the second. What the words then say of
+    that is 0.28.0's (Z-4: a task of its own): held here is that they stand alone."""
     p = provider_installation(url, clock, capsys)
     s, op = p["store"], p["op"]
     try:
-        s.customer_add(store.new_tenant_id(), "Beta organisation", "beta", clock(), store.digest_of("a code"),
-                       web.written(clock.t + 3600))
-        alpha, beta = s.tenant_named("Alpha organisation"), s.tenant_signing("beta")
+        for name in ("Beta organisation", "Gamma organisation"):
+            s.customer_add(store.new_tenant_id(), name, name.split(" ")[0].lower(), clock(),
+                           store.digest_of(name), web.written(clock.t + 3600))
+        alpha = s.tenant_named("Alpha organisation")
+        beta, gamma = s.tenant_signing("beta"), s.tenant_signing("gamma")
+        entered, gone = words.record_entered("op-one", "administrator", "a reason"), words.record_left(
+            "op-one", "administrator")
 
         def enter(tenant):
             got = op.post("/provider", data={
@@ -246,22 +257,38 @@ def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_is_told_w
             clock.t += web.STEP
             return got
 
-        def left():
-            return [r["what"] for r in s.record(alpha)].count(words.record_left("op-one", "administrator"))
-        for number, (why, said, status) in enumerate((
-                (store.StoreError("its store takes no write"), words.ENTER_NOT_WRITTEN, 503),
-                (None, words.ENTER_MOVED, 409)), 1):
-            assert enter(alpha).status_code == 303
-            with monkeypatch.context() as other:
-                whole = store.Stores.operator_enter_one
+        def lines(tenant):
+            held = [r["what"] for r in s.record(tenant)]
+            return held.count(entered), held.count(gone)
+        digest = store.digest_of(op.cookies.get(web.SESSION_COOKIE).partition(".")[2])
+        whole, refusing = store.Store.record_add, []
 
-                def entering(self, digest, operator, tenant, *given, **named):
-                    whole(self, digest, operator, alpha, *given, **named)   # so far as it goes: one is left
-                    if why is not None:
-                        raise why
-                    return False
-                other.setattr(store.Stores, "operator_enter_one", entering)
-                told_alone(enter(beta), said, status, op.get("/provider"))
-            assert left() >= number   # something was changed, and no sentence for every act can say it was not
+        def record_add(self, tenant, *given, **named):   # Beta's own store: it takes no write
+            if tenant == beta:
+                refusing.append(tenant)
+                raise store.StoreError("its store takes no write")
+            return whole(self, tenant, *given, **named)
+        assert enter(alpha).status_code == 303 and s.operator_session(digest)["tenant"] == alpha
+        before = lines(alpha)
+        with monkeypatch.context() as other:
+            other.setattr(store.Store, "record_add", record_add)
+            answer = enter(beta)
+        assert refusing == [beta] and lines(alpha) == (before[0], before[1] + 1)   # left, by this very act
+        assert s.operator_session(digest)["tenant"] is None and lines(beta) == (0, 0)
+        told_alone(answer, words.ENTER_NOT_WRITTEN, 503, op.get("/provider"))
+        leaving, moved = store.Stores.operator_leave, []
+
+        def left_and_moved(self, *given, **named):
+            got = leaving(self, *given, **named)
+            moved.append(self._directory.bind(digest, "op-one", gamma, "auditor", None))   # the other entry
+            return got
+        assert enter(alpha).status_code == 303
+        before = lines(alpha)
+        with monkeypatch.context() as other:
+            other.setattr(store.Stores, "operator_leave", left_and_moved)
+            answer = enter(beta)
+        assert moved == [True] and lines(alpha) == (before[0], before[1] + 1)
+        assert s.operator_session(digest)["tenant"] == gamma and lines(beta) == (0, 0)
+        told_alone(answer, words.ENTER_MOVED, 409, op.get("/provider"))
     finally:
         s.close()

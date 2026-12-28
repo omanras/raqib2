@@ -1,24 +1,55 @@
 {% extends "base.html" %}
+{% from "parts.html" import field, plain_state, head, alarms, links %}
 {% block body %}
-{% if not rows %}
-<p class="notice calm">{{ w.RECORD_NONE }}</p>
-{% elif problems %}
-<div class="notice alarm" role="alert"><span class="state state-break">{{ w.STATES["break"] }}</span> {{ w.RECORD_BROKEN }}
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
+{% if rows %}
+<dl class="glance-row">
+<div>{{ field(w.ACTIVITY_NEWEST) }}<dd>{% if rows[0].ago %}{{ rows[0].ago }} {% endif %}<span class="exact">{{ rows[0].at|when }}</span></dd></div>
+<div>{{ field(w.ACTIVITY_NUMBERS, w.SEQ) }}<dd>{{ w.activity_numbers(low, high) }}</dd></div>
+<div>{{ field(w.ACTIVITY_CHAIN) }}<dd>{% if problems %}{{ plain_state("break", w, w.ACTIVITY_CHAIN_BROKEN) }}{% else %}{{ plain_state("whole", w, w.ACTIVITY_CHAIN_WHOLE) }}{% endif %}</dd></div>
+</dl>
+{% elif paged %}
+<p>{{ w.ACTIVITY_PAST }}</p>
+{% else %}
+<p>{{ w.RECORD_NONE }}</p>
+{% endif %}
+{% if standing %}
+{{ alarms(standing, w) }}
+{% endif %}
+</section>
+{% if rows %}
+{{ links(sections, w) }}
+<section class="part" id="chain" aria-labelledby="chain-head">
+{{ head(sections, "chain") }}
+{% if problems %}
+<div class="notice alarm" role="alert">{{ plain_state("alarm", w) }} {{ w.RECORD_BROKEN }}
 <ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>
 {% else %}
-<p class="notice calm"><span class="state state-whole">{{ w.STATES.whole }}</span> {{ w.record_whole(low, high) }}</p>
+<p>{{ w.record_whole(low, high) }}</p>
 {% endif %}
-{% if rows %}
-<table class="record">
-<thead><tr><th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.AT }}</th><th scope="col">{{ w.WHO }}</th><th scope="col">{{ w.WHAT }}</th></tr></thead>
+</section>
+<section class="part" id="entries" aria-labelledby="entries-head">
+{{ head(sections, "entries") }}
+<div class="fleet-list">
+<table class="fleet own record" aria-labelledby="entries-head">
+<thead><tr><th scope="col" title="{{ w.AT }}">{{ w.ROW_WHEN }}</th><th scope="col">{{ w.WHO }}</th><th scope="col" title="{{ w.WHAT }}">{{ w.ACTIVITY_DONE }}</th></tr></thead>
 <tbody>
 {% for r in rows %}
-<tr><td class="num">{{ r.seq }}</td><td class="time">{{ r.at|when }}</td><td>{{ r.who }}</td><td class="text">{{ r.what }}</td></tr>
+<tr><td data-label="{{ w.ROW_WHEN }}">{% if r.ago %}{{ r.ago }} {% endif %}<span class="exact">{{ r.at|when }}</span></td><td data-label="{{ w.WHO }}">{{ r.who }}</td><td data-label="{{ w.ACTIVITY_DONE }}">{{ r.what }}
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.seq }}">{{ w.ROW_MORE }}</summary>
+<dl>
+{{ field(w.ROW_NUMBER, w.SEQ) }}<dd class="num">{{ r.seq }}</dd>
+{{ field(w.ACTIVITY_DIGEST) }}<dd class="mono">{{ r.digest }}</dd>
+{{ field(w.ACTIVITY_BEFORE) }}<dd class="mono">{{ r.prev }}</dd>
+</dl>
+</details></td></tr>
 {% endfor %}
 </tbody>
 </table>
+</div>
+</section>
 {% endif %}
-<p class="pager">{% if paged %}<a href="{{ base }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>
+{% if paged or older %}<p class="pager">{% if paged %}<a href="{{ base }}">{{ w.NEWER }}</a> {% endif %}{% if older %}<a href="{{ older }}">{{ w.OLDER }}</a>{% endif %}</p>{% endif %}
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.RECORD_INTRO }}</p>

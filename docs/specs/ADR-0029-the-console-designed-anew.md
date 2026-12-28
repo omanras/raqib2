@@ -910,3 +910,120 @@ policies, are merged as 0.29.0. Taken under D-17, the commander's to overrule:
   customers made to run the failure it names; the test of the three addresses with a fetched address that
   differs from the kept one. With them what earlier amendments carried: N-1, N-4, P-6's first, H-1, q-4 and q-7
   of P15.7b.
+
+## Amendment AA - what P15.8 builds: the pages of administration (2026-12-28)
+
+0.29.0 is on main. The pages a person reads all day are made anew, and every act has its form. The pages of
+administration - Accounts, Settings, Outputs, the Activity record, the installation - still stand as they were
+built, part after part, inside the new frame. They are ruled here by what decisions 3, 6 and 7 and Amendments R
+and U already rule, and nothing is added to them (Z-1). Taken under D-17, the commander's to overrule.
+
+- AA-1 (first: what Amendment Z carried). The test of an operator between two customers runs the failure it
+  names. The test of the three addresses is given a fetched address that differs from the kept one. The mark
+  that skips the zone's act where a machine holds no zones comes off (Z-2). The helper in which a test failed
+  once on Windows says the page's notice where it fails (Z-3).
+- AA-2 (one shape for the five pages). Each opens on a head that says, in sight and in plain words, the state a
+  person came to learn; beneath it each alarm that stands for the page, as a line that leads to its section, and
+  nothing where none stands; then a row of links to the page's sections; then the sections in the order they are
+  used, each headed by a few words, the older head kept as its title or in "About this page". Each act is a
+  closed part in its own section, named for what it does, holding exactly the fields it holds today (U-2, U-3).
+  An act that cannot be undone stands last in its section, apart. A table is the lists' own, a block where its
+  columns cannot stand. A section with nothing in it is one line that says why.
+- AA-3 (Accounts). The head: how many accounts, how many administrators, and whether a second factor is
+  required. Then the accounts, a row each: its name, its role in a plain word, how it signs in, its second
+  factor, and its sessions' act where the page gives one today. Then two sections: adding an account - the two
+  ways, each a closed part - and changing one - its role, how it is bound, the mark of an account kept for an
+  emergency, the second factor required and reset - with removing an account last and apart.
+- AA-4 (Settings). The head: the organisation's time as it is set, whether single sign-on is on, how many
+  reading tokens are good. Sections: Time; Single sign-on; Reading tokens; What this installation says; What is
+  always so.
+- AA-5 (Outputs, and H-1). The head: whether the output is on, where it sends, when it last sent and how much
+  waits, and its trouble where it has one, as an alarm. Then what leaves, in sight, before the act that turns it
+  on - that order is the page's own promise and is kept. Then setting it, and a trial. H-1 is built: the step of
+  getting started rests on whether the output's token opens now, read as this page reads it.
+- AA-6 (the Activity record). A row is read as an alert's is: when, as how long ago with the exact time beneath;
+  who; what was done, in the record's own words; the rest - its order, its digest and the one before it - in
+  "More". A break of the record's chain stands in sight as an alarm. The pages keep whatever the address asks
+  today; no read is added.
+- AA-7 (the installation). The head: how the console is served now, and the one next step where there is one.
+  Sections in the order of use: a certificate by the organisation's own authority; a pair it brings; the way
+  back; the address; trust; the restart, last and apart. What must be known before stands in "About this page",
+  but what an act does stays beside the act (Amendment C).
+- AA-8 (what does not change). Every address, act, guard and right; every field of every form; every value and
+  word a page shows today is still on it; nothing kept, chained, sent or exported. No read of the store is added
+  but what H-1 needs of the page's own. raqib2/server/store.py and api.py are not touched.
+- AA-9 (tests). The forms' walk and the test of a refused page hold as they are, with these pages' new states
+  among theirs. A test that holds a head's old word at its place or the order of a page's parts is changed to
+  this ruling and named. New: each page's head from its states; each alarm from its cause and none where none
+  stands; rule 11 for each page.
+
+## Amendment AB - P15.8 reviewed REDO: a shared name, a page that writes, a step that may not come (2026-12-28)
+
+P15.8 (b96a7b0) made the five pages of administration anew behind the gate green both ways on the rig (2868
+tests on SQLite; 3818 with PostgreSQL in three parts). A fresh reviewer found the forms, the guard, the alarms
+and the tenants sound, and three faults that must be mended (docs/review/2026-12-28-P15.8.md). The second of
+them is of the Table's own ruling: H-1 asked that the page read the token "by the road the timer that sends
+uses", and that road writes. The Table sent forms in a browser on the rig from this tree and found them sound,
+and one old sentence that the new page sets beside its own contradiction. Taken under D-17, the commander's to
+overrule; by Z-1 each ruling mends what was found and adds nothing:
+
+- AB-1 (MUST 1: the shared name). The Outputs page gives its finding of the token under a name the frame does
+  not read. The frame's alarm of the second factors' keys stands on a page only where the console found those
+  keys unopened, as in 0.29.0. A test holds, in each of the four states of the token, that the frame's sentence
+  of the second factors' keys is not on Outputs.
+- AB-2 (MUST 2: a page's read writes nothing; H-1 amended). Reading the Overview or Outputs opens no finding,
+  ends none, adds no line to any record, keeps no identifier of a key, makes no key, and puts nothing into the
+  console's memory of keys. The page asks whether the token opens now by reading the key and judging it as the
+  timer's road does, and saying nothing: what it finds it shows, on that page, and that is all. The alarm of a
+  key that was in trouble ends where it ended in 0.29.0, by the timer or by an act that seals; so a page may
+  show that the token opens now while the alarm of the key still stands, and the builder's paper says what each
+  page shows then. A test holds it: a key in trouble at the start and put back since, then the Overview and
+  Outputs read by each role that may read them - the findings, the installation's record and the identifier kept
+  are the same before and after, and the page says what is so now.
+- AB-3 (MUST 3: the head's step of the next start is taken out). The installation's head says no step that waits
+  for a start. What is kept and is not in force stands in its own section under 0.29.0's words, as it stood. The
+  step of a request that waits stands, to who may act on it, and nothing hides it.
+- AB-4 (finding 4). Where the output holds no token, the page does not say that a token cannot be opened: it
+  says that none is held, and that it is set again.
+- AB-5 (finding 5 and q-4). The head of Settings carries the line of single sign-on only where single sign-on is
+  set, and then in the words of the section's own sentence, which says what was read (the address a browser sees
+  in front of the console). Where none is set, the notice stands in its section as in 0.29.0 and the head
+  carries no alarm for it.
+- AB-6 (finding 8). A reading token's failures of this hour stand in sight in its row, as in 0.29.0.
+- AB-7 (T-a of the Table's look). "No endpoint is enrolled" stands only where none is enrolled. Where endpoints
+  are enrolled and no trust handed is kept, the sentence is not shown; the row above it already says what new
+  machines are given now. No sentence is added.
+- AB-8 (finding 6 and q-1: carried). An account's row does not say its second factor in 0.30.0. AA-3 asked for
+  it and AA-8 forbade the read it needs: the Table's two rulings pulled apart. It goes to the task that has the
+  store in its scope, with Z-4 and N-1.
+- AB-9 (finding 7). The paper was changed after the gate by the Table's own word, when a restart had cut the
+  builder. For this round: the paper is written before the gate and holds no count; the gate's results stand in
+  the commit's body alone.
+- AB-10 (carried, each a question of its own). q-2 (the link back to an act's form on these pages); q-3 (a
+  certificate that has ended, at the installation's head); q-5 (three notices in the alarm's ink that tell of no
+  trouble); q-6; T-b (the first choice of a new account's role is administrator: the careful choice would be the
+  least role, or none made); T-c.
+
+## Amendment AC - P15.8b reviewed NEXT; merged as 0.30.0; what is carried (2026-12-28)
+
+P15.8b (c2e4d37) built Amendment AB behind the gate green both ways (2876 tests on SQLite, 3834 with PostgreSQL
+in three parts). A fresh reviewer found no must (docs/review/2026-12-28-P15.8b.md); the Table read the pages in
+a browser with a key put aside and put back, and what the store kept was the same before and after. The pages of
+administration are merged as 0.30.0. Taken under D-17, the commander's to overrule:
+
+- AC-1 (what the Table learned). H-1 named a road - "as the timer that sends reads it" - that the Table had not
+  read to its end, and the road writes. Before a ruling names a function or a road of the code, the Table reads
+  what it does, to its end.
+- AC-2 (an output that holds no token: a task of its own). Findings 1 and 3 and q-2 of P15.8b. Where the
+  organisation's key was cleared, the failure the timer keeps, a trial's answer and the refusal of a changed
+  address still speak of a token that cannot be opened or of "the one held"; a notice joins two sentences that
+  say different causes; and the form takes an empty token and lets the output be turned on. The words kept and
+  the form's judgement are 0.29.0's and older, in output.py and the store: a task with them in its scope.
+- AC-3 (an alarm of a key that is well again: with AC-2's task). q-1 and finding 2. The frame's alarm of an
+  organisation's key stands until an act seals or opens a field; where the start found the key not opening what
+  is held, until a restart. An alarm that stays is the careful side, and an alarm that is no longer true wears
+  every alarm beside it. Whether the timer looks at a key in trouble at its tick is ruled with that task.
+  Finding 4's test goes with it.
+- AC-4 (q-3). AB-5 is as built, for both causes.
+- AC-5 (carried, as AB-8 and AB-10 say). An account's row says its second factor; q-2, q-3, q-5 and q-6 of
+  P15.8; the first choice of a new account's role; "the 1 endpoints".

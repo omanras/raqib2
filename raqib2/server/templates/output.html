@@ -1,43 +1,61 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does %}
+{% from "parts.html" import field, plain_state, guard, does, head, opens, alarms, links %}
 {% block body %}
-<p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
-{% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
+<dl class="glance-row">
+<div>{{ field(w.OUTPUT_ONE) }}<dd>{% if not row %}{{ w.OUTPUT_NEVER_SET }}{% elif row.enabled %}{{ w.OUTPUT_ON }}{% else %}{{ w.OUTPUT_OFF }}{% endif %}</dd></div>
 {% if row %}
-<table class="accounts">
-<tbody>
-<tr><th scope="row">{{ w.OUTPUT_STATE }}</th><td>{% if row.enabled %}<span class="state active">{{ w.OUTPUT_ON }}</span>{% else %}<span class="state">{{ w.OUTPUT_OFF }}</span>{% endif %}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_FORM }}</th><td>{{ row.form_said }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_KIND }}</th><td>{{ row.kind_said }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_ADDRESS }}</th><td>{{ row.address }}{{ row.path }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_TOKEN }}</th><td>{{ told(w.output_token_at, row.token_at|kept) }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_FROM }}</th><td>{{ row["from"] }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_WAITING }}</th><td>{{ row.waiting }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_SENT_AT }}</th><td class="time">{{ row.sent_at|when(w.OUTPUT_NEVER_SENT) }}</td></tr>
-<tr><th scope="row">{{ w.OUTPUT_FAILURES }}</th><td>{% if row.failures %}<span class="state alarm">{{ row.failures }}</span>{% else %}0{% endif %}</td></tr>
-{% if row.failing_since %}<tr><th scope="row">{{ w.OUTPUT_FAILING_SINCE }}</th><td class="time">{{ row.failing_since|when }}</td></tr>{% endif %}
-{% if row.failed_at %}<tr><th scope="row">{{ w.OUTPUT_LAST_FAILURE }}</th><td><span class="time">{{ row.failed_at|when }}</span> {{ row.failure }}</td></tr>{% endif %}
-{% if row.trial_asked %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_WAITING }}</th><td class="time">{{ row.trial_asked|when }}</td></tr>{% endif %}
-{% if row.trial_at %}<tr><th scope="row">{{ w.OUTPUT_TRIAL_LAST }}</th><td><span class="time">{{ row.trial_at|when }}</span> {{ row.trial_answer }}</td></tr>{% endif %}
-{% if row.told_seq %}<tr><th scope="row">{{ w.OUTPUT_TOLD_WAITING }}</th><td>{{ row.told_seq }}</td></tr>{% endif %}
-{% if row.told_at %}<tr><th scope="row">{{ w.OUTPUT_TOLD_LAST }}</th><td><span class="time">{{ row.told_at|when }}</span> {{ row.told_answer }}</td></tr>{% endif %}
-<tr><th scope="row">{{ w.OUTPUT_COUNTED }}</th><td>{{ row.counted }} {{ w.OUTPUT_COUNTS_NOT_FAILURE }}</td></tr>
-{% if row.next_try and row.failures %}<tr><th scope="row">{{ w.OUTPUT_NEXT_TRY }}</th><td class="time">{{ row.next_try|when }}</td></tr>{% endif %}
-</tbody>
-</table>
+<div>{{ field(w.OUTPUT_SENDS_TO) }}<dd>{{ row.address }}{{ row.path }}</dd></div>
+<div>{{ field(w.OUTPUT_LAST_SENT, w.OUTPUT_SENT_AT) }}<dd>{% if ago %}{{ ago }} <span class="exact">{{ row.sent_at|when }}</span>{% else %}{{ row.sent_at|when(w.OUTPUT_NEVER_SENT) }}{% endif %}</dd></div>
+<div>{{ field(w.OUTPUT_WAITING) }}<dd>{{ row.waiting }}</dd></div>
+{% endif %}
+</dl>
+{% if standing %}
+{{ alarms(standing, w) }}
+{% endif %}
+</section>
+{{ links(sections, w) }}
+<section class="part" id="leaves" aria-labelledby="leaves-head">
+{{ head(sections, "leaves") }}
+<p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
+</section>
+<section class="part" id="output" aria-labelledby="output-head">
+{{ head(sections, "output") }}
+{% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
+{% if token_trouble %}<p class="notice alarm" role="alert">{{ token_trouble }}</p>{% endif %}
+{% if row %}
+<div class="held">
+<dl class="facts">
+{{ field(w.OUTPUT_STATE) }}<dd>{% if row.enabled %}{{ w.OUTPUT_ON }}{% else %}{{ w.OUTPUT_OFF }}{% endif %}</dd>
+{{ field(w.OUTPUT_FORM) }}<dd>{{ row.form_said }}</dd>
+{{ field(w.OUTPUT_KIND) }}<dd>{{ row.kind_said }}</dd>
+{{ field(w.OUTPUT_ADDRESS) }}<dd>{{ row.address }}{{ row.path }}</dd>
+{{ field(w.OUTPUT_TOKEN) }}<dd>{% if row.holds %}{{ told(w.output_token_at, row.token_at|kept) }}{% else %}{{ w.OUTPUT_TOKEN_NONE }}{% endif %}</dd>
+{{ field(w.OUTPUT_FROM) }}<dd>{{ row["from"] }}</dd>
+{{ field(w.OUTPUT_WAITING) }}<dd>{{ row.waiting }}</dd>
+{{ field(w.OUTPUT_SENT_AT) }}<dd>{{ row.sent_at|when(w.OUTPUT_NEVER_SENT) }}</dd>
+{{ field(w.OUTPUT_FAILURES) }}<dd>{% if row.failures %}{{ plain_state("alarm", w) }} {{ row.failures }}{% else %}0{% endif %}</dd>
+{% if row.failing_since %}{{ field(w.OUTPUT_FAILING_SINCE) }}<dd>{{ row.failing_since|when }}</dd>{% endif %}
+{% if row.failed_at %}{{ field(w.OUTPUT_LAST_FAILURE) }}<dd>{{ row.failed_at|when }} {{ row.failure }}</dd>{% endif %}
+{% if row.next_try and row.failures %}{{ field(w.OUTPUT_NEXT_TRY) }}<dd>{{ row.next_try|when }}</dd>{% endif %}
+{% if row.told_seq %}{{ field(w.OUTPUT_TOLD_WAITING) }}<dd>{{ row.told_seq }}</dd>{% endif %}
+{% if row.told_at %}{{ field(w.OUTPUT_TOLD_LAST) }}<dd>{{ row.told_at|when }} {{ row.told_answer }}</dd>{% endif %}
+{{ field(w.OUTPUT_COUNTED) }}<dd>{{ row.counted }} {{ w.OUTPUT_COUNTS_NOT_FAILURE }}</dd>
+</dl>
+</div>
 {% else %}
-<p class="aside">{{ w.OUTPUT_NONE }}</p>
+<p>{{ w.OUTPUT_NONE }}</p>
 {% endif %}
 {% if may and sealed %}
-<section class="card narrow">
-<h2>{{ w.OUTPUT_SAVE }}</h2>
+{{ opens("set", refused_act == "set") }}
+<summary>{{ w.OUTPUT_SAVE }}</summary>
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="set">
 <label>{{ w.OUTPUT_FORM }}<select name="line_form">{% for f in forms %}<option value="{{ f }}"{% if row and row.form == f %} selected{% endif %}>{{ w.FORM_WORDS[f] }}</option>{% endfor %}</select></label>
 <label>{{ w.OUTPUT_KIND }}<select name="kind">{% for k in kinds %}<option value="{{ k }}"{% if row and row.kind == k %} selected{% endif %}>{{ w.KIND_WORDS[k] }}</option>{% endfor %}</select></label>
 <label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="400" autocomplete="off" spellcheck="false" value="{{ (row.address ~ row.path) if row else '' }}"></label>
-<label>{% if row %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_SECRET }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
+<label>{% if row and row.holds %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_SECRET }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
 <label>{{ w.OUTPUT_INDEX }}<input name="index" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.index if row else '' }}"></label>
 <label>{{ w.OUTPUT_SOURCE }}<input name="source" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.source if row else '' }}"></label>
 <label>{{ w.OUTPUT_SOURCETYPE }}<input name="sourcetype" maxlength="64" autocomplete="off" spellcheck="false" value="{{ row.sourcetype if row else '' }}"></label>
@@ -48,19 +66,35 @@
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["output.set"], w.OUTPUT_SAVE) }}
 </form>
+</details>
+{% endif %}
 </section>
+<section class="part" id="trial" aria-labelledby="trial-head">
+{{ head(sections, "trial") }}
+{% if not row %}
+<p>{{ w.OUTPUT_TRIAL_NONE }}</p>
+{% elif row.trial_asked or row.trial_at %}
+<div class="held">
+<dl class="facts">
+{% if row.trial_asked %}{{ field(w.OUTPUT_TRIAL_WAITING) }}<dd>{{ row.trial_asked|when }}</dd>{% endif %}
+{% if row.trial_at %}{{ field(w.OUTPUT_TRIAL_LAST) }}<dd>{{ row.trial_at|when }} {{ row.trial_answer }}</dd>{% endif %}
+</dl>
+</div>
+{% else %}
+<p>{{ w.OUTPUT_TRIAL_NO }}</p>
 {% endif %}
 {% if may and row %}
-<section class="card narrow">
-<h2>{{ w.OUTPUT_TRIAL }}</h2>
+{{ opens("trial", refused_act == "trial") }}
+<summary>{{ w.OUTPUT_TRIAL }}</summary>
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="trial">
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["output.trial"], w.OUTPUT_TRIAL) }}
 </form>
-</section>
+</details>
 {% endif %}
+</section>
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.OUTPUT_INTRO }}</p>

@@ -3,6 +3,55 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.30.0 - 2026-12-28
+
+What is new (ADR-0029 Amendments AA to AC; D-24):
+- The pages of administration are made anew, in the one shape of the pages before them: Accounts, Settings,
+  Outputs, the Activity record and the installation. Each opens on how things stand, then each alarm that stands
+  from its own cause, a row of links to its sections, and the sections in the order of use. Each act is a closed
+  part with the fields it had, opened by the answer that refuses it; what cannot be undone stands last and
+  apart. No act, address, guard, right or field of a form is changed.
+- Accounts: the list first, then adding, then changing, and removing last. Settings: time, single sign-on,
+  reading tokens, then what the installation says and what is always so; the explanations moved to "About this
+  page". Outputs: what leaves stands in sight before any act. The Activity record: whether the chain of the
+  entries shown is whole, at its head. The installation: how it is served now, then the two ways to a
+  certificate, the way back, the address, trust, and starting again last.
+- The Overview's step of the output and the Outputs page ask one question, at the moment the page is read:
+  whether the output's token opens now. Before, the Overview said what the console had found at its start.
+  Reading either page writes nothing and keeps nothing.
+- Mended, sentences that were not true in a state: "None: the console serves plain HTTP" where a certificate is
+  served whose file cannot be read now; "The record holds no entry" on an address past the record's oldest
+  entry; "No endpoint is enrolled" on a console that serves no certificate and has endpoints enrolled; a token
+  said to be one that cannot be opened where none is held.
+
+Not done, and said (ADR-0029 AB-8, AC-2, AC-3):
+- An account's row does not say its second factor: the page's read of the accounts does not give it.
+- Where an organisation's key was cleared while its output was on, some older words still speak of a token that
+  cannot be opened; and the alarm of a key that is well again stands until something seals with it. Each is
+  written down as a task of its own.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (c2e4d37), both
+  ways: 2876 passed on SQLite; with PostgreSQL in three parts (T-3) 1333, 1165 and 1336 passed, 3834 in all; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts, and those of GitHub's machines on that same commit.
+- Two builder commits, each read by a fresh reader that ran nothing. The first review found the forms, the
+  guard, the alarms and the tenants sound, and three faults: a name shared with the frame that put an untrue
+  alarm of the second factors' keys on Outputs; a read of a page that could write a finding and a line of a
+  record - of the Table's own ruling; and a sentence at the installation's head that promised a start which, in
+  two states, does not come. The second review found them mended and no must.
+- The Table ran the console on the rig and, in a browser, with the scratch console's own made-up accounts: read
+  where each form of the five pages is sent; added an account - refused under a password that was not right, the
+  refusal at the head and nothing typed given back, then made; set the organisation's time; set an output with a
+  made-up address and token; and, with a made-up key put aside before the start and put back after it, read the
+  Overview and Outputs as an administrator and as an auditor and compared what the store kept before and after:
+  nothing but the two sign-ins. It looked at the five pages at 1366 and at 420: nothing ran past the edge.
+- NOT measured: the timer's own tick while a key's alarm stands; a real collector; a real sign-in provider; the
+  installation's page with a certificate served, a request waiting or a start that fell back, in a browser; the
+  pages in any browser but the rig's Chromium, in dark colours, on paper or by a reader for the blind; any of it
+  by a person who administers an organisation; the console on Windows as a server; an install of this number on
+  a real machine.
+
 ## 0.29.0 - 2026-12-28
 
 What is new (ADR-0029 Amendments U to Z; decision 7; D-24):

@@ -696,7 +696,11 @@ def test_without_the_server_s_key_the_steps_that_need_it_are_no_links_and_say_wh
 def test_an_output_whose_token_the_organisation_s_own_key_cannot_open_is_not_done(
         url, clock, keys):   # noqa: F811
     """G-3: the customer's own key missing; put back, the step is done again. And G-1: the finding this makes of
-    the installation stands at the page's head, and no word of calm beneath it."""
+    the installation stands at the page's head, and no word of calm beneath it. H-1: the step rests on whether
+    the token opens now, never on what was found at the console's start: put back while the console runs, it is
+    done; with a key that is another, or none for a sealed token, it is not, and says why; and where the key
+    reads well and does not open the token, or none is held (AB-4: and then it says so), it leads to where the
+    token is set again."""
     s, factor = store.make(url), Fernet.generate_key()
     try:
         tenant = store.new_tenant_id()
@@ -721,12 +725,31 @@ def test_an_output_whose_token_the_organisation_s_own_key_cannot_open_is_not_don
         assert "alerts are not sent on" in shown[1] and "Whoever runs the server" in shown[1]
         assert escaped(words.installation_findings(1)) in text.split('<header class="top">')[0]
         assert counted(text) == as_read(0, 1, 0, 0) and not VERDICT.search(said(text.split("<body>")[1]))
-        for why, kind in (("key unopened f2", "done"), ("key unopened f1,o1", "not-here"),
-                          ("sealed no key o1", "not-here"), ("key another", "not-here")):
-            made_.keys_said[tenant] = why   # as key_said keeps it: the fields its key does not open, by kind
-            assert steps(c.get("/overview").text)[1][0] == kind, why
+        done = ("done", "Alerts are sent on: an output is set", [])
+        os.rename(path + ".aside", path)   # put back, the same console running
+        assert steps(c.get("/overview").text)[1] == done
+        for why in ("key unopened f2", "key unopened f1,o1", "sealed no key o1", "key another"):
+            made_.keys_said[tenant] = why   # found before, and the token opens now
+            assert steps(c.get("/overview").text)[1] == done, why
+        os.rename(path, path + ".aside")
+        web.factor_key_make(path)
+        assert steps(console()[1].get("/overview").text)[1] == (
+            "not-here", words.STARTED_OUTPUT_KEY % store.WHY["key another"], [])
+        os.remove(path)
+        fx.tamper(url, lambda st: st.delete(st.CUSTOMER_KEYS).where(st.CUSTOMER_KEYS.c.tenant == tenant))
+        assert steps(console()[1].get("/overview").text)[1] == (
+            "not-here", words.STARTED_OUTPUT_KEY % words.finding_why("sealed no key o1", store.WHY), [])
         os.rename(path + ".aside", path)
-        assert steps(console()[1].get("/overview").text)[1][0] == "done"
+        _console, c = console()
+        assert steps(c.get("/overview").text)[1] == done
+        for token, why in ((fx.SEALED_KEY, words.STARTED_OUTPUT_TOKEN),   # sealed by another key; and none:
+                           ("", words.STARTED_OUTPUT_NO_TOKEN)):          # AB-4, said as what it is
+            fx.tamper(url, lambda st, token=token: st.update(st.OUTPUTS).where(
+                st.OUTPUTS.c.tenant == tenant).values(token=token))
+            assert steps(c.get("/overview").text)[1] == ("to-do", "%s %s" % (
+                why, words.STARTED_OUTPUT_TOKEN_DO), ["/output"])
+            assert test_output.set_output(c, clock).status_code == 200
+            assert steps(c.get("/overview").text)[1] == done
     finally:
         s.close()
 
