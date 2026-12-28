@@ -956,3 +956,50 @@ and U already rule, and nothing is added to them (Z-1). Taken under D-17, the co
   among theirs. A test that holds a head's old word at its place or the order of a page's parts is changed to
   this ruling and named. New: each page's head from its states; each alarm from its cause and none where none
   stands; rule 11 for each page.
+
+## Amendment AB - P15.8 reviewed REDO: a shared name, a page that writes, a step that may not come (2026-12-28)
+
+P15.8 (b96a7b0) made the five pages of administration anew behind the gate green both ways on the rig (2868
+tests on SQLite; 3818 with PostgreSQL in three parts). A fresh reviewer found the forms, the guard, the alarms
+and the tenants sound, and three faults that must be mended (docs/review/2026-12-28-P15.8.md). The second of
+them is of the Table's own ruling: H-1 asked that the page read the token "by the road the timer that sends
+uses", and that road writes. The Table sent forms in a browser on the rig from this tree and found them sound,
+and one old sentence that the new page sets beside its own contradiction. Taken under D-17, the commander's to
+overrule; by Z-1 each ruling mends what was found and adds nothing:
+
+- AB-1 (MUST 1: the shared name). The Outputs page gives its finding of the token under a name the frame does
+  not read. The frame's alarm of the second factors' keys stands on a page only where the console found those
+  keys unopened, as in 0.29.0. A test holds, in each of the four states of the token, that the frame's sentence
+  of the second factors' keys is not on Outputs.
+- AB-2 (MUST 2: a page's read writes nothing; H-1 amended). Reading the Overview or Outputs opens no finding,
+  ends none, adds no line to any record, keeps no identifier of a key, makes no key, and puts nothing into the
+  console's memory of keys. The page asks whether the token opens now by reading the key and judging it as the
+  timer's road does, and saying nothing: what it finds it shows, on that page, and that is all. The alarm of a
+  key that was in trouble ends where it ended in 0.29.0, by the timer or by an act that seals; so a page may
+  show that the token opens now while the alarm of the key still stands, and the builder's paper says what each
+  page shows then. A test holds it: a key in trouble at the start and put back since, then the Overview and
+  Outputs read by each role that may read them - the findings, the installation's record and the identifier kept
+  are the same before and after, and the page says what is so now.
+- AB-3 (MUST 3: the head's step of the next start is taken out). The installation's head says no step that waits
+  for a start. What is kept and is not in force stands in its own section under 0.29.0's words, as it stood. The
+  step of a request that waits stands, to who may act on it, and nothing hides it.
+- AB-4 (finding 4). Where the output holds no token, the page does not say that a token cannot be opened: it
+  says that none is held, and that it is set again.
+- AB-5 (finding 5 and q-4). The head of Settings carries the line of single sign-on only where single sign-on is
+  set, and then in the words of the section's own sentence, which says what was read (the address a browser sees
+  in front of the console). Where none is set, the notice stands in its section as in 0.29.0 and the head
+  carries no alarm for it.
+- AB-6 (finding 8). A reading token's failures of this hour stand in sight in its row, as in 0.29.0.
+- AB-7 (T-a of the Table's look). "No endpoint is enrolled" stands only where none is enrolled. Where endpoints
+  are enrolled and no trust handed is kept, the sentence is not shown; the row above it already says what new
+  machines are given now. No sentence is added.
+- AB-8 (finding 6 and q-1: carried). An account's row does not say its second factor in 0.30.0. AA-3 asked for
+  it and AA-8 forbade the read it needs: the Table's two rulings pulled apart. It goes to the task that has the
+  store in its scope, with Z-4 and N-1.
+- AB-9 (finding 7). The paper was changed after the gate by the Table's own word, when a restart had cut the
+  builder. For this round: the paper is written before the gate and holds no count; the gate's results stand in
+  the commit's body alone.
+- AB-10 (carried, each a question of its own). q-2 (the link back to an act's form on these pages); q-3 (a
+  certificate that has ended, at the installation's head); q-5 (three notices in the alarm's ink that tell of no
+  trouble); q-6; T-b (the first choice of a new account's role is administrator: the careful choice would be the
+  least role, or none made); T-c.
