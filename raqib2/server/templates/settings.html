@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does, not_back %}
+{% from "parts.html" import guard, does %}
 {% block body %}
 <table class="accounts settings">
 <thead><tr><th scope="col">{{ w.SETTING }}</th><th scope="col">{{ w.SETTING_WHERE }}</th></tr></thead>
@@ -19,8 +19,8 @@
 <form method="post" action="/settings" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="time">
-<label>{{ w.SETTINGS_ZONE }} <input name="zone" value="{{ typed("time", "zone", time.zone) }}" maxlength="64" autocomplete="off"></label>
-<label>{{ w.SETTINGS_WEEK }} <select name="week">{% for d in weekdays %}<option value="{{ d }}"{% if typed("time", "week", weekdays[time.week]) == d %} selected{% endif %}>{{ w.WEEKDAY_NAMES[loop.index0] }}</option>{% endfor %}</select></label>
+<label>{{ w.SETTINGS_ZONE }} <input name="zone" value="{{ time.zone }}" maxlength="64" autocomplete="off"></label>
+<label>{{ w.SETTINGS_WEEK }} <select name="week">{% for d in weekdays %}<option value="{{ d }}"{% if loop.index0 == time.week %} selected{% endif %}>{{ w.WEEKDAY_NAMES[loop.index0] }}</option>{% endfor %}</select></label>
 <button type="submit">{{ w.SETTINGS_TIME_SET }}</button>
 </form>
 {% endif %}
@@ -59,7 +59,6 @@
 <form method="post" action="/settings" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
 {% if sso_found %}<input type="hidden" name="confirmed" value="{{ sso_confirm }}">{% endif %}
-{{ not_back(typed, "sso_discover", w) }}{{ not_back(typed, "sso_set", w) }}
 <label>{{ w.SSO_ISSUER }} <input name="issuer" value="{{ sso_form.issuer }}" maxlength="1000" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SSO_CLIENT }} <input name="client_id" value="{{ sso_form.client_id }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SSO_SECRET }} <input type="password" name="secret" maxlength="256" autocomplete="new-password"></label>
@@ -77,7 +76,6 @@
 <form method="post" action="/settings" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="sso_roles">
-{{ not_back(typed, "sso_roles", w) }}
 <label>{{ w.SSO_ROLES_TABLE }} <textarea name="roles" rows="4" spellcheck="false">{{ sso_roles_text }}</textarea></label>
 {{ guard(w, most=32, provider=seat.provider) }}
 {{ does(w.DOES["settings.sso_roles"], w.SSO_ROLES_SET) }}
@@ -94,11 +92,11 @@
 <form method="post" action="/settings" class="making">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="read_make">
-<label>{{ w.READ_FORM_NAME }} <input name="name" value="{{ typed("read_make", "name") }}" maxlength="64" autocomplete="off"></label>
-<label>{{ w.READ_FORM_DAYS }} <input name="days" value="{{ typed("read_make", "days", read_days) }}" maxlength="3" inputmode="numeric"> (1 - {{ read_days_most }})</label>
-<fieldset><legend>{{ w.READ_FORM_KINDS }}</legend>{% for k in read_kinds %}<label><input type="checkbox" name="kind_{{ k }}" value="yes"{% if typed("read_make", "kind_" ~ k) %} checked{% endif %}> {{ k }}</label> {% endfor %}</fieldset>
-<label>{{ w.READ_FORM_QUIET }} <input name="quiet" value="{{ typed("read_make", "quiet") }}" maxlength="4" inputmode="numeric"> (1 - {{ read_quiet_most }})</label>
-<label><input type="checkbox" name="unset" value="yes"{% if typed("read_make", "unset") %} checked{% endif %}> {{ w.READ_FORM_UNSET }}</label>
+<label>{{ w.READ_FORM_NAME }} <input name="name" maxlength="64" autocomplete="off"></label>
+<label>{{ w.READ_FORM_DAYS }} <input name="days" value="{{ read_days }}" maxlength="3" inputmode="numeric"> (1 - {{ read_days_most }})</label>
+<fieldset><legend>{{ w.READ_FORM_KINDS }}</legend>{% for k in read_kinds %}<label><input type="checkbox" name="kind_{{ k }}" value="yes"> {{ k }}</label> {% endfor %}</fieldset>
+<label>{{ w.READ_FORM_QUIET }} <input name="quiet" maxlength="4" inputmode="numeric"> (1 - {{ read_quiet_most }})</label>
+<label><input type="checkbox" name="unset" value="yes"> {{ w.READ_FORM_UNSET }}</label>
 {{ guard(w, most=32, provider=seat.provider) }}
 {{ does(w.DOES["settings.read_make"], w.READ_FORM_MAKE) }}
 </form>

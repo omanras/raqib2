@@ -7,10 +7,11 @@ list's chosen value, the button that is pressed - and what a person types is hel
 console must answer as that act answers, in that act's own words. Each `<form` of the templates is counted, and
 one that no state here reaches turns the test red. On the way each guarded form is held to U-2 - its own fields,
 then the one block that asks who it is, what the act changes, and its button - and is sent once with a password
-that is not right, whose answer is held to U-3 and to V-8: what was typed stands in it, and no secret of it. A
-form that is only read is not held as sent (V-6), and the block is read as the person it is shown to (V-5). No
-browser runs here: what one does is written in Browser and Form, from the rules of HTML. On SQLite alone: a form
-is the same whatever database is beneath."""
+that is not right, whose answer is held to U-3. Each form of an act is sent once more with a text of its own in
+every field, refused, and none of them may stand in the page that answers (X-5). A form that is only read is not
+held as sent (V-6), and the block is read as the person it is shown to (V-5). No browser runs here: what one
+does is written in Browser and Form, from the rules of HTML. On SQLite alone: a form is the same whatever
+database is beneath."""
 
 import html
 import html.parser
@@ -28,7 +29,6 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 import server_fixtures as fx
 import sso_stand as stand
 from raqib2.server import installation, store, web, words
-from given_back import GIVEN, made_up
 from test_alarms_stored import chained, send
 from test_installation import HOST, Made, console, moment, page_of
 from test_server_provider import KEY, MADE, code_now, provider_installation, source, turn_on, typed as signed
@@ -295,8 +295,9 @@ class Browser:
             entries = []
         return form.method, to, entries
 
-    def send(self, page, form, given=None, button=None):
-        """The form filled as given, sent; the console's answer, as it stands (no redirect followed)."""
+    def send(self, page, form, given=None, button=None, step=True):
+        """The form filled as given, sent; the console's answer, as it stands (no redirect followed). step: the
+        clock goes on after it, so that the next code of the second factor is another."""
         method, to, entries = self.asked(page, form, given, button)
         parts = urllib.parse.urlsplit(page.url)
         headers = {"sec-fetch-site": "same-origin", "referer": page.url}
@@ -305,7 +306,7 @@ class Browser:
                             "content-type": "application/x-www-form-urlencoded"})
         body = urllib.parse.urlencode(entries).encode("ascii") if method == "post" else None
         got = self.c.request(method, to, headers=headers, content=body)
-        self.clock.t += web.STEP   # a code of the second factor is taken once
+        self.clock.t += web.STEP if step else 0   # a code of the second factor is taken once
         return got
 
 
@@ -513,12 +514,27 @@ ACTS = {
     ("provider_reports.html", "time"): Act(words.PROVIDER_TIME_SET, **TIMES)}
 
 
-# W-1: the fixed list of what a refusal gives back, by the template and the act: what test_given_back.py holds
-# the console's own list to; and the name in a sign-in's second page, which the first one hands it
-GIVEN_BACK = {(place.replace("-", "_") + ".html", "" if (place, act) in (
-    ("accounts", "add"), ("cases", "make")) else act): names for place, acts in GIVEN.items()
-    for act, names in acts.items()}
-GIVEN_BACK["sign_in_local.html", ""] = ("name",)
+def secret(form, field):
+    """X-5: whether a field asks for a secret or stands for one: what is typed there is on no page again."""
+    return field["kind"] == "password" or field["name"] in (
+        "code", "key", "certificate", "authority", "token", "secret") or (form.template, field["name"]) in (
+        ("output.html", "address"), ("output.html", "trust"), ("settings.html", "trust"))
+
+
+def made_up(word):
+    """A certificate's block and a key's in one text, as some files hold them: letters of the tests between the
+    two lines of each, no one's and no key; the lines are put together here, so that no file of the tree holds
+    them. (the text, its parts that no page has a reason to hold)."""
+    dashes, lines, inside = "-" * 5, [], [word + letter * 20 for letter in "xy"]
+    named = "PRIVATE" + " " + "KEY"
+    for what, held in zip(("CERTIFICATE", named), inside):
+        lines += [dashes + "BEGIN " + what + dashes, held, dashes + "END " + what + dashes]
+    return "\n".join(lines), inside + [dashes + "BEGIN " + named + dashes, dashes + "END " + named + dashes]
+
+
+# the one text a refusal has always shown again: the name, in the second page of a sign-in, which the first one
+# hands it (ADR-0022 decision 12)
+SHOWN_AGAIN = {("sign_in_local.html", "name")}
 
 
 class Walk:
@@ -526,7 +542,8 @@ class Walk:
     act."""
 
     def __init__(self, reached, wrong, **state):
-        self.reached, self.wrong, self.page, self.sendings = reached, wrong, None, 0
+        self.reached, self.wrong, self.page = reached, wrong, None
+        self.sendings, self.secrets = 0, set()   # X-5: how many texts were typed; the secrets' fields of them
         for name, value in state.items():
             setattr(self, name, value)
 
@@ -578,10 +595,9 @@ class Walk:
         else:
             given = self.typed_in(form, more)
         if form.guarded:
-            self.refused(b, page, form, button, act, given)
-        elif form.method == "post" and one.shows is None and any(
-                f["kind"] in ("text", "textarea", "password") and not f.get("hidden") for f in form.fields):
-            self.refused_open(b, page, form, button, act)
+            self.refused(b, page, form, button, act, dict(given, mine="not the password at all"))
+        if form.method == "post" and one.shows is None:   # an act: not a form that only asks for a page
+            self.nothing_back(b, page, form, button, act, given)
         got = b.send(page, form, given, button)
         self.reached.setdefault(form.mark, set()).add(act)   # V-6: sent, and here alone
         why = self.judged(one, form, dict({f["name"]: f["value"] for f in form.fields}, **given), got)
@@ -593,7 +609,6 @@ class Walk:
 
     def refused(self, b, page, form, button, act, given):
         """U-3: the same with a password that is not right: said at the head, in sight, and the form at hand."""
-        given, apart = self.filled_up(form, act, given)
         got = b.send(page, form, given, button)
         said = head_of(got.text)
         if got.status_code != 403 or said not in (words.OWN_PASSWORD_WRONG, words.ENTER_REFUSED):
@@ -603,79 +618,59 @@ class Walk:
                 form.held("system"), form.held("confirm"), form.held("tenant"))]
         if not form.held("confirm") and (not again or again[0].closed):
             self.wrong.append((page.url, form.mark, act, "refused, its form is not in sight again"))
-        elif again:
-            self.given_back(b, page, form, button, act, given, again[0], apart)
-        self.held_apart(page, form, act, apart, got.text)
 
-    def filled_up(self, form, act, given):
-        """V-8, W-1: what is typed in a form to be refused: (its fields, those of them that are not of the fixed
-        list with what was typed). A field of the list that the act does not say is filled too - a word where a
-        text is empty, a list's last choice, a box the other way (not the one of two that exclude each other).
-        In every other field a text of this one sending alone is typed, whatever the act says: in one of many
-        lines a certificate's block and a key's, made up; the password again and the code, not right."""
-        given, apart, self.sendings = dict(given), {}, self.sendings + 1
-        back = GIVEN_BACK.get((form.template, act), ())
+    def nothing_back(self, b, page, form, button, act, given):
+        """X-1, X-5: a text of this one sending alone in every field a person types in, refused; and, where one
+        of them asks for a secret or stands for one, the act as it is done, but for a text in that field that is
+        none: refused for what it is. No part of any stands anywhere in the page that answers."""
+        typed, parts = {}, {}
         for f in form.fields:
             name, kind = f["name"], f["kind"]
             if f.get("hidden") or kind in ("hidden", "submit"):
                 continue
             if kind == "select":
-                given.setdefault(name, f["options"][-1])
+                typed[name] = f["options"][-1]
             elif kind == "checkbox":
-                if name != "unset":
-                    given.setdefault(name, not f["ticked"])
-            elif name in back:
-                if kind in ("text", "textarea") and not f["value"]:
-                    given.setdefault(name, ("typed in " + name)[:f["most"]])
+                typed[name] = not f["ticked"]
+            elif kind == "number":
+                typed[name] = str(f["high"])
             else:
-                mark = "madeUp%sNotReal%d" % (name.replace("_", ""), self.sendings)
-                text, parts = made_up(mark) if kind == "textarea" else (mark + "x" * 8, [mark])
-                if f["most"] is not None and len(text) > f["most"]:
-                    text, parts = mark[-f["most"]:], [mark[-f["most"]:]]
-                given[name], apart[name] = text, parts
-        return given, apart
-
-    def held_apart(self, page, form, act, apart, text):
-        """W-1: no part of what was typed in a field outside the fixed list stands anywhere in the page that
-        answers, as it was typed or as a page writes it."""
-        for name, parts in apart.items():
-            if [part for part in parts for shown in (text, html.unescape(text)) if part in shown]:
-                self.wrong.append((page.url, form.mark, act, name, "what was typed in it is on the page again"))
-
-    def given_back(self, b, page, form, button, act, given, again, apart):
-        """V-8, W-1: the form of the answer holds what was typed in the fields of the fixed list; every other
-        holds what it held before, and a password's or a code's nothing."""
-        sent = dict(b.entries(form, dict(b.own(form), **given), button))
-        for f in again.fields:
+                typed[name], parts[name] = self.mark(f, "" if form.guarded else " \x07")
+                if secret(form, f):
+                    self.secrets.add((form.template, name))
+        if not parts:
+            return   # a button alone: nothing is typed
+        got = b.send(page, form, typed, button, step=False)   # no code that is one was sent
+        self.held_back(page, form, act, parts, got)
+        for f in form.fields:
             name = f["name"]
-            if f["kind"] in ("hidden", "submit") or f.get("hidden"):
+            if not (form.guarded and secret(form, f)) or f.get("hidden") or name in ("mine", "code") or (
+                    act, name) == ("sso_discover", "secret"):   # which the fetch does not read
                 continue
-            if f["kind"] == "checkbox":
-                held, wanted = f["ticked"], name in sent
-            elif name in apart:
-                held, wanted = f["value"], "" if f["kind"] == "password" or name == "code" else (
-                    form.field(name)["value"])
-                if form.held("confirmed"):   # the addresses fetched stood there, and not what is held
-                    wanted = held
-            else:
-                held = f["chosen"] if f["kind"] == "select" else f["value"]
-                held, wanted = re.sub(r"\r\n|\r|\n", "\r\n", held), sent[name]
-            if held != wanted:
-                self.wrong.append((page.url, form.mark, act, name,
-                                   "refused, it holds %r, not %r" % (held, wanted)))
+            text, held = self.mark(f, "no such: ")
+            more = {"trust": "authority"} if name == "authority" else {}   # read for that choice alone
+            got = b.send(page, form, dict(given, **more, **{name: text}), button, step=bool(b.key))
+            self.held_back(page, form, act, {name: held}, got)
 
-    def refused_open(self, b, page, form, button, act):
-        """W-1: a form that asks no password is refused for what is typed in it: a mark in each text that no act
-        takes. Its answer is held to the same: nothing typed outside the fixed list is on the page again."""
-        given, apart = self.filled_up(form, act, {})
-        texts = [f["name"] for f in form.fields if f["kind"] in ("text", "textarea") and not f.get("hidden")]
-        for name in texts:
-            given.setdefault(name, "typed in " + name)   # one that holds a value of its own is typed in as well
-        given.update({name: (" \x07" + given[name])[:form.field(name)["most"]] for name in texts})
-        got = b.send(page, form, given, button)
+    def mark(self, f, before):
+        """A text of one sending alone for that field: (the text, its parts)."""
+        self.sendings += 1
+        word = "madeUp%sNotReal%d" % (f["name"].replace("_", ""), self.sendings)
+        if f["kind"] == "textarea" and (f["most"] is None or f["most"] > 400):
+            text, held = made_up(word)
+            return text + before, held
+        text = (before + word + "x" * max(0, f["least"] - len(word)))
+        return (text, [word]) if f["most"] is None or len(text) <= f["most"] else (
+            text[-f["most"]:], [text[-f["most"]:]])
+
+    def held_back(self, page, form, act, parts, got):
         if got.status_code < 400:
-            self.wrong.append((page.url, form.mark, act, got.status_code, "it took what no act takes"))
-        self.held_apart(page, form, act, apart, got.text)
+            self.wrong.append((page.url, form.mark, act, got.status_code, "it took what no act takes",
+                               list(parts)))
+        for name, held in parts.items():
+            if (form.template, name) not in SHOWN_AGAIN and [
+                    part for part in held for text in (got.text, html.unescape(got.text)) if part in text]:
+                self.wrong.append((page.url, form.mark, act, name, "what was typed in it is on the page again"))
 
     def judged(self, one, form, given, got):
         """None where the console answered as the act answers; else what it said instead."""
@@ -985,6 +980,16 @@ def test_every_form_of_the_console_sent_as_a_browser_sends_it_is_answered_as_its
     assert held == set(reached), sorted(held ^ set(reached))   # each form of the templates, and none unknown
     done = {(mark.split(" ")[0], act) for mark, acts in reached.items() for act in acts}
     assert set(ACTS) <= done, sorted(set(ACTS) - done)
+    assert walk.secrets >= {   # X-5: each field of a secret was typed in
+        ("accounts.html", "password"), ("accounts.html", "again"), ("accounts.html", "mine"),
+        ("accounts.html", "code"),
+        ("password.html", "password"), ("password.html", "again"), ("password.html", "mine"),
+        ("second_factor.html", "code"), ("sign_in_local.html", "password"), ("sign_in_code.html", "code"),
+        ("first_run.html", "code"), ("first_run.html", "password"), ("installation.html", "certificate"),
+        ("installation.html", "key"), ("installation.html", "authority"), ("output.html", "address"),
+        ("output.html", "trust"), ("output.html", "token"), ("settings.html", "trust"),
+        ("settings.html", "secret"),
+        ("group.html", "mine"), ("provider.html", "mine"), ("case.html", "mine"), ("enrolment.html", "mine")}
 
 
 def test_a_form_that_is_only_read_is_not_held_as_sent(marks, tmp_path, clock):  # noqa: F811
@@ -1047,3 +1052,33 @@ def test_the_block_tells_a_person_who_comes_by_the_provider_what_is_asked_of_the
         s.close()
     finally:
         p.close()
+
+
+# --- V-1, V-5: what the sentences beside the acts name ---
+
+def test_each_sentence_names_the_effects_a_person_would_want_to_know_before_pressing():
+    """The effects the review found left out, and what endpoints are asked, never what they will do. That each
+    act does so is held by the tests of its own; the lines each sentence rests on are in the task's paper."""
+    says = words.DOES
+    for act_, parts in {
+            "accounts.unbind": ("Every session of the account is ended",),
+            "accounts.role": ("every session of it is ended", "break-glass mark goes"),
+            "accounts.remove": ("enrolment tokens", "reading tokens"),
+            "accounts.reset": ("spare codes", "break-glass mark", "not ended"),
+            "second-factor.off": ("spare codes", "break-glass mark"),
+            "settings.sso_set": ("Turning it on ends every session of the organisation but this one",
+                                 "changing its issuer, ends every session",
+                                 "only the break-glass accounts, those kept for an emergency, then sign in by",
+                                 "an account bound to the one before is refused until it is unbound"),
+            "settings.sso_roles": ("in the place of the one before", "their sessions are ended"),
+            "provider.code": ("the one before no longer opens anything",),
+            "provider.enter": ("a customer you are in now is left first",),
+            "installation.request": ("in the place of a request that waits",)}.items():
+        for part in parts:
+            assert part in says[act_], (act_, part)
+    asked = [says[a] for a in ("group.place-add", "group.place-remove", "group.beat", "group.notices",
+                               "endpoint.move", "case.collect")]
+    assert all(re.search(r"\b(?:asks?|asked|offered)\b", one) for one in asked)
+    assert not re.search(r"endpoints? [a-z ]*(?:watch it and tell|takes that|take it)", " ".join(asked))
+    assert "that takes it" not in words.GROUP_CHANGE_SAYS and "offered" in words.GROUP_CHANGE_SAYS
+    assert "password" not in words.CASE_EXPORT_SAID   # V-5: the block says it, as it is true of the reader

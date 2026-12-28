@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does, gone %}
+{% from "parts.html" import guard, does %}
 {% macro enrolled() %}
 {% if lately is none %}
 <p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ unread }}</p>
@@ -48,8 +48,7 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="machine">
 <input type="hidden" name="system" value="{{ one.name }}">
-{% set lost = typed.gone("machine", "address", one.offered, row=one.name) %}
-<label>{{ w.MACHINE_ADDRESS }}<select name="address"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for a in one.offered %}<option value="{{ a }}"{% if typed("machine", "address", row=one.name) == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+<label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in one.offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["enrolment.machine"], w.MACHINE_MAKE) }}
 </form>
@@ -117,8 +116,8 @@
 <form method="post" action="/enrolment" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="make">
-<label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ typed("make", "hours", hours) }}"></label>
-<label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ typed("make", "uses", uses) }}"></label>
+<label>{{ w.TOKEN_HOURS }}<input name="hours" type="number" min="1" max="{{ hours_most }}" value="{{ hours }}"></label>
+<label>{{ w.TOKEN_USES }}<input name="uses" type="number" min="1" max="{{ uses_most }}" value="{{ uses }}"></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["enrolment.make"], w.MAKE) }}
 </form>

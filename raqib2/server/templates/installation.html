@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does, not_back, gone %}
+{% from "parts.html" import guard, does %}
 {% macro shown(f) %}
 <dl class="facts">
 <dt>{{ w.INSTALLATION_NAMES }}</dt><dd>{{ f.names | join(", ") }}</dd>
@@ -60,9 +60,8 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="certificate">
-{{ not_back(typed, "certificate", w) }}
 <label>{{ w.CERTIFICATE_BRING }}<textarea name="certificate" rows="8" spellcheck="false" required></textarea></label>
-<label>{{ w.PAIR_REACHED }}<input name="reached" value="{{ typed("certificate", "reached") }}" maxlength="253" spellcheck="false"></label>
+<label>{{ w.PAIR_REACHED }}<input name="reached" maxlength="253" spellcheck="false"></label>
 <p class="notice alarm">{{ w.silence_before(count, w.TRUST_STORE_JUDGED if way == "store" else w.TRUST_AUTHORITY_JUDGED if way == "authority" else w.TRUST_SELF_JUDGED) }}</p>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.certificate"], w.CERTIFICATE_TAKE) }}
@@ -71,9 +70,8 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="request">
-{{ not_back(typed, "request", w) }}
 <label>{{ w.REQUEST_NAMES }}<input name="names" required maxlength="8192" spellcheck="false"></label>
-<label>{{ w.REQUEST_KIND }}<select name="kind">{% for value, said in kinds.items() %}<option value="{{ value }}"{% if typed("request", "kind") == value %} selected{% endif %}>{{ said }}</option>{% endfor %}</select></label>
+<label>{{ w.REQUEST_KIND }}<select name="kind">{% for value, said in kinds.items() %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.request"], w.REQUEST_MAKE) }}
 </form>
@@ -84,10 +82,9 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="pair">
-{{ not_back(typed, "pair", w) }}
 <label>{{ w.PAIR_CERTIFICATE }}<textarea name="certificate" rows="8" spellcheck="false" required></textarea></label>
 <label>{{ w.PAIR_KEY }}<textarea name="key" rows="6" spellcheck="false" autocomplete="off" required></textarea></label>
-<label>{{ w.PAIR_REACHED }}<input name="reached" value="{{ typed("pair", "reached") }}" maxlength="253" spellcheck="false"></label>
+<label>{{ w.PAIR_REACHED }}<input name="reached" maxlength="253" spellcheck="false"></label>
 <p class="notice alarm">{{ w.silence_before(count, w.TRUST_STORE_JUDGED if way == "store" else w.TRUST_AUTHORITY_JUDGED if way == "authority" else w.TRUST_SELF_JUDGED) }}</p>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.pair"], w.PAIR_GIVE) }}
@@ -99,7 +96,7 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="back">
-<label>{{ w.PAIR_REACHED }}<input name="reached" value="{{ typed("back", "reached") }}" maxlength="253" spellcheck="false"></label>
+<label>{{ w.PAIR_REACHED }}<input name="reached" maxlength="253" spellcheck="false"></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.back"], w.PAIR_BACK) }}
 </form>
@@ -112,9 +109,8 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="address">
-{{ not_back(typed, "address", w) }}
-<label>{{ w.ADDRESS_LISTEN }}<input name="listen" required maxlength="64" spellcheck="false" value="{{ typed("address", "listen", listen_set or listen_now) }}"></label>
-<label>{{ w.ADDRESS_ORIGIN }}<input name="origin" maxlength="300" spellcheck="false" value="{{ (origin_set if origin_set is not none else origin_now) or "" }}"></label>
+<label>{{ w.ADDRESS_LISTEN }}<input name="listen" required maxlength="64" spellcheck="false" value="{{ listen_set or listen_now }}"></label>
+<label>{{ w.ADDRESS_ORIGIN }}<input name="origin" maxlength="300" spellcheck="false" value="{{ (origin_set if origin_set is not none else origin_now) or '' }}"></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.address"], w.ADDRESS_SET) }}
 </form>
@@ -124,8 +120,7 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="trust">
-{{ not_back(typed, "trust", w) }}
-<label>{{ w.TRUST_HANDED }}<select name="trust"><option value="">{{ w.TRUST_CLEAR }}</option>{% for value in trusts %}<option value="{{ value }}"{% if typed("trust", "trust", trust) == value %} selected{% endif %}>{{ w.TRUST_WAYS[value] }}</option>{% endfor %}</select></label>
+<label>{{ w.TRUST_HANDED }}<select name="trust"><option value="">{{ w.TRUST_CLEAR }}</option>{% for value in trusts %}<option value="{{ value }}"{% if trust == value %} selected{% endif %}>{{ w.TRUST_WAYS[value] }}</option>{% endfor %}</select></label>
 <label>{{ w.TRUST_AUTHORITY_FIELD }}<textarea name="authority" rows="6" spellcheck="false"></textarea></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.trust"], w.TRUST_SET) }}
@@ -144,8 +139,7 @@
 <form method="post" action="/installation" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="letgo">
-{% set lost = typed.gone("letgo", "kept", kept|rejectattr("in_force")|map(attribute="id")) %}
-<label>{{ w.TRUSTS_KEPT }}<select name="kept"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for k in kept %}{% if not k.in_force %}<option value="{{ k.id }}"{% if typed("letgo", "kept") == k.id %} selected{% endif %}>{{ w.trust_kept_shown(k.way, k.marks) }} - {{ k.since|when(w.HANDED_UNIT) }}</option>{% endif %}{% endfor %}</select></label>
+<label>{{ w.TRUSTS_KEPT }}<select name="kept">{% for k in kept %}{% if not k.in_force %}<option value="{{ k.id }}">{{ w.trust_kept_shown(k.way, k.marks) }} - {{ k.since|when(w.HANDED_UNIT) }}</option>{% endif %}{% endfor %}</select></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["installation.letgo"], w.TRUST_LET_GO_DO, w.TRUST_LET_GO_DID) }}
 </form>

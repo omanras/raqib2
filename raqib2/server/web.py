@@ -307,97 +307,18 @@ FRESH_OF_PLACE = {"accounts": "accounts", "case": "case", "cases": "case", "endp
                   "output": "output", "second-factor": "second-factor", "settings": "settings"}
 
 
-# ADR-0029 V-8, W-1: what a refused act's form shows again of what was typed in it - short texts, choices and
-# boxes that cannot hold a secret, by the page and the act, named here one by one. Never a password, a code, a
-# token, a secret or a key; nor what NOT_BACK names; nor a hidden field
-SSO_BACK = ("name_claim", "group_claim", "scope_more", "enabled") + tuple(
-    "scope_" + scope for scope in sso.SCOPES_TICKED)
-TYPED_BACK = {
-    "accounts": {"add": ("name", "role"), "provider": ("name", "provider_name", "role"), "unbind": ("name",),
-                 "way": ("name", "glass"), "role": ("name", "role"), "require": ("required",),
-                 "remove": ("name", "again_name", "reading"), "reset": ("name",)},
-    "case": {"collect": ("endpoint", "since", "until"), "anew": ("name",)},
-    "cases": {"make": ("name",)}, "endpoint": {"move": ("group", "reason")},
-    "enrolment": {"make": ("hours", "uses"), "machine": ("address",)}, "groups": {"make": ("name", "reason")},
-    "group": {"rename": ("name", "reason"), "remove": ("reason",), "switch": ("rule", "status", "reason"),
-              "threshold": ("rule", "name", "value", "reason"),
-              "add": ("id", "title", "when", "severity", "reason"),
-              "remove-rule": ("rule", "reason"), "beat": ("beat", "reason"), "back": ("number", "reason"),
-              "copy": ("group", "reason"), "place-add": ("label", "system", "path", "names", "reason"),
-              "place-change": ("place", "path", "names", "reason"), "place-remove": ("place", "reason"),
-              "notices": ("level", "places", "reason")},
-    "installation": {"request": ("kind",), "certificate": ("reached",), "pair": ("reached",),
-                     "back": ("reached",), "address": ("listen",), "trust": ("trust",), "letgo": ("kept",)},
-    "output": {"set": ("line_form", "kind", "index", "source", "sourcetype", "enabled", "beginning")},
-    "provider": {"enter": ("reason",), "private": ("allowed",), "sso_private": ("allowed",),
-                 "customer": ("name", "suffix"), "remove": ("name",), "reset": ("name",)},
-    "provider-reports": {"time": ("zone", "week")},
-    "settings": {"time": ("zone", "week"), "sso_discover": SSO_BACK, "sso_set": SSO_BACK,
-                 "read_make": ("name", "days", "quiet", "unset") + tuple("kind_" + k for k in reading.KINDS)}}
-# W-1: the fields a person fills in the open that are never given back, whatever was typed in them: each is of
-# many lines, or of a kind where a key, a token, or a name and password could be pasted - a certificate's text,
-# an address, a rule's values and its two examples (a command's line), a client's id beside its secret. The
-# form says so
-NOT_BACK = {
-    "case": {"collect": ("reason",), "note": ("note",)}, "group": {"add": ("values", "fires", "quiet")},
-    "installation": {"request": ("names",), "certificate": ("certificate",), "pair": ("certificate",),
-                     "address": ("origin",), "trust": ("authority",)},
-    "output": {"set": ("address", "trust")},
-    "settings": {"sso_discover": ("issuer", "client_id", "trust"), "sso_set": ("issuer", "client_id", "trust"),
-                 "sso_roles": ("roles",)}}
-
-
-class Typed:
-    """ADR-0029 V-8: typed(act, field, held, row) in a page - what the request it answers gave in that field,
-    where that act (of that row, where the page holds the act once for each) was refused; else held, what the
-    form shows by itself. A box not ticked was given as "". Made of one request's form and kept nowhere; the
-    page escapes it."""
-
-    def __init__(self, place=None, act=None, form=None, status=200, row=None):
-        refused = status != 200 and form is not None
-        names = TYPED_BACK.get(place, {}).get(act, ()) if refused else ()
-        kept = NOT_BACK.get(place, {}).get(act, ()) if refused else ()
-        self.act, self.row = act if names or kept else None, row
-        self.kept = any(isinstance(form.get(name), str) and form.get(name).strip() for name in kept)
-        self.given = {name: value if isinstance(value, str) else "" for name, value in (
-            (name, form.get(name)) for name in names)}
-
-    def __call__(self, act, name, held="", row=None):
-        return self.given.get(name, held) if act == self.act and row == self.row else held
-
-    def withheld(self, act):
-        """W-1: whether something was typed in a field of that act that is never given back (NOT_BACK)."""
-        return self.kept and act == self.act
-
-    def gone(self, act, name, offered, row=None):
-        """W-3: whether what was chosen in that list is no longer one of those it offers."""
-        chosen = self(act, name, "", row)
-        return bool(chosen) and chosen not in offered
-
-
-QUOTED, ASIDE = re.compile(r"'([^']+?)(?:\.\.\.)?'"), re.compile(r" \(([^()]+)\)")
-REPEATS = 10   # W-1: characters in a row of what was typed: a line that holds so many of them says it back
-
-
-def not_repeated(lines, act, form):
-    """ADR-0029 W-1: the engine's words of why it refuses a rule can say back what was typed ('...' is no
-    program's name). Of a field that is never given back (NOT_BACK) no part is shown: a piece that is quoted, or
-    stands in brackets, is named and not said; and where more of it stands in a line, what the engine says is
-    not shown. The rule, the field and the refusal are said as before."""
-    texts = [form.get(name) for name in NOT_BACK["group"].get(act, ())]
-    texts = [text.strip() for text in texts if isinstance(text, str) and text.strip()]
-    grams = {text[i:i + REPEATS] for text in texts for i in range(len(text) - REPEATS + 1)}
-
-    def named(instead):
-        return lambda found: instead if any(found.group(1) in text for text in texts) else found.group(0)
-    out = []
-    for line in lines:
-        head, mark, why = line.rpartition(words.ENGINE_SAYS)
-        why = ASIDE.sub(named(""), QUOTED.sub(named(words.WHAT_WAS_TYPED), why))
-        if any(why[i:i + REPEATS] in grams for i in range(len(why) - REPEATS + 1)):
-            why = words.ENGINE_SAID_BACK
-        out.append(head + mark + why)
-    return out
+# ADR-0029 X-2: the fields of each act of a group's page that makes a policy: what its confirmation carries, and
+# no other thing that was sent
+GROUP_FIELDS = {
+    "switch": ("rule", "status"), "threshold": ("rule", "name", "value"), "remove-rule": ("rule",),
+    "add": ("id", "title", "when", "values", "severity", "fires", "quiet"), "beat": ("beat",),
+    "back": ("number",), "copy": ("group",),
+    "place-add": ("label", "system", "path", "names"), "place-change": ("place", "path", "names"),
+    "place-remove": ("place",), "notices": ("level", "places")}
+# X-1: the acts of a button alone, whose form holds nothing a person fills (an endpoint's withdrawal has no
+# word); and the posts that are no act: a search, a report's file
+PRESSED = frozenset(("withdraw", "end", "read_end", "operator-withdraw", "close"))
+NO_ACT = frozenset((("search", ""), ("reports", ""), ("provider-reports", ""), ("endpoint", "")))
 
 
 def act_of(request, form):
@@ -791,6 +712,7 @@ class Seat:
 
     def __init__(self, tenant, organisation, account, role, form, digest, operator=None, factor=False,
                  required=False, suffix=None, provider=False, made=None):
+        self.posted = None   # ADR-0029 X-1: the act this request posted, by its form's word; None: none
         self.tenant, self.organisation, self.account, self.role = tenant, organisation, account, role
         self.form, self.digest = form, digest
         self.operator = operator   # ADR-0008: the provider's operator's own name; None for an account
@@ -962,6 +884,8 @@ class Console:
         seat = self.bind(request)
         if seat is None:
             return redirect("/sign-in")
+        if request.method == "POST":
+            seat.posted = field(form, "act", store.WORD)
         if seat.required and not seat.factor and seated != "factor":
             return redirect("/second-factor")   # decision 6: required, and not on - nothing else first
         if seated == "provider" and seat.operator is None:
@@ -1586,7 +1510,7 @@ class Console:
     def page(self, name, seat, place, status=200, **values):
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
-        values.setdefault("typed", Typed())   # ADR-0029 V-8
+        values.setdefault("anew", self.refused_anew(seat, place, status, values))
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
         values.setdefault("key_missing", self.key_missing(seat) if place in KEY_PLACES else None)   # A-9
         values.setdefault("own_findings", self.own_findings(seat))   # C-11
@@ -1599,6 +1523,16 @@ class Console:
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
         return self.render(name, status, zone_shown=self.zone_of(seat, place), seat=seat, place=place,
                            title=words.TITLES[place], at=now(), **values)
+
+    @staticmethod
+    def refused_anew(seat, place, status, values):
+        """ADR-0029 X-1: whether the page answers an act that was refused, whose form a person fills: nothing
+        that was sent stands in it, and the head says that nothing was changed and that it is to be filled
+        again. Not where the page asks a confirmation, nor where it is not known whether the act was done
+        (ADR-0024 C-5)."""
+        return (seat.posted is not None and (400 <= status < 500 or status == 503) and not values.get("confirm")
+                and seat.posted not in PRESSED and (place, seat.posted) not in NO_ACT
+                and values["message"] not in words.NOT_KNOWN_WHETHER)
 
     def door(self, request, name, place, status=200, **values):
         """A page before a session: it carries a value of its own against forged posts, in its form and in a
@@ -2771,7 +2705,7 @@ class Console:
                          alarmed=words.standing_lines(alarmed) if alarmed else None, runs_paged=skip > 0,
                          runs_newest=endpoint_at(name, RUNS_AT), enrolled=enrolled, server=server[:PAGE],
                          server_cut=words.server_cut(PAGE) if len(server) > PAGE else None, may=may,
-                         refused_act=act if status != 200 else None, typed=Typed("endpoint", act, form, status),
+                         refused_act=act if status != 200 else None,
                          message=message, tone=tone, runs=runs,
                          runs_more=runs_more, policy=shown_policy, movable=movable, said_most=store.SAID_OFF_MOST,
                          places=places, move_said=self.move_said(seat, places) if movable else None,
@@ -3006,7 +2940,7 @@ class Console:
         more, rows = len(rows) > PAGE, rows[:PAGE]
         older = "/cases?" + urllib.parse.urlencode({"before": rows[-1]["number"]}) if more else None
         return self.page("cases.html", seat, "cases", status, rows=rows, may=may, older=older, message=message,
-                         tone=tone, typed=Typed("cases", "make", form, status))
+                         tone=tone)
 
     def case_view(self, request, seat, number, message=None, tone="calm", status=200, confirm=None):
         """ADR-0017 decisions 1, 7, 9, 10: one case - its items, notes and acts with each export's manifest's digest,
@@ -3044,16 +2978,14 @@ class Console:
         if refused:   # A-4 (F-5): past the bound, no more than the list of cases shows of it, and no act's form
             values.update(may=False, export=False, case={k: held[k] for k in LISTED_OF_A_CASE}, refused=True)
             return self.page("case.html", seat, "case", 429, message=Told(said_together, message, refused),
-                             tone="alarm", **values)
+                             tone="alarm", anew=False, **values)   # the act before it may have been done
         values["rows"] = {"lines": [shown_(r) for r in parts["lines"]],
                           "findings": [finding_shown(r) for r in parts["findings"]],
                           "runs": [dict(run_shown(r), endpoint=r["endpoint"]) for r in parts["runs"]],
                           "notes": parts["notes"], "acts": parts["acts"]}
         values.update(collections=collections, given=given, may_collect=seat.role in CAN["collect_ask"] and (
             held["state"] == store.CASE_OPEN), may_withdraw=seat.role in CAN["collect_withdraw"])
-        act, form = getattr(request.state, "case_act", (None, None))   # V-8: this request's own (case_page)
-        return self.page("case.html", seat, "case", status, message=message, tone=tone,
-                         typed=Typed("case", act, form, status), **values)
+        return self.page("case.html", seat, "case", status, message=message, tone=tone, **values)
 
     def case_number(self, request, form):
         text = field(form, "case", 20) if form is not None else request.query_params.get("n", "")
@@ -3070,7 +3002,6 @@ class Console:
             return self.case_view(request, seat, number)
         self.check_post(request, form, seat.form)
         act = field(form, "act", store.WORD)
-        request.state.case_act = act, form   # V-8: what case_view gives back where the act is refused
         if act in ("collect", "withdraw"):   # ADR-0021: an administrator's alone
             return self.collect_act(request, form, seat, number, act)
         if seat.role not in CAN["case_set"]:
@@ -3406,7 +3337,7 @@ class Console:
                 message = words.PROVIDER_TIME_SET
             values = self.provider_report_values({})
             return self.page("provider_reports.html", seat, "provider-reports", status, message=message, tone=tone,
-                             typed=Typed("provider-reports", "time", form, status), **values)
+                             **values)
         values = self.provider_report_values(request.query_params)
         if "span" in request.query_params:
             got, message, status = self.provider_report_asked(seat, request.query_params)
@@ -3558,8 +3489,7 @@ class Console:
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
                          machine_made=machine_made, fingerprint=fingerprint, way=way, systems=systems,
                          reasons=self.machine_reasons(), opened=opened, lately=lately, unread=unread,
-                         most=store.ENROLLED_MOST, typed=Typed("enrolment", act, form, status,
-                                                               row=asked if act == "machine" else None),
+                         most=store.ENROLLED_MOST,
                          by_hand=act in ("make", "withdraw") or part is not None)
 
     def enrolled_lately(self, seat, t):
@@ -3812,7 +3742,6 @@ class Console:
         rows = [dict(r, **ways.get(r["name"], {"way": "local", "provider_name": None, "bound": None})) for r in rows]
         return self.page("accounts.html", seat, "accounts", status, rows=rows, may=may, roles=store.ROLES,
                          message=message, tone=tone, more=after, plain=self.plain(),
-                         typed=Typed("accounts", field(form, "act", store.WORD) or "add", form, status),
                          required=bool(self.store.tenant(seat.tenant)["factor"]))
 
     @staticmethod
@@ -3990,8 +3919,7 @@ class Console:
         row = self.store.output(seat.tenant)
         return self.page("output.html", seat, "output", status, row=output_shown(row), may=may,
                          sealed=self.sealer is not None, message=message, tone=tone, forms=store.OUTPUT_FORMS,
-                         kinds=store.DESTINATION_KINDS,
-                         typed=Typed("output", field(form, "act", store.WORD), form, status))
+                         kinds=store.DESTINATION_KINDS)
 
     def output_settings(self, form, held, tenant):
         """Decisions 1, 2, 6: the page's settings, each judged; the token sealed at once, bound to its tenant."""
@@ -4244,8 +4172,6 @@ class Console:
                          owed=owed, findings=findings, destroyed=destroyed, destroyed_said=destroyed_said,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms
                          operators=self.store.operators(limit=PAGE), message=message, tone=tone,
-                         typed=Typed("provider", field(form, "act", store.WORD), form, status,
-                                     row=field(form, "tenant", 32) or None),   # V-8: a row's own
                          codes=codes[:PAGE], codes_more="/provider?" + urllib.parse.urlencode(
                              {"codes": codes_skip + PAGE}) if len(codes) > PAGE else None)
 
@@ -4274,7 +4200,7 @@ class Console:
                 for g in self.store.group_list(seat.tenant)]
         return self.page("groups.html", seat, "groups", status, rows=rows, may=may, message=message, tone=tone,
                          head=words.fleet_count(words.GROUPS_LIST, len(rows)), read=said_ is not None,
-                         refused_act=status != 200, typed=Typed("groups", "make", form, status))
+                         refused_act=status != 200)
 
     def group_made(self, request, form, seat):
         refused = self.guarded(request, seat, form)
@@ -4336,8 +4262,7 @@ class Console:
                 except Asked as exc:   # ADR-0014 G-5, I-6, I-7: the confirmation, as ADR-0013 A-1's, asked by a refusal
                     message, tone, status, lines, confirm = " ".join(exc.lines), "alarm", 409, [], exc.confirm
                 except policy.Refused as exc:
-                    message, tone, status = words.POLICY_REFUSED, "alarm", 400
-                    lines = not_repeated(exc.lines, act, form)
+                    message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
                 except store.Stale:
                     message, tone, status = words.POLICY_STALE, "alarm", 409
                 except store.StoreError as exc:
@@ -4383,7 +4308,6 @@ class Console:
                          sections=words.GROUP_SECTIONS, ago=made_ago(group["policy_made"], t),
                          standing=group_standing(counts, seen, shown_["strange"]),
                          refused_act=act if status != 200 and not confirm and act in acts else None, acts=acts,
-                         typed=Typed("group", act, form, status),
                          unwatched=seen["count"], unsaid=seen["unsaid"], counted=seen["total"], apart=seen["apart"],
                          names_choices=words.PLACE_NAMES_CHOICES, systems=policy.SYSTEMS,
                          others=others,
@@ -4533,13 +4457,13 @@ class Console:
                 policy.canonical(formed)]
         if self.confirmed(form, seat, "policy", what, counts):
             return
-        asked, own = Asked(asks), TYPED_BACK["group"].get(field(form, "act", store.WORD), ())
+        asked, own = Asked(asks), GROUP_FIELDS.get(field(form, "act", store.WORD), ())
         asked.confirm = {"notices": [c[0] for c in counts] == ["notices"],   # P4.5b (A-10, Q-4): its own words
                          # ADR-0029 V-3: a copy's stands on another group's page: whose policy is replaced
                          "into": group["name"] if field(form, "act", store.WORD) == "copy" else None,
                          "value": self.confirm_value(seat, "policy", what, counts),
                          "fields": [(k, v) for k, v in sorted((form or {}).items()) if isinstance(v, str) and (
-                             k == "act" or k != "reason" and k in own)],   # W-1: the act's own fields alone
+                             k == "act" or k in own)],   # X-2: the act's own fields alone
                          "reason": field(form, "reason", store.REASON + 1)}
         raise asked
 
@@ -4807,10 +4731,10 @@ class Console:
             act = field(form, "act", store.WORD)
             if act in ("read_make", "read_end"):   # ADR-0020 A-7: the act's own roles, judged by the act itself
                 message, tone, status, made = self.read_act(request, form, seat, act)
-                return self.settings_shown(seat, status, message, tone, may, made, form=form)
+                return self.settings_shown(seat, status, message, tone, may, made)
             if act in ("sso_discover", "sso_set", "sso_roles"):   # ADR-0022 decisions 2 to 4, 13: its own entry of CAN
                 message, tone, status, shown = self.sso_act(request, form, seat, act)
-                return self.settings_shown(seat, status, message, tone, may, None, shown, form=form)
+                return self.settings_shown(seat, status, message, tone, may, None, shown)
             if not may:
                 raise HTTPException(403)
             if act != "time":
@@ -4824,9 +4748,9 @@ class Console:
                 self.store.tenant_time_set(seat.tenant, zone, index, now(), (seat.account, lambda before: (
                     words.record_time_set(before, zone, index))))
                 message = words.TIME_SET
-        return self.settings_shown(seat, status, message, tone, may, made, form=form)
+        return self.settings_shown(seat, status, message, tone, may, made)
 
-    def settings_shown(self, seat, status, message, tone, may, made, shown=None, form=None):
+    def settings_shown(self, seat, status, message, tone, may, made, shown=None):
         at = now()
         listed = self.store.read_tokens(seat.tenant, at, limit=PAGE + 1)
         held = self.store.sso(seat.tenant)   # ADR-0022: its state for every role; never its secret
@@ -4834,7 +4758,6 @@ class Console:
         sso_why = (words.SSO_NO_KEY if self.sealer is None else words.SSO_NO_ORIGIN if self.sso_origin() is None
                    else None)
         return self.page("settings.html", seat, "settings", status, message=message, tone=tone, may_time=may,
-                         typed=Typed("settings", field(form, "act", store.WORD), form, status),   # V-8
                          sso=dict(held, secret=None) if held else None, may_sso=seat.role in CAN["sso_set"],
                          sso_why=sso_why, sso_found=shown.get("found"), sso_confirm=shown.get("confirm"),
                          sso_form=shown.get("form") or sso_form_of(held), scopes_ticked=sso.SCOPES_TICKED,
@@ -4864,10 +4787,7 @@ class Console:
             raise HTTPException(403)
         typed = sso_form_of(None, form)
         held = self.store.sso(seat.tenant)
-        # V-8, W-1: refused, the setting's form shows what is held, and of what was typed the fields of SSO_BACK
-        # alone - the addresses fetched, below, stand with what was judged; the roles' table is another form's
-        shown = {"form": dict(sso_form_of(held), **{k: typed[k] for k in (
-            "name_claim", "group_claim", "scopes", "scope_more", "enabled")})} if act != "sso_roles" else None
+        shown = None   # ADR-0029 X-1: refused, the setting's form is the page's own, afresh
         if self.sealer is None:
             return words.SSO_NO_KEY, "alarm", 403, shown
         refused = self.guarded(request, seat, form)
@@ -5279,9 +5199,7 @@ class Console:
                             message, tone, status = not_known(exc, words.INSTALLATION_UNRECORDED,
                                                               words.INSTALLATION_LINE_NOT_KNOWN), "alarm", 500
         return self.page("installation.html", seat, "installation", status, message=message, tone=tone,
-                         confirm=confirm,
-                         typed=Typed("installation", field(form, "act", store.WORD), form, status),
-                         **self.installation_shown(whose, may, memo))
+                         confirm=confirm, **self.installation_shown(whose, may, memo))
 
     def installation_settings(self):
         """The settings kept (installation.DEFAULT where none is); Refused where they cannot be believed."""

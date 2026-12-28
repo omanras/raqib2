@@ -489,54 +489,23 @@ def test_the_link_beneath_a_refusal_leads_to_a_part_of_the_page_or_is_not_there(
     assert all(seen == {True} for act, seen in led.items() if act not in both)
 
 
-def typed_in(text, act):
-    """What the fields of an act's part hold: {name: its value; a list's chosen one, None where none is}."""
-    (part,) = [whole for mark, _open, _head, _fields, whole in acts(text) if mark == act]
+def test_a_confirmation_carries_its_act_s_own_fields_and_no_other_that_was_sent(alpha):  # noqa: F811
+    c, here = alpha["client"], group_at(store.ALL)
+    heard(alpha, "says-nothing.example")
+    asked = c.post(here, data={"act": "place-add", "label": "contracts", "system": "linux",
+                               "path": "/srv/contracts", "names": "kept", "reason": "a trial",
+                               "mine": PASSWORD, "code": "a-made-up-code",
+                               "values": "what no such act has", "certificate": "nor this",
+                               "form": form_of(c.get(here))})
+    assert asked.status_code == 409
+    part = between(asked.text, '<section class="asked" aria-labelledby="asked">', "</section>")
     held = {name: html.unescape(value) for name, value in re.findall(
-        r'<input name="([a-z]+)"[^>]*? value="([^"]*)"', part)}
-    for name, options in re.findall(r'<select name="([a-z]+)">(.*?)</select>', part):
-        held[name] = (re.findall(r'<option value="([^"]*)" selected>', options) or [None])[0]
-    return held, part
-
-
-def test_a_refused_act_gives_back_what_was_typed_and_never_the_password_or_the_code(
-        alpha, monkeypatch, tmp_path):  # noqa: F811
-    judging(alpha, tmp_path)
-    monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)
-    c = alpha["client"]
-    stocked(alpha)
-    here, odd = group_at(store.ALL), 'a "<b>&\' name'
-    secret, code = "not the password at all", "not-a-code"
-    given = {"add": {"id": odd, "title": odd, "when": "program", "values": "vagrant, <b>", "severity": "low",
-                     "fires": odd, "quiet": odd},
-             "switch": {"rule": "HOST-RHYTHM", "status": "on"},
-             "threshold": {"rule": "HOST-RHYTHM", "name": odd, "value": "4"},
-             "place-add": {"label": odd, "system": "windows", "path": odd, "names": "leave"},
-             "place-change": {"place": "linux:deeds", "path": odd, "names": "leave"},
-             "notices": {"level": "none", "places": "level"}, "copy": {"group": HELD}, "back": {"number": "1"},
-             "beat": {"beat": "90"}}
-    for act, fields in given.items():
-        want = dict(fields, reason="why " + odd)
-        got = c.post(here, data=dict(want, act=act, form=form_of(c.get(here)), mine=secret, code=code))
-        assert got.status_code == 403, act
-        held, part = typed_in(got.text, act)
-        for name in web.NOT_BACK["group"].get(act, ()):   # W-1: a rule's values and examples are not
-            assert held.get(name, "") == "" and want.pop(name), (act, name)
-        assert {name: held.get(name) for name in want} == want, act
-        assert secret not in got.text and code not in got.text, act
-        assert odd not in got.text and "why " + escaped(odd) in part   # escaped, in the act's own form
-        for other in given:   # and in no other: each holds what it held
-            if other != act:
-                assert not typed_in(got.text, other)[0].get("reason"), (act, other)
-        clean = c.get(here).text   # of that request alone
-        assert escaped(odd) not in clean and not typed_in(clean, act)[0].get("reason")
-    made = c.post("/groups", data={"form": form_of(c.get("/groups")), "act": "make", "name": odd, "reason": odd,
-                                   "mine": secret, "code": code})
-    assert made.status_code == 403 and secret not in made.text and code not in made.text
-    assert made.text.count('value="%s"' % escaped(odd)) == 2 and odd not in made.text
-    done = c.post(here, data={"form": form_of(c.get(here)), "act": "beat", "beat": "90", "reason": odd,
-                              "mine": PASSWORD})   # done: nothing is given back
-    assert done.status_code == 200 and typed_in(done.text, "beat")[0] == {"beat": ""}
+        r'<input type="hidden" name="([a-z]+)" value="([^"]*)">', part)}
+    assert {k: v for k, v in held.items() if k not in ("form", "confirm")} == {
+        "act": "place-add", "label": "contracts", "system": "linux", "path": "/srv/contracts", "names": "kept"}
+    for sent in ("what no such act has", "nor this", "a-made-up-code", PASSWORD):
+        assert sent not in asked.text, sent
+    assert escaped(words.FORM_ANEW) not in asked.text   # it asks: nothing is to be filled again
 
 
 # --- U-7: it fits the page, by the stylesheet's own words ---

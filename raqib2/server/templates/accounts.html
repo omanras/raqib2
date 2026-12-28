@@ -18,8 +18,8 @@
 <h2>{{ w.ADD_ACCOUNT }}</h2>
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("add", "name") }}" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}"{% if typed("add", "role") == role %} selected{% endif %}>{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
 <label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
 <label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
@@ -32,9 +32,9 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="provider">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("provider", "name") }}" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.PROVIDER_NAME }}<input name="provider_name" value="{{ typed("provider", "provider_name") }}" required maxlength="200" autocomplete="off" spellcheck="false"></label>
-<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}"{% if typed("provider", "role") == role %} selected{% endif %}>{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.PROVIDER_NAME }}<input name="provider_name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
+<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.provider"], w.ADD) }}
 </form>
@@ -45,7 +45,7 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="unbind">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("unbind", "name") }}" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.unbind"], w.UNBIND) }}
 </form>
@@ -56,8 +56,8 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="way">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("way", "name") }}" required maxlength="200" autocomplete="off"></label>
-<label><input type="checkbox" name="glass" value="on"{% if typed("way", "glass") %} checked{% endif %}> {{ w.BREAK_GLASS_ON }}</label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label><input type="checkbox" name="glass" value="on"> {{ w.BREAK_GLASS_ON }}</label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.way"], w.BREAK_GLASS_SET) }}
 </form>
@@ -68,8 +68,8 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="role">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("role", "name") }}" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}"{% if typed("role", "role") == role %} selected{% endif %}>{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.role"], w.ROLE_SET) }}
 </form>
@@ -81,9 +81,9 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="remove">
 <input type="hidden" name="reading_box" value="on">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("remove", "name") }}" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.NAME_AGAIN }}<input name="again_name" value="{{ typed("remove", "again_name") }}" required maxlength="200" autocomplete="off"></label>
-<label><input type="checkbox" name="reading" value="on"{% if typed("remove", "reading", "on") %} checked{% endif %}> {{ w.READING_END }}</label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.NAME_AGAIN }}<input name="again_name" required maxlength="200" autocomplete="off"></label>
+<label><input type="checkbox" name="reading" value="on" checked> {{ w.READING_END }}</label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.remove"], w.REMOVE_ACCOUNT_DO) }}
 </form>
@@ -93,7 +93,7 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="require">
-<label><input type="checkbox" name="required" value="on"{% if typed("require", "required", required) %} checked{% endif %}> {{ w.REQUIRE }}</label>
+<label><input type="checkbox" name="required" value="on"{% if required %} checked{% endif %}> {{ w.REQUIRE }}</label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.require"], w.REQUIRE_SET) }}
 </form>
@@ -103,7 +103,7 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="reset">
-<label>{{ w.ACCOUNT_NAME }}<input name="name" value="{{ typed("reset", "name") }}" required maxlength="200" autocomplete="off"></label>
+<label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["accounts.reset"], w.RESET) }}
 </form>
