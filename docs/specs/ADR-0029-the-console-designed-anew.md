@@ -711,3 +711,202 @@ endpoint's page is merged as 0.28.0. Taken under D-17, the commander's to overru
   list cut at two hundred says so.
 - S-5 (where these go). S-1's test first, then S-2 to S-4, in the task of the other pages, with N-1, N-4, P-6's
   first, H-1 and decision 7. q-1, q-3 and q-6: as built.
+
+## Amendment U - what P15.7 builds: the forms, and Groups and policies (2026-12-27)
+
+0.28.0 is on main. (No amendment is lettered T: T-1 to T-3 are the Table's own rules in docs/DECISIONS.md.) Four
+numbers went out with forms that did nothing from a browser (S-1), so this task begins with the test that would
+have seen it, then gives every act the form decision 7 ruled, then makes anew the pages that hold the most acts:
+Groups and policies. Taken under D-17, the commander's to overrule.
+
+- U-1 (first: every form, sent as a browser sends it). One test walks every page that holds a form, in every
+  state that shows one - each role, a group with a policy and without, an endpoint enrolled and not, a case with
+  rows and without, an output, the installation's states, the provider's pages, the pages before a session, the
+  error's page, the frame's own forms - reads each form as a browser does (its method; its address resolved
+  against the page's own; every field it would send) and sends it. The console must answer as that act answers:
+  never 404 or 405, never the refusal of another act. A form of GET is read and sent the same way. The test
+  holds the list of every `<form` in the templates and is red where one is not reached; a form it truly cannot
+  send is named there with why.
+- U-2 (decision 7: confirming that it is you). In every guarded act the act's own fields come first; the
+  password and the code stand once, at the form's end, in one block headed "Confirm it is you" with one sentence
+  of why it is asked; the button is last and is named for what it does. The guard itself, the names of its
+  fields and what the server asks do not change by a byte.
+- U-3 (what an act does, and what it did). Beside each act's button stands, in one sentence, what will change,
+  as today's words say it (Amendment C). The page that answers an act says at its head, in sight, with its mark,
+  what was done or why it was not - never inside a closed part (J-2, S-2).
+- U-4 (Groups and policies: the list). A row is a group: its name as the link to its page, how many endpoints it
+  holds as the link to the Endpoints list of that group, its policy's word, and what its endpoints say of that
+  policy as the page can say it today. Making a group is one closed part at the head, with today's fields. The
+  plain words of A-9; the head says how many groups.
+- U-5 (a group's page). It opens on one head: the group's name, how many endpoints as that same link, the word
+  in force and since when; beneath, each alarm that stands for the group as a line that leads to its section,
+  and nothing where none stands. Then a row of links and the sections in the order they are used: Endpoints -
+  what each says of the policy, in the Endpoints list's own row; Policy - the rules in force, what is off and
+  why, the acts that change it; Protected places; Notices; and last, apart, the acts that cannot be undone. Each
+  act is a closed part in its own section, named for what it does, holding today's fields exactly. A section
+  with nothing in it is one line that says why.
+- U-6 (S-2, S-3, S-4, on an endpoint's page). A place "Not protected" and a notice told to nobody stand in the
+  head among the alarms. The head says how many alarms the endpoint's newest lines hold, as a link to its lines,
+  and "Alerts" says it too. The words about spaces made true; a mark of direction in a text an endpoint sent
+  never moves what stands beside it; a character that shows is judged as showing; a label says none only where
+  none is in sight; the test of "Watched" holds its exact word; the three words in the glossary; a list cut at
+  two hundred says so.
+- U-7 (it fits the page). As before: nothing past the page's edge at 1366 or at 420; a row a small block where
+  its columns cannot stand; a time and an address never broken.
+- U-8 (what does not change). Every address, act, guard and right; every value and word a page shows today is
+  still on it; nothing kept, chained, sent or exported. The other pages - Accounts, Settings, Outputs, the
+  Activity record, Search, Cases, Reports, the installation, the provider's - take U-2 and U-3 through the
+  forms' shared parts and are otherwise the next task's.
+- U-9 (tests). U-1's test. Each guarded form holds its own fields before the block and the block once. A test
+  that holds a head's old word at its place or the order of a page's parts is changed to this ruling and named.
+  Rule 11: a second customer's group not opened, and not changed, by the first.
+
+## Amendment V - P15.7 built, seen and sent; reviewed REDO, two musts; ruled (2026-12-28)
+
+P15.7 (aada820) built Amendment U behind the gate green both ways (2835 tests on SQLite, 3757 with PostgreSQL in
+three parts). Its test of every form, written first and run on 0.28.0's pages, found no other broken form. The
+Table ran the console on the rig and, in a browser, sent forms to their end as a person does (S-1): a group
+made; an endpoint's move refused under a password that was not right, the notice at the page's head and the
+act's part open; the move done under the right one. A fresh reviewer found the guard whole and two musts, both
+of words: a sentence beside an act that is not true of what the act does (docs/review/2026-12-28-P15.7.md).
+Taken under D-17, the commander's to overrule:
+
+- V-1 (the rule the two musts rest on). A sentence beside an act says what the act's own code does, all of it
+  that a person would want to know before pressing, and nothing the code does not do. The builder walks every
+  sentence of what an act changes against that act's code, and its paper names, for each, the lines it rests on.
+- V-2 (must 1: an output). The sentence does not promise that nothing leaves. It agrees with what the page's
+  "About" says of the record: an output turned off, or given another address, is still told once at the address
+  it had; "from the beginning" sends what was kept before now.
+- V-3 (must 2: a copy). A copy's words name the group whose policy is replaced - the one copied into - in the
+  sentence beside its button and in its confirmation, wherever the form stands; and the line above the acts that
+  change this group's policy does not stand over the copy.
+- V-4 (SHOULD 1, rule 4). On the list of groups an endpoint that holds the policy's word and says the rules in
+  force are not the policy's is not counted up to date: it is counted apart, with the alarm's mark.
+- V-5 (SHOULD 2, 3, 4). The block's sentence is true of the person who reads it: one who comes by the
+  organisation's provider is told what is asked of them, not of a password they do not have. Each sentence names
+  every effect: sessions ended by unbinding and by a change of single sign-on; a code that replaces the one
+  before. A sentence says what the policy asks of endpoints, not what they will do.
+- V-6 (SHOULD 5, 6). The forms' test holds a form as sent only where it was sent, and is red where one is only
+  read. The link beneath a notice leads to a part that is on the page, or is not there.
+- V-7 (SHOULD 7, rule 4, as M-5). An endpoint that has not said its protected places says so in sight in its
+  row's "Cannot see", on the Endpoints list and on a group's page.
+- V-8 (the Table's look). A refused act gives back what was typed in the act's own fields - never the password,
+  never the code - so that a person mends one field and not all.
+- V-9 (the questions). q-1, q-2, q-3, q-7: as built. q-4: the paper's words mended. q-5, q-6, q-8: carried to
+  the task of the other pages.
+
+## Amendment W - P15.7b reviewed REDO, two musts; one is the Table's own ruling's; ruled (2026-12-28)
+
+P15.7b (5fe552a) built Amendment V behind the gate green both ways (2849 tests on SQLite, 3781 with PostgreSQL
+in three parts). The Table sent a refused act in a browser on the rig: what was typed came back, the password
+did not, a tag typed in a field came back as text, and a link filled nothing. A fresh reviewer found two musts
+(docs/review/2026-12-28-P15.7b.md). The first is the fault of the Table's own V-8, which ruled that what was
+typed is given back and named only the password and the code as never given back: a field made for a certificate
+can be given a private key by mistake, and V-8 would have written it back. Taken under D-17, the commander's to
+overrule:
+
+- W-1 (must 1: what may hold a secret is never given back). V-8 is narrowed. A field is given back only where it
+  is a short text, a choice or a box that cannot hold a secret. Never given back, whatever was typed in them:
+  the certificate's field, the authority's, an output's trust, an output's address, and any other field of many
+  lines or of a kind where a key, a token, or a name and password could be pasted. For each of these a test
+  types a made-up combined text - a certificate's block and a key's block, plainly not real - and holds that no
+  part of it stands anywhere in the page that answers. The forms' walk holds, for every form, that no value
+  typed in a field outside the fixed list stands anywhere in the whole page that answers.
+- W-2 (must 2: an output). The sentence says what goes where: where the address changes while the output is on,
+  what is waiting goes to the new address; a trial already asked is still sent. A test holds it with a line
+  waiting.
+- W-3 (SHOULD 1, 2, 5; q-1: rule 4). A choice that is no longer offered is not replaced by another: the form
+  comes back with no choice made and says that what was chosen is no longer there. Beside the act that sets
+  single sign-on: that only the accounts kept for an emergency then sign in by a password, and that after an
+  issuer's change accounts are refused until unbound. An endpoint that says the rules in force are not the
+  policy's is counted apart on the list of groups and on the Overview, whatever word it holds, and never as up
+  to date.
+- W-4 (carried). q-4 and q-7 to the task of the other pages. q-2, the README's sentence of what leaves by an
+  output, is the Table's and is mended at the merge.
+
+## Amendment X - P15.7c reviewed REDO; the Table withdraws its own V-8 (2026-12-28)
+
+P15.7c (c5cac1c) narrowed what a refused act gives back, behind the gate green both ways (2855 tests on SQLite,
+3792 with PostgreSQL in three parts). A fresh reviewer found two musts more (docs/review/2026-12-28-P15.7c.md),
+both again of a typed text reaching the page that answers. This is the third review in which V-8 - the Table's
+own addition, not the commander's word and not decision 7 - has made a fault that the console of 0.28.0 did not
+have: first a key in a certificate's field, then the words of a refusal, then a form shown again after a fetch.
+A convenience that needs a list of what is never a secret, kept true by hand for every field of every form, is
+not worth what it risks in a product whose work is to be trusted with what it is shown. Taken under D-17, the
+commander's to overrule:
+
+- X-1 (V-8 and W-1 are withdrawn). A refused act gives back nothing that was sent. Its form stands as the page
+  shows it afresh - empty, or holding what the console holds, exactly as in 0.28.0 - with its part open (U-3)
+  and the refusal at the page's head, which says that nothing was changed and that the form is to be filled
+  again. The code that gave back what was typed, its lists, its lines in the forms and its tests are taken out.
+  What W-3 ruled of a choice no longer offered falls with it.
+- X-2 (the words of a refusal, and a page that confirms, are as in 0.28.0). What the builder changed in them to
+  serve W-1 is turned back: the engine's own words for a rule it refuses are shown whole, as they were - a
+  rule's values are the policy's text, shown where the policy is kept - and the part that judged those words
+  piece by piece is taken out, for a filter that can be passed is worse than none. One change is kept, being
+  narrower than 0.28.0 and not wider: a group's confirmation carries its own act's fields alone.
+- X-3 (must 2 is ruled outside). Single sign-on's form after its addresses are fetched is as in 0.28.0. A
+  client's id is a name the page shows wherever it is set; the client's secret is never shown, as before.
+- X-4 (what stays of P15.7b and P15.7c). V-1 to V-7, W-2, and of W-3 the sentence of single sign-on and an alarm
+  never counted up to date on the list of groups and on the Overview.
+- X-5 (the one test that replaces the others). The forms' walk types a text of its own in every field of every
+  form that posts, is refused, and holds that the text typed in a field that asks for a secret or stands for one
+  - a password, a code, a key, a certificate, an authority, a trust, a token, a client's secret, an output's
+  address - stands nowhere in the page that answers. And one test holds that the page after a refusal is, but
+  for its notice and its open part, the page before it.
+- X-6 (if the convenience is wanted). It is a design of its own, with its own ADR: asking the password again on
+  a page that confirms, with the act's fields kept by the server and never written into a page. Not now.
+
+## Amendment Y - P15.7d reviewed REDO: the line the Table added is taken out too (2026-12-28)
+
+P15.7d (dca456e) took the giving back out, behind the gate green both ways on the rig (2850 tests on SQLite,
+3782 with PostgreSQL in three parts). A fresh reviewer followed every value a request sends and found none that
+reaches a page where 0.28.0 did not already write it. Its two musts are both of the one sentence that X-1 added
+beneath a refusal - "Nothing was changed, and nothing that was typed is shown again: fill the form again" -
+which is untrue where an act did change something before it failed, and untrue where a refusal quotes what was
+typed (docs/review/2026-12-28-P15.7d.md). On GitHub's machines one Windows part was red: the new test of a
+refused page asks for a zone by its name on a machine that holds no data of time zones. The Table sent forms in
+a browser on the rig from this tree: a group made, a move refused, nothing typed given back. Taken under D-17,
+the commander's to overrule:
+
+- Y-1 (the sentence is taken out). No sentence is added beneath a refusal. The words of each refusal are its
+  act's own, as in 0.28.0, and they already say what happened; a sentence that speaks for every act cannot be
+  true of every act. The part that decided where the sentence stood, and its list, are taken out with it. U-3
+  stays: the refusal at the page's head with its mark, and the act's part open.
+- Y-2 (q-1: a fault of 0.28.0, mended here). On Settings the address the console fetches signing keys from is
+  shown as the address, in both places, where the page showed a part of the program's own text. A test holds
+  that the three addresses stand on the page, and on the page that asks their confirmation.
+- Y-3 (the Windows part). The test of a refused page does what the tests of zones do on a machine that holds no
+  data of time zones: that act is skipped by the fixed reason of tests/needs.py, which the gate's own look
+  confirms (ADR-0028 A-1), and every other act is still asked.
+- Y-4 (carried). SHOULD 3, that single sign-on's form shows what is held after a refusal, is X-1's and is said
+  in the changelog. X-6 stands: the convenience, if wanted, is a design of its own.
+
+## Amendment Z - P15.7e reviewed NEXT; merged as 0.29.0; what the Table learned; what is carried (2026-12-28)
+
+P15.7e (7472d49) built Amendment Y behind the gate green both ways (2852 tests on SQLite, 3787 with PostgreSQL
+in three parts). A fresh reviewer found no must (docs/review/2026-12-28-P15.7e.md). The forms, and Groups and
+policies, are merged as 0.29.0. Taken under D-17, the commander's to overrule:
+
+- Z-1 (what the Table learned, for its own rulings). Of the five reviews of this task, three found a fault in
+  something the Table had added while ruling on a review before: V-8, then W-1's narrowing of it, then X-1's
+  sentence. None was the commander's word or decision 7. From now a ruling on a review mends what the review
+  found and adds nothing; a thing the Table would like to add is a task of its own, with its own lines, after
+  the merge.
+- Z-2 (Amendment Y corrected). Y gave a machine without data of time zones as the cause of the Windows part that
+  was red. It was not: the cause was the part of the program's text that Y-2 took out, written in other letters
+  there. The mark that skips the zone's act where a machine holds no zones can come off (SHOULD 2).
+- Z-3 (a test red once, its cause not known - rule 4). tests/test_accounts_full.py's test of an account of the
+  provider failed once on a Windows machine of GitHub's, on dca456e. It is written beside the tests T-2 names.
+  In the next task the helper it failed in is made to say the page's notice where it fails (SHOULD 4), so that
+  the next time says why.
+- Z-4 (refusals of 0.28.0 that are not true: a task of its own). Where an operator who is in one customer enters
+  another, the first is left before the second's entry is written; if that write fails, or the session was moved
+  meanwhile, the words say nothing else was changed, or that a record says what it does not. Removing an
+  operator, and removing a customer in a race, are alike. These words and the order of those writes are
+  0.28.0's, in the store: a task of its own, with raqib2/server/store.py in its scope, after the console's
+  pages. Y-1's "they already say what happened" is not true of these.
+- Z-5 (carried to the task of the other pages, first). SHOULD 1 and 5: the test of an operator between two
+  customers made to run the failure it names; the test of the three addresses with a fetched address that
+  differs from the kept one. With them what earlier amendments carried: N-1, N-4, P-6's first, H-1, q-4 and q-7
+  of P15.7b.

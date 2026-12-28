@@ -137,7 +137,7 @@ TIME_NAMES = frozenset((   # the names under which the pages are given a kept ti
     "until", "first", "last"))
 NOT_KEPT = {   # a name of the list that is not a kept time where it is printed, and why
     ("endpoint.html", "about.since"): "an ago, in words",
-    ("fleet.html", "r.since"): "an ago, in words",
+    ("parts.html", "r.since"): "an ago, in words",   # ADR-0029 U-5: the Endpoints list's row stands there now
     ("enrolment.html", "made"): "a code made, its own text",
     ("provider.html", "made"): "a code made, its own text",
     ("parts.html", "since"): "a typed span, given back in its input",

@@ -2019,13 +2019,14 @@ change is a line in the organisation's record, which never holds the token. An a
 output is on and its state, never the token; a provider's operator sets it only while entered as that customer's
 administrator.
 
-Nothing is sent until it is turned on, and the page says first what leaves: each line the server keeps that
-carries an alarm (of a kind that does, one that says alarm: true, or a line that is no event), whole - which may
-hold a command line, and a secret in it - each break of a chain as what it is, and each finding of the server's
-own, to a third party of the organisation's choosing. Nothing else: a line of another kind that an older store
-holds whole is not sent, and a finding that speaks of the output itself (an event set aside, the output failing
-or well again) is never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from the
-beginning" is ticked as it is turned on.
+Nothing is sent until it is turned on, and the page says first what leaves: each line the server keeps that carries
+an alarm (of a kind that does, one that says alarm: true, or a line that is no event), whole - which may hold a
+command line, and a secret in it - each break of a chain as what it is, and each finding of the server's own, to a
+third party of the organisation's choosing. The administrators' record leaves too, as a third stream of its own:
+each line's order, when, who, what, its digest and the digest before it. Nothing else: a line of another kind that
+an older store holds whole is not sent, and a finding that speaks of the output itself (an event set aside, the
+output failing or well again) is never sent by it (Amendment C-1). Turned on, it sends from then on, unless "from
+the beginning" is ticked as it is turned on.
 
 The connection is made from the console's server. At each sending the collector's name is found once, every
 address it answers with is judged, and the connection is made to an address judged, TLS checking the name: the

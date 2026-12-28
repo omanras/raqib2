@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "parts.html" import guard, does %}
 {% block body %}
 <p class="aside"><a href="/provider/record">{{ w.INSTALLATION_RECORD_LINK }}</a> <a href="/installation">{{ w.INSTALLATION_NAV }}</a></p>
 {% if fell %}<div class="notice alarm" role="alert">{{ w.INSTALLATION_START_FELL_RECORD }}<ul>{% for line in fell %}<li>{{ line }}</li>{% endfor %}</ul></div>{% endif %}
@@ -18,26 +19,22 @@
 <tr><td>{{ r.name }}</td><td><code>{{ r.suffix }}</code></td><td>{{ r.endpoints }}</td><td>{% if r.silent %}<span class="state state-silent">{{ w.STATES["silent"] }}</span> {% endif %}{{ r.silent }}</td><td>{{ r.alarms }}</td>
 <td>{{ w.CODE_STATES[r.code] }}{% if r.another %}
 <form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="code"><input type="hidden" name="tenant" value="{{ r.tenant }}">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.MAKE_CODE }}</button></form>{% endif %}{% if r.open %}
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider.code"], w.MAKE_CODE) }}</form>{% endif %}{% if r.open %}
 <form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="withdraw"><input type="hidden" name="tenant" value="{{ r.tenant }}"><button type="submit">{{ w.WITHDRAW }}</button></form>{% endif %}</td>
 <td><form method="post" action="/provider"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="enter"><input type="hidden" name="role" value="auditor"><input type="hidden" name="tenant" value="{{ r.tenant }}"><button type="submit">{{ w.ENTER_AUDITOR }}</button></form></td>
 <td><form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="enter"><input type="hidden" name="role" value="administrator"><input type="hidden" name="tenant" value="{{ r.tenant }}">
 <label>{{ w.REASON }}<input name="reason" required maxlength="1000"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.ENTER_ADMIN }}</button></form></td>
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider.enter"], w.ENTER_ADMIN) }}</form></td>
 <td><form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="private"><input type="hidden" name="tenant" value="{{ r.tenant }}">
 <label><input type="checkbox" name="allowed" value="on"{% if r.private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.PRIVATE_ALLOWED }}</button></form>
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider.private"], w.PRIVATE_DO, w.PRIVATE_ALLOWED) }}</form>
 <form method="post" action="/provider" class="stack"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="sso_private"><input type="hidden" name="tenant" value="{{ r.tenant }}">
 <label><input type="checkbox" name="allowed" value="on"{% if r.sso_private %} checked{% endif %}> {{ w.PRIVATE_ALLOW }}</label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.SSO_PRIVATE_ALLOWED }}</button></form></td></tr>{% endif %}
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider.sso_private"], w.SSO_PRIVATE_DO, w.SSO_PRIVATE_ALLOWED) }}</form></td></tr>{% endif %}
 {% endfor %}
 </tbody>
 </table>
@@ -53,9 +50,8 @@
 <input type="hidden" name="act" value="customer">
 <label>{{ w.CUSTOMER_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 <label>{{ w.CUSTOMER_SUFFIX }}<input name="suffix" maxlength="32" autocomplete="off" spellcheck="false"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.ADD_CUSTOMER }}</button>
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider.customer"], w.ADD_CUSTOMER) }}
 </form>
 </section>
 <h2>{{ w.OPERATORS }}</h2>
@@ -89,9 +85,8 @@
 <form method="post" action="/provider" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="operator">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.OPERATOR_CODE }}</button>
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider.operator"], w.OPERATOR_CODE) }}
 </form>
 </section>
 {% for act, label in (("remove", w.REMOVE_OPERATOR), ("reset", w.RESET_OPERATOR)) %}
@@ -101,9 +96,8 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="{{ act }}">
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="184" autocomplete="off"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine" required autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{% if act == "remove" %}{{ w.REMOVE }}{% else %}{{ w.RESET }}{% endif %}</button>
+{{ guard(w, true, true) }}
+{{ does(w.DOES["provider." ~ act], w.REMOVE_OPERATOR_DO if act == "remove" else w.RESET) }}
 </form>
 </section>
 {% endfor %}

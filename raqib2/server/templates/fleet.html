@@ -1,8 +1,6 @@
 {% extends "base.html" %}
-{% from "parts.html" import cut, not_policys %}
-{% macro state(name, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
+{% from "parts.html" import endpoint_heads, endpoint_row %}
 {% macro line(name, plain, said) %}<p{% if name != "active" %} role="alert"{% endif %}><span class="state state-{{ name }}" title="{{ w.STATES[name] }}">{{ plain }}</span> <span>{{ said }}</span></p>{% endmacro %}
-{% macro field(label, older=none) %}<dt{% if older %} title="{{ older }}"{% endif %}>{{ label }}</dt>{% endmacro %}
 {% macro pages() %}{% if previous %} <a href="{{ previous }}">{{ w.PREVIOUS }}</a>{% endif %}{% if more %} <a href="{{ more }}">{{ w.NEXT }}</a>{% endif %}{% endmacro %}
 {% macro none_heard() %}<p class="notice alarm" role="alert"><span class="state state-never" title="{{ w.STATES.never }}">{{ w.PLAIN.never }}</span> {{ w.FLEET_EMPTY }} <a href="/enrolment">{{ w.TITLES["enrolment"] }}</a></p>{% endmacro %}
 {% block body %}
@@ -52,45 +50,10 @@
 </div>
 <div class="fleet-list">
 <table class="fleet" aria-labelledby="list">
-<thead><tr>
-<th scope="col">{{ w.STATE }}</th><th scope="col">{{ w.ENDPOINT }}</th><th scope="col" title="{{ w.HEARD }}">{{ w.ROW_HEARD }}</th><th scope="col">{{ w.POLICY }}</th><th scope="col" title="{{ w.CHAIN }}">{{ w.ROW_RECORD }}</th><th scope="col">{{ w.BLIND }}</th>
-</tr></thead>
+{{ endpoint_heads(w) }}
 <tbody>
 {% for r in rows %}
-<tr class="row-{{ r.state }}">
-<td data-label="{{ w.STATE }}">{{ state(r.state) }}</td>
-<td data-label="{{ w.ENDPOINT }}"><a href="{{ r.href }}">{{ r.name }}</a>
-<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.name }}">{{ w.ROW_MORE }}</summary>
-<dl>
-{% if r.state == "silent" %}
-{{ field(w.ROW_HEARD, w.HEARD) }}<dd>{{ told(w.silent_since, r.heard|kept) }}</dd>
-{% endif %}
-{{ field(w.HOST) }}<dd class="mono">{% if r.host %}{{ r.host }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
-{{ field(w.ROW_FROM, w.ADDRESS) }}<dd class="mono whole">{% if r.address %}{{ r.address }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
-{{ field(w.OS) }}<dd class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
-{{ field(w.ROW_EVERY, w.BEAT) }}<dd title="{{ r.beat }}">{{ r.every }}</dd>
-{{ field(w.ENGINE) }}<dd class="mono">{{ r.engine }}</dd>
-{{ field(w.GROUP) }}<dd>{% if r.policy.href %}<a href="{{ r.policy.href }}">{{ r.policy.group }}</a>{% elif r.policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
-{% if r.policy.held and r.policy.state != "none" %}
-{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ r.policy.held }}</span>{% if not r.policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
-{% endif %}
-{% if r.policy.state == "behind" %}
-{{ field(w.POLICY_GROUP_WORD) }}<dd><span class="mono">{{ r.policy.word }}</span> <span class="quiet">{{ told(w.behind_since, r.policy.since|kept) }}</span></dd>
-{% endif %}
-{% if r.policy.refused %}
-{{ field(w.ROW_REFUSED, w.POLICY_REFUSAL) }}<dd>{{ r.policy.refused.why }}{{ cut(r.policy.refused, w) }}</dd>
-{% endif %}
-{% if r.policy.not_policy %}
-{{ field(w.NOT_POLICY_SHOWN) }}<dd>{{ not_policys(r.policy, w) }}</dd>
-{% endif %}
-{{ field(w.PLACES_COLUMN) }}<dd>{% if r.places is none %}<span class="quiet">-</span>{% elif r.places.apart %}<span class="quiet">{{ r.places.apart }}</span>{% elif r.places.count %}{{ state("unwatched", w.places_unwatched_count(r.places.count)) }}{% elif r.places.said is none %}{{ state("unsaid") }}{% elif r.places.named or r.places.said %}{{ w.PLACES_ALL_WATCHED }}{% else %}<span class="quiet">{{ w.PLACES_NONE_NAMED }}</span>{% endif %}</dd>
-</dl>
-</details></td>
-<td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
-<td data-label="{{ w.POLICY }}">{{ state(r.policy.state) }}{% if r.policy.not_policy %} <span class="also tone-alarm">{{ state("alarm") }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}{% if r.policy.refused and r.policy.state != "refused" %} <span class="also tone-alarm">{{ state("alarm") }} {{ w.refused_shown(r.policy.refused.word) }}</span>{% endif %}</td>
-<td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ state("break") }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ state("whole") }}{% endif %}</td>
-<td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ state("unwatched", w.places_in_sight(r.unwatched)) }}</span>{% endif %}</td>
-</tr>
+{{ endpoint_row(r, w) }}
 {% else %}
 <tr><td colspan="6" class="none">
 {% if not alarms.endpoints %}

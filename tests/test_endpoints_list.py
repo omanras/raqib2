@@ -181,10 +181,10 @@ def test_the_read_refuses_a_filter_and_a_place_that_are_not_of_its_own_words(url
 
 # --- the page's own parts ---
 
-def rows_of(text):
+def rows_of(text, table="fleet"):
     """The rows of the list, by name: cells {head: its words in sight}, more {label: its words}, and row, its
-    markup."""
-    table = between(text, '<table class="fleet"', "</table>")
+    markup; table: its class - "fleet members", the same list on a group's page (ADR-0029 U-5)."""
+    table = between(text, '<table class="%s"' % table, "</table>")
     assert [html.unescape(h) for h in re.findall(r"<th [^>]*>([^<]*)</th>", table)] == HEADS
     rows = {}
     for row in re.findall(r"<tr class=\"row-[a-z]+\">.*?</tr>", table, re.S):
@@ -241,10 +241,12 @@ def test_a_row_shows_six_things_and_the_rest_in_its_more_each_value_the_page_sho
     shown = "2026-11-28 10:00:00 +00:00"
     assert rows["a-server.example"]["cells"] == {
         "State": "Reporting", "Endpoint": "a-server.example", "Last heard": "3 min ago " + shown,
-        "Policy": "Out of date", "Record": "Record broken 2 breaks", "Cannot see": "2 named"}
+        "Policy": "Out of date", "Record": "Record broken 2 breaks",
+        "Cannot see": "2 named Protected places not said"}   # V-7: it never said them
     assert rows["b-quiet.example"]["cells"] == {
         "State": "Silent", "Endpoint": "b-quiet.example", "Last heard": "3 min ago " + shown,
-        "Policy": "No policy", "Record": "Record intact", "Cannot see": "nothing named"}
+        "Policy": "No policy", "Record": "Record intact",
+        "Cannot see": "nothing named Protected places not said"}
     assert rows["c-refused.example"]["cells"]["Policy"] == "Policy refused"
     more = rows["a-server.example"]["more"]
     assert list(more) == ["Host name", "Reaches the console from", "System", "Reports every", "Engine", "Group",
@@ -658,8 +660,7 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
         for group in (store.ALL, LAB, BARE):
             page = c.get("/group?id=" + group)
             assert page.status_code == 200
-            members.update((name, row) for row, name in re.findall(
-                r'(<tr class="row-[a-z]+"><td><a href="/endpoint\?name=([^"]*)">.*?</tr>)', page.text, re.S))
+            members.update(rows_of(page.text, "fleet members"))   # ADR-0029 U-5: the list's own row
         assert set(members) == {n for n, (group, *_rest) in made_.items() if group != OTHER}
         refusals = {}   # how many stand beside each state
         for name, p in states.items():
@@ -672,7 +673,8 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
             for shown, unsaid in ((page.text, words.POLICY_SAID_OFF_NOT_SAID),
                                   (row["row"], words.POLICY_OFF_NOT_SAID_SHORT)):
                 assert (escaped(unsaid) in shown) == (holds is not None and not listed), made_[name]
-            for shown, where in ((row["row"], "list"), (page.text, "own"), (members.get(name), "group")):
+            in_group = members[name]["row"] if name in members else None
+            for shown, where in ((row["row"], "list"), (page.text, "own"), (in_group, "group")):
                 if shown is None:   # its group is not kept: it has no page
                     continue
                 told_ = p["not_policy"] is not None   # what it said, as its own page says it
@@ -690,12 +692,12 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
             assert (shown is not None and "Alarm " + shown in row["cells"]["Policy"]) == beside, made_[name]
             if beside:
                 assert '<span class="also tone-alarm"><span title="ALARM">' in row["row"], made_[name]
-            if name in members:
-                assert (escaped(words.POLICY_REFUSAL) in members[name]) == beside, made_[name]
-                if beside:
-                    assert "%s: <span class=\"mono\">%s</span> %s" % (
-                        escaped(words.POLICY_REFUSAL), p["refused"]["word"], p["refused"]["why"][:20]) in members[name]
-            for shown_ in (row["row"], page.text, members.get(name)):   # R-6: cut, and said as cut, wherever shown
+            if name in members:   # U-5: each thing the list says of it, and with them when it said it
+                own = members[name]
+                assert own["cells"] == row["cells"], made_[name]
+                last = own["more"].pop(words.POLICY_LAST_SAID, None)
+                assert own["more"] == row["more"] and (last is not None) == (holds is not None), made_[name]
+            for shown_ in (row["row"], page.text, in_group):   # R-6: cut, and said as cut, wherever shown
                 assert shown_ is None or (escaped(words.POLICY_WHY_CUT) in shown_) == cut, made_[name]
         assert refusals.pop("refused") == refusals.pop("none") == 0
         assert set(refusals) == {"held", "behind", "lost"} and all(refusals.values()), refusals
@@ -766,7 +768,10 @@ def test_a_place_not_watched_stands_in_sight_in_cannot_see_with_its_mark_and_nev
     rows = rows_of(text)
     seen = {name: row["cells"]["Cannot see"] for name, row in rows.items()}
     assert seen == {"a-two.example": "1 named Places not watched: 2", "b-whole.example": "nothing named",
-                    "c-unsaid.example": "nothing named"}
+                    "c-unsaid.example": "nothing named " + words.PLACES_UNSAID_SHOWN}
+    told = re.search(r'<td data-label="Cannot see">(.*?)</td>', rows["c-unsaid.example"]["row"], re.S).group(1)
+    assert '<span title="%s"><span class="state state-unsaid">%s</span></span>' % (   # V-7: in sight, its mark
+        escaped(words.STATES["unsaid"]), words.PLACES_UNSAID_SHOWN) in told
     cell = re.search(r'<td data-label="Cannot see">(.*?)</td>', rows["a-two.example"]["row"], re.S).group(1)
     assert '<span title="%s"><span class="state state-unwatched">' % words.STATES["unwatched"] in cell
     assert "quiet" not in cell   # nor inside "More" alone: that says it too

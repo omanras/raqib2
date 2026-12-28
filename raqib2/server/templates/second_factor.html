@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "parts.html" import guard, does %}
 {% block body %}
 {% if must %}<p class="notice alarm">{{ w.FACTOR_MUST }}</p>{% endif %}
 <p>{% if on %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</p>
@@ -19,9 +20,8 @@
 <form method="post" action="/second-factor" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="off">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_CODE }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.FACTOR_TURN_OFF }}</button>
+{{ guard(w, not seat.provider, true, code=w.FACTOR_CODE, provider=seat.provider) }}
+{{ does(w.DOES["second-factor.off"], w.FACTOR_TURN_OFF) }}
 </form>
 </section>
 {% elif not sealed %}
@@ -40,8 +40,8 @@
 <form method="post" action="/second-factor" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="begin">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<button type="submit">{{ w.FACTOR_BEGIN }}</button>
+{{ guard(w, not seat.provider, code=false, provider=seat.provider) }}
+{{ does(w.DOES["second-factor.begin"], w.FACTOR_BEGIN) }}
 </form>
 {% endif %}
 </section>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "parts.html" import guard, does %}
 {% block body %}
 <p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 {% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
@@ -44,9 +45,8 @@
 <p class="aside">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 <label><input type="checkbox" name="enabled" value="on"{% if row and row.enabled %} checked{% endif %}> {{ w.OUTPUT_ENABLED }}</label>
 {% if not row or not row.enabled %}<label><input type="checkbox" name="beginning" value="on"> {{ w.OUTPUT_BEGINNING }}</label>{% endif %}
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.OUTPUT_SAVE }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["output.set"], w.OUTPUT_SAVE) }}
 </form>
 </section>
 {% endif %}
@@ -56,9 +56,8 @@
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="trial">
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.OUTPUT_TRIAL }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["output.trial"], w.OUTPUT_TRIAL) }}
 </form>
 </section>
 {% endif %}

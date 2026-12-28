@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings, guard %}
+{% from "parts.html" import events, server_findings, guard, does %}
 {% block body %}
 <dl class="about">
 <dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ case.number }}</dd>
@@ -104,10 +104,8 @@
 <form method="post" action="/case/export" class="guarded">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="case" value="{{ case.number }}">
-<p>{{ w.CASE_EXPORT_SAID }}</p>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.CASE_EXPORT_DO }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.CASE_EXPORT_SAID, w.CASE_EXPORT_DO) }}
 </form>
 {% endif %}
 {% if may_collect %}
@@ -121,9 +119,8 @@
 <label>{{ w.COLLECT_SINCE }} ({{ w.time_ways(offset_now()) }}) <input name="since" maxlength="40" required autocomplete="off"></label>
 <label>{{ w.COLLECT_UNTIL }} <input name="until" maxlength="40" required autocomplete="off"></label>
 <label>{{ w.COLLECT_REASON }}<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.COLLECT_ASK_DO }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["case.collect"], w.COLLECT_ASK_DO) }}
 </form>
 {% endif %}
 {% if may and case.state == "open" %}

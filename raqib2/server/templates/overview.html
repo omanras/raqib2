@@ -81,7 +81,7 @@
 {{ unread(w.GLANCE_COUNTS_UNREAD) }}
 {% endif %}
 {% if policies is not none %}
-<p class="policies">{{ w.GLANCE_POLICY }} {% for state, count in policies %}<a href="/fleet" title="{{ w.STATES[state] }}">{{ count }} {{ w.GLANCE_POLICY_SAID[state] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.{% if first %} {{ w.overview_first(most) }}{% endif %}</p>
+<p class="policies">{{ w.GLANCE_POLICY }} {% for state, count in policies %}{% if state == "not_policy" %}<a href="/fleet" title="{{ w.STATES["alarm"] }}"><span class="mark {{ w.MARKS["alarm"] }}" aria-hidden="true"></span> {{ w.group_said(state, count) }}</a>{% else %}<a href="/fleet" title="{{ w.STATES[state] }}">{{ count }} {{ w.GLANCE_POLICY_SAID[state] }}</a>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}.{% if first %} {{ w.overview_first(most) }}{% endif %}</p>
 {% else %}
 {{ unread(w.GLANCE_POLICY_UNREAD) }}
 {% endif %}

@@ -1,29 +1,57 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard %}
+{% from "parts.html" import field, plain_state, reason, guard, does %}
 {% block body %}
-<table class="accounts groups">
-<thead><tr><th scope="col">{{ w.GROUP_NAME }}</th><th scope="col">{{ w.GROUP_ENDPOINTS }}</th><th scope="col">{{ w.GROUP_POLICY }}</th><th scope="col">{{ w.GROUP_POLICY_MADE }}</th><th scope="col">{{ w.MADE }}</th><th scope="col">{{ w.MAKER }}</th></tr></thead>
-<tbody>
-{% for g in rows %}
-<tr><td><a href="{{ g.href }}">{{ g.name }}</a></td><td class="num">{{ g.endpoints }}</td><td class="mono">{{ g.word }}</td><td class="time">{{ g.policy_made|when("") }}</td><td class="time">{{ g.made|when }}</td><td>{{ g.maker or "" }}</td></tr>
-{% endfor %}
-</tbody>
-</table>
+<div class="list-head">
+<h2 id="list">{{ head }}</h2>
+{% if not read %}
+<p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ w.GROUPS_SAY_UNREAD }}</p>
+{% endif %}
+</div>
 {% if may %}
-<section class="card narrow">
-<h2>{{ w.MAKE_GROUP }}</h2>
+<div class="acts">
+<details class="opens"{% if refused_act %} open{% endif %}>
+<summary>{{ w.MAKE_GROUP }}</summary>
 <form method="post" action="/groups" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="make">
 <label>{{ w.GROUP_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-{{ guard(w) }}
-<button type="submit">{{ w.MAKE_GROUP_DO }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["groups.make"], w.MAKE_GROUP_DO) }}
 </form>
-</section>
+</details>
+</div>
 {% else %}
 <p class="quiet">{{ w.GROUPS_READ_ONLY }}</p>
 {% endif %}
+<div class="fleet-list">
+<table class="fleet own groups" aria-labelledby="list">
+<thead><tr><th scope="col" title="{{ w.GROUP_NAME }}">{{ w.GROUP_ONE }}</th><th scope="col">{{ w.GROUP_ENDPOINTS }}</th><th scope="col">{{ w.GROUP_POLICY }}</th><th scope="col">{{ w.GROUPS_SAY }}</th></tr></thead>
+<tbody>
+{% for g in rows %}
+<tr>
+<td data-label="{{ w.GROUP_ONE }}"><a href="{{ g.href }}">{{ g.name }}</a>
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ g.name }}">{{ w.ROW_MORE }}</summary>
+<dl>
+{{ field(w.GROUP_POLICY_SINCE, w.GROUP_POLICY_MADE) }}<dd>{% if g.ago %}{{ g.policy_made|when }}{% else %}{{ w.GROUP_POLICY_NEVER }}{% endif %}</dd>
+{{ field(w.GROUP_MADE, w.MADE) }}<dd>{{ g.made|when }}</dd>
+{{ field(w.GROUP_MADE_BY, w.MAKER) }}<dd>{% if g.maker %}{{ g.maker }}{% else %}<span class="quiet">-</span>{% endif %}</dd>
+</dl>
+</details></td>
+<td data-label="{{ w.GROUP_ENDPOINTS }}"><a href="{{ g.listed }}">{{ g.endpoints }}</a></td>
+<td data-label="{{ w.GROUP_POLICY }}"><span class="mono">{{ g.word }}</span>{% if g.ago %} <span class="exact">{{ g.ago }}</span>{% endif %}</td>
+<td data-label="{{ w.GROUPS_SAY }}">{% if g.says is none %}<span class="quiet">{{ w.NOT_READ }}</span>{% elif not g.says %}<span class="quiet">{{ w.GROUPS_SAID_NONE }}</span>{% endif %}
+{% for state, said, to in g.says or () %}
+<span class="also">{% if to %}<a href="{{ to }}">{% endif %}{{ plain_state(state, w, said) }}{% if to %}</a>{% endif %}</span>
+{% endfor %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.GROUPS_INTRO }}</p>
+<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
 {% endblock %}

@@ -1,298 +1,411 @@
 {% extends "base.html" %}
-{% from "parts.html" import policy_state, not_policys, refusal, guard, places_cell %}
+{% from "parts.html" import field, plain_state, endpoint_heads, endpoint_row, reason, guard, does %}
+{% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
+{# an act: a closed part, open on the answer that refused it; what it does, its fields, the block and its button are the page's own beneath it #}
+{% macro opens(act) %}<details class="opens" id="act-{{ act }}"{% if refused_act == act %} open{% endif %}>{% endmacro %}
+{% macro choose(label, name, options) %}<label>{{ label }}<select name="{{ name }}">{% for value, said in options %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>{% endmacro %}
 {% block body %}
 {% if lines %}
 <div class="notice {{ tone }}" role="status"><ul class="engine-said">{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul></div>
 {% endif %}
-<section class="pair">
-<div class="card">
-<h2>{{ group.name }}</h2>
-<dl class="facts">
-<dt>{{ w.GROUP_ENDPOINTS }}</dt><dd>{{ group.endpoints }}</dd>
-<dt>{{ w.GROUP_POLICY }}</dt><dd class="mono">{{ group.word }}</dd>
-{% if in_force %}
-<dt>{{ w.GROUP_POLICY_MADE }}</dt><dd class="time">{{ in_force.made|when }}</dd>
-<dt>{{ w.MAKER }}</dt><dd>{{ in_force.maker }}</dd>
-<dt>{{ w.REASON }}</dt><dd>{{ in_force.reason or "" }}</dd>
+{% if refused_act %}
+<p><a href="{{ '#act-' ~ refused_act }}">{{ w.FORM_AGAIN }}</a></p>
 {% endif %}
-<dt>{{ w.POLICY_BEAT }}</dt><dd>{% if shown.beat %}{{ w.beat(shown.beat) }}{% else %}{{ w.POLICY_BEAT_OWN }}{% endif %}</dd>
-<dt>{{ w.NOTICES_SET }}</dt><dd class="notices-shown">{{ w.notices_said(notices) }}</dd>
-</dl>
-{% if not in_force %}<p class="quiet">{{ w.POLICY_NONE }}</p>{% endif %}
-{% if group.id == all_id %}<p class="quiet">{{ w.GROUP_ALL_SAYS }}</p>{% endif %}
-</div>
-<div class="card">
-<h2>{{ w.POLICY_OFF }}</h2>
-{% if shown.off %}
-<table class="accounts">
-<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
-<tbody>
-{% for r in shown.off %}<tr><td class="mono">{{ r.id }}</td><td>{{ r.reason or "" }}</td></tr>{% endfor %}
-</tbody>
-</table>
-{% else %}
-<p class="quiet">{{ w.POLICY_OFF_NONE }}</p>
-{% endif %}
-</div>
-</section>
-<h2>{{ w.GROUP_MEMBERS }}</h2>
-<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
-{% if unwatched %}<p class="notice alarm" role="alert"><span class="state state-unwatched">{{ w.STATES["unwatched"] }}</span> {{ w.group_unwatched(unwatched, counted) }}</p>{% endif %}
-{% if apart %}<p class="notice calm">{{ w.fleet_apart(apart) }}</p>{% endif %}
-<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>
-{% if members %}
-<table class="accounts members">
-<thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.HEARD_STATE }}</th><th scope="col">{{ w.POLICY_LAST_SAID }}</th><th scope="col">{{ w.POLICY_STATE }}</th><th scope="col">{{ w.PLACES_COLUMN }}</th></tr></thead>
-<tbody>
-{% for m in members %}<tr class="row-{{ m.heard_state }}"><td><a href="{{ m.href }}">{{ m.name }}</a></td><td><span class="state state-{{ m.heard_state }}">{{ w.STATES[m.heard_state] }}</span></td><td class="time">{{ m.at|when("") }}</td><td>{{ policy_state(m, w) }}{% if m.not_policy %}<div><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ w.NOT_POLICY_SHOWN }}: {{ not_policys(m, w) }}</div>{% endif %}{% if m.refused and m.state != "refused" %}<div><span class="state state-alarm">{{ w.STATES["alarm"] }}</span> {{ w.POLICY_REFUSAL }}: {{ refusal(m, w) }}</div>{% endif %}</td><td>{{ places_cell(m.places, w) }}</td></tr>{% endfor %}
-</tbody>
-</table>
-{% else %}
-<p class="quiet">{{ w.GROUP_MEMBERS_NONE }}</p>
-{% endif %}
-{% if members_more %}<p class="pager"><a href="{{ members_more }}">{{ w.NEXT }}</a></p>{% endif %}
-<h2>{{ w.POLICY_CATALOG }}</h2>
-<table class="accounts catalog">
-<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.SEVERITY }}</th><th scope="col">{{ w.KIND }}</th><th scope="col">{{ w.POLICY_STATUS }}</th><th scope="col">{{ w.POLICY_THRESHOLDS }}</th><th scope="col">{{ w.POLICY_FIXED }}</th></tr></thead>
-<tbody>
-{% for r in shown.catalog %}
-<tr><td class="mono">{{ r.id }}</td><td>{{ r.severity }}</td><td>{{ r.kind }}</td>
-<td>{% if r.off %}{{ w.POLICY_RULE_OFF }}{% elif r.yaml_off %}{{ w.POLICY_RULE_YAML_OFF }}{% else %}{{ w.POLICY_RULE_ON }}{% endif %}</td>
-<td class="mono">{% for t in r.thresholds %}{{ t.name }} {{ t.value }}{% if t.set is not none %} / {{ t.set }}{% endif %} [{{ t.lo }}..{{ t.hi }}]{% if not loop.last %}; {% endif %}{% endfor %}</td>
-<td>{% for t in r.fixed %}<span class="mono">{{ t.name }} {{ t.value }}</span> {{ t.why }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
-{% endfor %}
-</tbody>
-</table>
-<h2>{{ w.POLICY_ADDED }}</h2>
-{% if shown.added %}
-<table class="accounts added">
-<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.FORM_TITLE }}</th><th scope="col">{{ w.FORM_WHEN }}</th><th scope="col">{{ w.FORM_VALUES }}</th><th scope="col">{{ w.FORM_SEVERITY }}</th><th scope="col">{{ w.FORM_FIRES }}</th><th scope="col">{{ w.FORM_QUIET }}</th><th scope="col">{{ w.POLICY_STATUS }}</th></tr></thead>
-<tbody>
-{% for a in shown.added %}<tr><td class="mono">{{ a.id }}</td><td>{{ a.title }}</td><td>{{ a.when }}</td><td class="mono">{{ a["values"]|join(", ") }}</td><td>{{ a.severity }}</td><td class="mono">{{ a.fires }}</td><td class="mono">{{ a.quiet }}</td><td>{% if a.off %}{{ w.POLICY_RULE_OFF }}{% else %}{{ w.POLICY_RULE_ON }}{% endif %}</td></tr>{% endfor %}
-</tbody>
-</table>
-{% else %}
-<p class="quiet">{{ w.POLICY_ADDED_NONE }}</p>
-{% endif %}
-{% if shown.strange %}<p class="notice alarm">{{ w.POLICY_STRANGE }}: {{ shown.strange|join(", ") }}</p>{% endif %}
-<h2>{{ w.PLACES_TITLE }}</h2>
-{% if places %}
-<table class="accounts places">
-<thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_SYSTEM }}</th><th scope="col">{{ w.PLACE_PATH }}</th><th scope="col">{{ w.PLACE_NAMES }}</th></tr></thead>
-<tbody>
-{% for p in places %}<tr><td>{{ p.label }}</td><td>{{ w.PLACE_SYSTEMS[p.system] }}</td><td class="mono">{{ p.path }}</td><td>{% if p.names_leave %}{{ w.PLACE_NAMES_LEAVE }}{% else %}{{ w.PLACE_NAMES_KEPT }}{% endif %}</td></tr>{% endfor %}
-</tbody>
-</table>
-{% else %}
-<p class="quiet">{{ w.PLACES_NONE }}</p>
-{% endif %}
-<div class="places-said">
-<p class="aside">{{ w.PLACE_WATCHED_SAYS }}</p>
-<p class="aside">{{ w.PLACE_NAMES_SAYS }}</p>
-<p class="aside">{{ w.PLACE_COST_SAYS }}</p>
-<p class="aside">{{ w.PLACE_WINDOWS_SAYS }}</p>
-<p class="aside">{{ w.PLACE_SYSTEMS_SAYS }}</p>
-</div>
-{% if in_force %}
-<h3>{{ w.POLICY_DOCUMENT }}</h3>
-<pre class="document"><code>{{ in_force.document }}</code></pre>
-{% endif %}
-<h2>{{ w.POLICY_HISTORY }}</h2>
-{% if history %}
-<table class="accounts history">
-<thead><tr><th scope="col">{{ w.POLICY_WORD }}</th><th scope="col">{{ w.GROUP_POLICY_MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.POLICY_KIND }}</th><th scope="col">{{ w.POLICY_FROM }}</th><th scope="col">{{ w.REASON }}</th></tr></thead>
-<tbody>
-{% for p in history %}<tr><td class="mono">{{ p.word }}</td><td class="time">{{ p.made|when }}</td><td>{{ p.maker }}</td><td>{{ w.POLICY_KINDS[p.kind] }}</td><td class="mono">{{ p.from_word or "" }}</td><td>{{ p.reason or "" }}</td></tr>{% endfor %}
-</tbody>
-</table>
-{% else %}
-<p class="quiet">{{ w.POLICY_HISTORY_NONE }}</p>
-{% endif %}
-{% if older %}<p class="pager"><a href="{{ older }}">{{ w.OLDER }}</a></p>{% endif %}
-{% if may %}
-<section class="pair">
-{% if confirm %}
-<div class="card">
-<h2>{% if confirm.notices %}{{ w.NOTICES_CONFIRM }}{% else %}{{ w.PLACE_CONFIRM }}{% endif %}</h2>
-<p class="aside">{% if confirm.notices %}{{ w.NOTICES_CONFIRM_SAID }}{% else %}{{ w.PLACE_CONFIRM_SAID }}{% endif %}</p>
-<form method="post" action="{{ here }}" class="stack">
+{% if may and confirm %}
+<section class="asked" aria-labelledby="asked">
+<h2 id="asked">{% if confirm.notices %}{{ w.NOTICES_CONFIRM }}{% else %}{{ w.PLACE_CONFIRM }}{% endif %}</h2>
+<p>{% if confirm.notices %}{{ w.NOTICES_CONFIRM_SAID }}{% else %}{{ w.PLACE_CONFIRM_SAID }}{% endif %}</p>
+{% if confirm.into %}<p>{{ w.group_copy_confirms(group.name, confirm.into) }}</p>
+{% endif %}<form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="confirm" value="{{ confirm.value }}">
 {% for name, value in confirm.fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">
 {% endfor %}
-<label>{{ w.REASON_FIELD }}<input name="reason" maxlength="1000" autocomplete="off" value="{{ confirm.reason }}"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{% if confirm.notices %}{{ w.NOTICES_CONFIRM }}{% else %}{{ w.PLACE_CONFIRM }}{% endif %}</button>
+{{ reason(w, confirm.reason) }}
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.group_copied(group.name, confirm.into) if confirm.into else w.DOES["group.confirm"], w.NOTICES_CONFIRM if confirm.notices else w.PLACE_CONFIRM) }}
 </form>
+</section>
+{% endif %}
+<section class="at-once" aria-labelledby="name">
+<div class="list-head">
+<h2 id="name">{{ group.name }}</h2>
+</div>
+<dl class="glance-row">
+<div>{{ field(w.GROUP_ENDPOINTS) }}<dd><a href="{{ listed }}" title="{{ w.GROUP_ALL_LISTED }}">{{ group.endpoints }}</a></dd></div>
+<div>{{ field(w.GROUP_POLICY) }}<dd class="mono">{{ group.word }}</dd></div>
+<div>{{ field(w.GROUP_POLICY_SINCE, w.GROUP_POLICY_MADE) }}<dd>{% if ago %}{{ ago }} <span class="exact">{{ group.policy_made|when }}</span>{% else %}{{ w.GROUP_POLICY_NEVER }}{% endif %}</dd></div>
+</dl>
+{% if standing %}
+<ul class="standing">
+{% for state, said, section in standing %}
+<li>{{ plain_state(state, w) }} <a class="{% if state == "alarm" %}tone-alarm{% else %}tone-hole{% endif %}" href="{{ '#' ~ section }}">{{ said }}</a></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if not may %}
+<p class="quiet">{{ w.GROUPS_READ_ONLY }}</p>
+{% elif "rename" in acts %}
+<div class="acts">
+{{ opens("rename") }}
+<summary>{{ w.RENAME_GROUP }}</summary>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="rename">
+<label>{{ w.GROUP_NAME }}<input name="name" required maxlength="200" autocomplete="off" value="{{ group.name }}"></label>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.rename"], w.RENAME, w.RENAME_DID) }}
+</form>
+</details>
 </div>
 {% endif %}
-<div class="card">
-<h2>{{ w.PLACE_ADD }}</h2>
-{% if not places and unsaid %}<p class="notice alarm">{{ w.places_first_says(unsaid) }}</p>{% endif %}
-<p class="aside">{{ w.LABELS_MARKS_SAYS }}</p>
-<p class="aside">{{ w.PLACE_LABEL_CHANGE_SAYS }}</p>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="place-add">
-<label>{{ w.PLACE_LABEL }}<input name="label" maxlength="80" autocomplete="off" required></label>
-<label>{{ w.PLACE_SYSTEM }}<select name="system">{% for s in systems %}<option value="{{ s }}">{{ w.PLACE_SYSTEMS[s] }}</option>{% endfor %}</select></label>
-<label>{{ w.PLACE_PATH }}<input name="path" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
-<label>{{ w.PLACE_NAMES }}<select name="names">{% for value, said in names_choices %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.PLACE_ADD_DO }}</button>
-</form>
-</div>
-{% if places %}
-<div class="card">
-<h2>{{ w.PLACE_CHANGE }}</h2>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="place-change">
-<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}">{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
-<label>{{ w.PLACE_PATH }}<input name="path" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
-<label>{{ w.PLACE_NAMES }}<select name="names">{% for value, said in names_choices %}<option value="{{ value }}">{{ said }}</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.PLACE_CHANGE_DO }}</button>
-</form>
-</div>
-<div class="card">
-<h2>{{ w.PLACE_REMOVE }}</h2>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="place-remove">
-<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}">{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.PLACE_REMOVE_DO }}</button>
-</form>
-</div>
+</section>
+<nav class="links" aria-label="{{ w.SECTIONS_SAID }}">
+{% for key, said in sections %}
+<a href="{{ '#' ~ key }}">{{ said }}</a>
+{% endfor %}
+</nav>
+<section class="part" id="endpoints" aria-labelledby="endpoints-head">
+{{ head("endpoints", w.GROUP_MEMBERS) }}
+{% if members %}
+{% if unwatched %}
+<p>{{ plain_state("unwatched", w) }} {{ w.group_unwatched(unwatched, counted) }}</p>
 {% endif %}
-<div class="card">
-<h2>{{ w.POLICY_SWITCH }}</h2>
+{% if apart %}
+<p>{{ w.fleet_apart(apart) }}</p>
+{% endif %}
+<div class="fleet-list">
+<table class="fleet members" aria-labelledby="endpoints-head">
+{{ endpoint_heads(w) }}
+<tbody>
+{% for r in members %}
+{{ endpoint_row(r, w, true) }}
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% if members_paged or members_more %}<p class="pager">{% if members_paged %}<a href="{{ members_first }}">{{ w.GROUP_FIRST }}</a> {% endif %}{% if members_more %}<a href="{{ members_more }}">{{ w.NEXT }}</a>{% endif %}</p>{% endif %}
+<p><a href="{{ listed }}">{{ w.GROUP_ALL_LISTED }}</a></p>
+{% elif members_paged %}
+<p>{{ w.GROUP_MEMBERS_PAST }} <a href="{{ members_first }}">{{ w.GROUP_FIRST }}</a></p>
+{% else %}
+<p>{{ w.GROUP_MEMBERS_NONE }}</p>
+{% endif %}
+</section>
+<section class="part" id="policy" aria-labelledby="policy-head">
+{{ head("policy") }}
+{% if in_force %}
+<div class="held">
+<dl class="facts">
+{{ field(w.GROUP_POLICY) }}<dd class="mono">{{ group.word }}</dd>
+{{ field(w.GROUP_POLICY_MADE) }}<dd>{{ in_force.made|when }}</dd>
+{{ field(w.MAKER) }}<dd>{{ in_force.maker }}</dd>
+{{ field(w.REASON) }}<dd>{% if in_force.reason %}{{ in_force.reason }}{% else %}<span class="quiet">-</span>{% endif %}</dd>
+{{ field(w.POLICY_BEAT) }}<dd>{% if shown.beat %}{{ w.beat(shown.beat) }}{% else %}{{ w.POLICY_BEAT_OWN }}{% endif %}</dd>
+</dl>
+</div>
+{% else %}
+<p>{{ w.POLICY_NONE }} {{ w.POLICY_BEAT }}: {{ w.POLICY_BEAT_OWN }}.</p>
+{% endif %}
+<details class="opens">
+<summary title="{{ w.POLICY_CATALOG }}">{{ w.group_catalog(rules_on, rules_off) }}</summary>
+<div class="fleet-list">
+<table class="fleet own catalog">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.POLICY_STATUS }}</th><th scope="col">{{ w.SEVERITY }}</th><th scope="col">{{ w.KIND }}</th><th scope="col">{{ w.POLICY_THRESHOLDS }}</th><th scope="col">{{ w.POLICY_FIXED }}</th></tr></thead>
+<tbody>
+{% for r in shown.catalog %}
+<tr><td data-label="{{ w.POLICY_RULE }}" class="mono">{{ r.id }}</td><td data-label="{{ w.POLICY_STATUS }}">{% if r.off %}{{ w.POLICY_RULE_OFF }}{% elif r.yaml_off %}{{ w.POLICY_RULE_YAML_OFF }}{% else %}{{ w.POLICY_RULE_ON }}{% endif %}</td><td data-label="{{ w.SEVERITY }}">{{ r.severity }}</td><td data-label="{{ w.KIND }}">{{ r.kind }}</td>
+<td data-label="{{ w.POLICY_THRESHOLDS }}" class="mono">{% for t in r.thresholds %}{{ t.name }} {{ t.value }}{% if t.set is not none %} / {{ t.set }}{% endif %} [{{ t.lo }}..{{ t.hi }}]{% if not loop.last %}; {% endif %}{% endfor %}</td>
+<td data-label="{{ w.POLICY_FIXED }}">{% for t in r.fixed %}<span class="mono">{{ t.name }} {{ t.value }}</span> {{ t.why }}{% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+</details>
+{% if shown.strange %}<p class="notice alarm">{{ w.POLICY_STRANGE }}: {{ shown.strange|join(", ") }}</p>{% endif %}
+{% if shown.off %}
+<h3>{{ w.POLICY_OFF }}</h3>
+<div class="fleet-list">
+<table class="fleet own rules-off">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.POLICY_REASON_GIVEN }}</th></tr></thead>
+<tbody>
+{% for r in shown.off %}
+<tr><td data-label="{{ w.POLICY_RULE }}" class="mono">{{ r.id }}</td><td data-label="{{ w.POLICY_REASON_GIVEN }}">{{ r.reason or "" }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ w.POLICY_OFF_NONE }}</p>
+{% endif %}
+{% if shown.added %}
+<h3>{{ w.POLICY_ADDED }}</h3>
+<div class="fleet-list">
+<table class="fleet own added">
+<thead><tr><th scope="col">{{ w.POLICY_RULE }}</th><th scope="col">{{ w.POLICY_STATUS }}</th><th scope="col">{{ w.FORM_SEVERITY }}</th><th scope="col">{{ w.FORM_WHEN }}</th><th scope="col">{{ w.FORM_VALUES }}</th></tr></thead>
+<tbody>
+{% for a in shown.added %}
+<tr><td data-label="{{ w.POLICY_RULE }}"><span class="mono">{{ a.id }}</span>{% if a.title %} <span class="exact">{{ a.title }}</span>{% endif %}
+<details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ a.id }}">{{ w.ROW_MORE }}</summary>
+<dl>
+{{ field(w.FORM_TITLE) }}<dd>{% if a.title %}{{ a.title }}{% else %}<span class="quiet">-</span>{% endif %}</dd>
+{{ field(w.FORM_FIRES) }}<dd class="mono">{{ a.fires }}</dd>
+{{ field(w.FORM_QUIET) }}<dd class="mono">{{ a.quiet }}</dd>
+</dl>
+</details></td><td data-label="{{ w.POLICY_STATUS }}">{% if a.off %}{{ w.POLICY_RULE_OFF }}{% else %}{{ w.POLICY_RULE_ON }}{% endif %}</td><td data-label="{{ w.FORM_SEVERITY }}">{{ a.severity }}</td><td data-label="{{ w.FORM_WHEN }}">{{ a.when }}</td><td data-label="{{ w.FORM_VALUES }}" class="mono">{{ a["values"]|join(", ") }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ w.POLICY_ADDED_NONE }}</p>
+{% endif %}
+{% if in_force %}
+<details class="opens">
+<summary>{{ w.POLICY_DOCUMENT }}</summary>
+<pre class="document"><code>{{ in_force.document }}</code></pre>
+</details>
+{% endif %}
+{% if history %}
+<details class="opens" id="history"{% if history_paged %} open{% endif %}>
+<summary>{{ w.POLICY_HISTORY }}</summary>
+<div class="fleet-list">
+<table class="fleet own history">
+<thead><tr><th scope="col">{{ w.POLICY_WORD }}</th><th scope="col">{{ w.GROUP_POLICY_MADE }}</th><th scope="col">{{ w.MAKER }}</th><th scope="col">{{ w.POLICY_KIND }}</th><th scope="col">{{ w.POLICY_FROM }}</th><th scope="col">{{ w.REASON }}</th></tr></thead>
+<tbody>
+{% for p in history %}
+<tr><td data-label="{{ w.POLICY_WORD }}" class="mono">{{ p.word }}</td><td data-label="{{ w.GROUP_POLICY_MADE }}">{{ p.made|when }}</td><td data-label="{{ w.MAKER }}">{{ p.maker }}</td><td data-label="{{ w.POLICY_KIND }}">{{ w.POLICY_KINDS[p.kind] }}</td><td data-label="{{ w.POLICY_FROM }}" class="mono">{{ p.from_word or "" }}</td><td data-label="{{ w.REASON }}">{{ p.reason or "" }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% if older %}<p class="pager"><a href="{{ older }}">{{ w.OLDER }}</a></p>{% endif %}
+</details>
+{% elif history_paged %}
+<p id="history">{{ w.POLICY_HISTORY_PAST }}</p>
+{% else %}
+<p>{{ w.POLICY_HISTORY_NONE }}</p>
+{% endif %}
+{% if may %}
+<h3>{{ w.GROUP_CHANGE }}</h3>
+<p>{{ w.GROUP_CHANGE_SAYS }}</p>
+<div class="acts listed">
+{{ opens("switch") }}
+<summary>{{ w.POLICY_SWITCH }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="switch">
 <label>{{ w.POLICY_RULE }}<select name="rule">{% for r in rules %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></label>
 <label>{{ w.POLICY_STATUS }}<select name="status"><option value="off">{{ w.POLICY_SWITCH_OFF }}</option><option value="on">{{ w.POLICY_SWITCH_ON }}</option></select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_SWITCH_DO }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.switch"], w.POLICY_SWITCH_DO) }}
 </form>
-</div>
-<div class="card">
-<h2>{{ w.POLICY_THRESHOLD }}</h2>
+</details>
+{{ opens("threshold") }}
+<summary>{{ w.POLICY_THRESHOLD }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="threshold">
 <label>{{ w.POLICY_RULE }}<select name="rule">{% for r in rules %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></label>
 <label>{{ w.POLICY_THRESHOLD_NAME }}<input name="name" maxlength="64" autocomplete="off" spellcheck="false" required></label>
 <label>{{ w.POLICY_THRESHOLD_VALUE }}<input name="value" maxlength="18" autocomplete="off" inputmode="numeric"></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_THRESHOLD_DO }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.threshold"], w.POLICY_THRESHOLD_DO) }}
 </form>
-</div>
-<div class="card">
-<h2>{{ w.POLICY_ADD }}</h2>
+</details>
+{{ opens("add") }}
+<summary>{{ w.POLICY_ADD }}</summary>
 <p class="quiet">{{ w.POLICY_ADD_SAYS }}</p>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="add">
 <label>{{ w.FORM_ID }}<input name="id" maxlength="48" autocomplete="off" spellcheck="false" required></label>
 <label>{{ w.FORM_TITLE }}<input name="title" maxlength="80" autocomplete="off"></label>
-<label>{{ w.FORM_WHEN }}<select name="when">{% for key, said in forms.forms %}<option value="{{ key }}">{{ said }}</option>{% endfor %}</select></label>
+{{ choose(w.FORM_WHEN, "when", forms.forms) }}
 <label>{{ w.FORM_VALUES }}<input name="values" maxlength="16384" autocomplete="off" spellcheck="false" required></label>
 <ul class="quiet hints">{% for key, said in forms.forms %}<li>{{ said }}: {{ forms.hints[key] }}</li>{% endfor %}</ul>
 <label>{{ w.FORM_SEVERITY }}<select name="severity">{% for s in forms.severities %}<option value="{{ s }}">{{ s }}</option>{% endfor %}</select></label>
 <label>{{ w.FORM_FIRES }}<input name="fires" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
 <label>{{ w.FORM_QUIET }}<input name="quiet" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_ADD_DO }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.add"], w.POLICY_ADD_DO) }}
 </form>
-</div>
-{% if shown.added %}
-<div class="card">
-<h2>{{ w.POLICY_REMOVE_RULE }}</h2>
+</details>
+{% if "remove-rule" in acts %}
+{{ opens("remove-rule") }}
+<summary>{{ w.POLICY_REMOVE_RULE }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="remove-rule">
 <label>{{ w.POLICY_RULE }}<select name="rule">{% for a in shown.added %}<option value="{{ a.id }}">{{ a.id }}</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_REMOVE_RULE_DO }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.remove-rule"], w.POLICY_REMOVE_RULE_DO) }}
 </form>
+</details>
+{% endif %}
+{{ opens("beat") }}
+<summary>{{ w.POLICY_SET_BEAT }}</summary>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="beat">
+<label>{{ w.POLICY_BEAT }} ({{ beat_least }}..{{ beat_most }})<input name="beat" maxlength="8" autocomplete="off" inputmode="numeric"></label>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.beat"], w.POLICY_SET_BEAT_DO) }}
+</form>
+</details>
+{% if "back" in acts %}
+{{ opens("back") }}
+<summary>{{ w.POLICY_BACK }}</summary>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="back">
+<label>{{ w.POLICY_WORD }}<select name="number">{% for p in history %}<option value="{{ p.number }}">{{ p.word }}</option>{% endfor %}</select></label>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.back"], w.POLICY_BACK_DO, w.POLICY_BACK_DID) }}
+</form>
+</details>
+{% endif %}
+</div>
+{% if "copy" in acts %}
+<h3>{{ w.GROUP_COPY }}</h3>
+<div class="acts listed">
+{{ opens("copy") }}
+<summary>{{ w.POLICY_COPY }}</summary>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="copy">
+<label>{{ w.POLICY_COPY_TO }}<select name="group">{% for g in others %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.group_copies(group.name, others), w.POLICY_COPY_DO) }}
+</form>
+</details>
 </div>
 {% endif %}
-<div class="card">
-<h2>{{ w.NOTICES_SET }}</h2>
-<p class="aside">{{ w.NOTICES_SAYS }}</p>
-<p class="aside">{{ w.NOTICES_LESS_SAYS }}</p>
+{% endif %}
+</section>
+<section class="part" id="places" aria-labelledby="places-head">
+{{ head("places") }}
+{% if places %}
+<div class="fleet-list">
+<table class="fleet own places">
+<thead><tr><th scope="col">{{ w.PLACE_LABEL }}</th><th scope="col">{{ w.PLACE_SYSTEM }}</th><th scope="col">{{ w.PLACE_PATH }}</th><th scope="col">{{ w.PLACE_NAMES }}</th></tr></thead>
+<tbody>
+{% for p in places %}
+<tr><td data-label="{{ w.PLACE_LABEL }}">{{ p.label }}</td><td data-label="{{ w.PLACE_SYSTEM }}">{{ w.PLACE_SYSTEMS[p.system] }}</td><td data-label="{{ w.PLACE_PATH }}" class="mono">{{ p.path }}</td><td data-label="{{ w.PLACE_NAMES }}">{% if p.names_leave %}{{ w.PLACE_NAMES_LEAVE }}{% else %}{{ w.PLACE_NAMES_KEPT }}{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p>{{ w.PLACES_NONE }}</p>
+{% endif %}
+{% if may %}
+{% if not places and unsaid %}<p class="notice alarm">{{ w.places_first_says(unsaid) }}</p>{% endif %}
+<div class="acts listed">
+{{ opens("place-add") }}
+<summary>{{ w.PLACE_ADD }}</summary>
+<p class="quiet">{{ w.LABELS_MARKS_SAYS }}</p>
+<p class="quiet">{{ w.PLACE_LABEL_CHANGE_SAYS }}</p>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="place-add">
+<label>{{ w.PLACE_LABEL }}<input name="label" maxlength="80" autocomplete="off" required></label>
+<label>{{ w.PLACE_SYSTEM }}<select name="system">{% for s in systems %}<option value="{{ s }}">{{ w.PLACE_SYSTEMS[s] }}</option>{% endfor %}</select></label>
+<label>{{ w.PLACE_PATH }}<input name="path" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
+{{ choose(w.PLACE_NAMES, "names", names_choices) }}
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.place-add"], w.PLACE_ADD_DO, w.PLACE_ADD_DID) }}
+</form>
+</details>
+{% if "place-change" in acts %}
+{{ opens("place-change") }}
+<summary>{{ w.PLACE_CHANGE }}</summary>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="place-change">
+<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}">{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
+<label>{{ w.PLACE_PATH }}<input name="path" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
+{{ choose(w.PLACE_NAMES, "names", names_choices) }}
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.place-change"], w.PLACE_CHANGE_DO, w.PLACE_CHANGE_DID) }}
+</form>
+</details>
+{{ opens("place-remove") }}
+<summary>{{ w.PLACE_REMOVE }}</summary>
+<form method="post" action="{{ here }}" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="place-remove">
+<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}">{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.place-remove"], w.PLACE_REMOVE_DO, w.PLACE_REMOVE_DID) }}
+</form>
+</details>
+{% endif %}
+</div>
+{% endif %}
+</section>
+<section class="part" id="notices" aria-labelledby="notices-head">
+{{ head("notices", w.NOTICES_SET) }}
+<p class="notices-shown">{{ w.NOTICES_SET }}: {{ w.notices_said(notices) }}</p>
+{% if may %}
+<div class="acts listed">
+{{ opens("notices") }}
+<summary>{{ w.NOTICES_SET_DO }}</summary>
+<p class="quiet">{{ w.NOTICES_SAYS }}</p>
+<p class="quiet">{{ w.NOTICES_LESS_SAYS }}</p>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="notices">
 <label>{{ w.NOTICES_LEVEL }}<select name="level">{% for value, said in w.NOTICE_LEVELS %}<option value="{{ value }}"{% if value == notices.level %} selected{% endif %}>{{ said }}</option>{% endfor %}</select></label>
 <label>{{ w.NOTICES_PLACES }}<select name="places">{% for value, said in w.NOTICE_PLACES %}<option value="{{ value }}"{% if (value == "always") == notices.places_always %} selected{% endif %}>{{ said }}</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.NOTICES_SET_DO }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.DOES["group.notices"], w.NOTICES_SET_DO) }}
 </form>
-</div>
-<div class="card">
-<h2>{{ w.POLICY_SET_BEAT }}</h2>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="beat">
-<label>{{ w.POLICY_BEAT }} ({{ beat_least }}..{{ beat_most }})<input name="beat" maxlength="8" autocomplete="off" inputmode="numeric"></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_SET_BEAT_DO }}</button>
-</form>
-</div>
-{% if history %}
-<div class="card">
-<h2>{{ w.POLICY_BACK }}</h2>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="back">
-<label>{{ w.POLICY_WORD }}<select name="number">{% for p in history %}<option value="{{ p.number }}">{{ p.word }}</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_BACK }}</button>
-</form>
+</details>
 </div>
 {% endif %}
-{% if in_force and others %}
-<div class="card">
-<h2>{{ w.POLICY_COPY }}</h2>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="copy">
-<label>{{ w.POLICY_COPY_TO }}<select name="group">{% for g in others %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}</select></label>
-{{ guard(w) }}
-<button type="submit">{{ w.POLICY_COPY_DO }}</button>
-</form>
-</div>
-{% endif %}
-{% if group.id != all_id %}
-<div class="card">
-<h2>{{ w.RENAME_GROUP }}</h2>
-<form method="post" action="{{ here }}" class="stack">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="act" value="rename">
-<label>{{ w.GROUP_NAME }}<input name="name" required maxlength="200" autocomplete="off" value="{{ group.name }}"></label>
-{{ guard(w) }}
-<button type="submit">{{ w.RENAME }}</button>
-</form>
-</div>
-{% if not group.endpoints %}
-<div class="card">
-<h2>{{ w.REMOVE_GROUP }}</h2>
-<p class="quiet">{{ w.REMOVE_GROUP_SAYS }}</p>
+</section>
+<section class="part apart" id="remove" aria-labelledby="remove-head">
+{{ head("remove") }}
+{% if group.id == all_id %}
+<p>{{ w.GROUP_ALL_SAYS }}</p>
+{% elif group.endpoints %}
+<p>{{ w.group_holds(group.endpoints) }}</p>
+{% elif not may %}
+<p>{{ w.GROUPS_READ_ONLY }}</p>
+{% else %}
+<p>{{ w.GROUP_REMOVE_LAST }}</p>
+{{ opens("remove") }}
+<summary>{{ w.REMOVE_GROUP }}</summary>
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="remove">
-{{ guard(w) }}
-<button type="submit">{{ w.REMOVE_GROUP }}</button>
+{{ reason(w) }}
+{{ guard(w, provider=seat.provider) }}
+{{ does(w.REMOVE_GROUP_SAYS, w.REMOVE_GROUP) }}
 </form>
-</div>
-{% endif %}
+</details>
 {% endif %}
 </section>
-{% else %}
-<p class="quiet">{{ w.GROUPS_READ_ONLY }}</p>
-{% endif %}
+{% endblock %}
+{% block about %}
+<p class="aside">{{ w.POLICY_STATES_SAID }}</p>
+<p class="aside">{{ w.PLACES_COUNTS_SAID }}</p>
+<p class="aside">{{ w.PLACE_WATCHED_SAYS }}</p>
+<p class="aside">{{ w.PLACE_NAMES_SAYS }}</p>
+<p class="aside">{{ w.PLACE_COST_SAYS }}</p>
+<p class="aside">{{ w.PLACE_WINDOWS_SAYS }}</p>
+<p class="aside">{{ w.PLACE_SYSTEMS_SAYS }}</p>
 {% endblock %}

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "parts.html" import guard, does %}
 {% block body %}
 {% if not plain %}<p class="aside">{{ w.SIGN_IN_AS }}{{ seat.suffix }}</p>
 {% endif %}
@@ -21,9 +22,8 @@
 <label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
 <label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
 <label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.ADD }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.add"], w.ADD) }}
 </form>
 </section>
 <section class="card narrow">
@@ -35,9 +35,8 @@
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 <label>{{ w.PROVIDER_NAME }}<input name="provider_name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.ADD }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.provider"], w.ADD) }}
 </form>
 </section>
 <section class="card narrow">
@@ -47,9 +46,8 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="unbind">
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.UNBIND }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.unbind"], w.UNBIND) }}
 </form>
 </section>
 <section class="card narrow">
@@ -60,9 +58,8 @@
 <input type="hidden" name="act" value="way">
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 <label><input type="checkbox" name="glass" value="on"> {{ w.BREAK_GLASS_ON }}</label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.BREAK_GLASS_SET }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.way"], w.BREAK_GLASS_SET) }}
 </form>
 </section>
 <section class="card narrow">
@@ -73,9 +70,8 @@
 <input type="hidden" name="act" value="role">
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 <label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.ROLE_SET }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.role"], w.ROLE_SET) }}
 </form>
 </section>
 <section class="card narrow">
@@ -88,9 +84,8 @@
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
 <label>{{ w.NAME_AGAIN }}<input name="again_name" required maxlength="200" autocomplete="off"></label>
 <label><input type="checkbox" name="reading" value="on" checked> {{ w.READING_END }}</label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.REMOVE }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.remove"], w.REMOVE_ACCOUNT_DO) }}
 </form>
 </section>
 <section class="card narrow">
@@ -99,9 +94,8 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="require">
 <label><input type="checkbox" name="required" value="on"{% if required %} checked{% endif %}> {{ w.REQUIRE }}</label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.REQUIRE_SET }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.require"], w.REQUIRE_SET) }}
 </form>
 </section>
 <section class="card narrow">
@@ -110,9 +104,8 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="reset">
 <label>{{ w.ACCOUNT_NAME }}<input name="name" required maxlength="200" autocomplete="off"></label>
-<label>{{ w.OWN_PASSWORD }}<input type="password" name="mine"{% if not seat.provider %} required{% endif %} autocomplete="current-password"></label>
-<label>{{ w.FACTOR_ASKED }}<input name="code" autocomplete="one-time-code" spellcheck="false"></label>
-<button type="submit">{{ w.RESET }}</button>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["accounts.reset"], w.RESET) }}
 </form>
 </section>
 {% else %}

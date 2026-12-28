@@ -182,7 +182,14 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
 - **T-2 A gate green on a second run, where the first was red on one test already written down as open,** is
   accepted, and both runs are said in the commit. Open so on 2026-12-26: tests/test_stores.py, the bound of the
   connections open to a database server (four counted where the bound is three; 1 in 110 on main's own tree;
-  cause not found - its own task), and the engine's test_e3 of test_event.py (ADR-0028 B-7). A test not on this
+  cause not found - its own task), and the engine's test_e3 of test_event.py (ADR-0028 B-7).
+  Open since 2026-12-28 (ADR-0029 Z-3): tests/test_accounts_full.py, the test of an account of the provider -
+  once, on a Windows machine of GitHub's, the act that marks an account kept for an emergency answered without
+  its words of success; cause not found. And the engine's test_e7 of test_protected_helper.py - a protected file
+  renamed away and put back, read within a time: red once on the rig on 2026-12-28, in the first PostgreSQL part
+  of the merge of 0.29.0, the engine's files being main's own byte for byte and the same test green in the
+  SQLite way on the same tree; cause not found.
+  A test not on this
   list that is red is red. Taken under D-17, the commander's to overrule.
 
 - **T-3 The gate's way with PostgreSQL is run on the rig in three parts** (`tools/gate.sh --part 1/3`, `2/3`,

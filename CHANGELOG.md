@@ -3,6 +3,65 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.29.0 - 2026-12-28
+
+What is new (ADR-0029 Amendments U to Z; decision 7; D-24):
+- Every form of the console is now sent by a test as a browser sends it. One test walks every page that holds a
+  form, in every state that shows one, reads each of the eighty-five forms from the page's own HTML - its
+  method, its address, every field - sends it, and asks that the console answers as that act. A form that no
+  state reaches turns it red, and so does the fault of 0.24.0 to 0.27.0. Run first on 0.28.0's pages, it found
+  no other broken form.
+- Every guarded act has one form: the act's own fields first; then one block, "Confirm it is you", with one
+  sentence of why and the password and the code once; then one sentence of what the act changes, and a button
+  named for what it does. The guard itself - what is asked, of whom, and what the server checks - is not
+  changed. What an act did, or why it did not, stands at the page's head with its mark, and the part of a
+  refused act is open.
+- The sentences beside the acts were each read against the act's own code and made true of it: what an output
+  sends where its address changes, a copy that names the group whose policy it replaces, the sessions that
+  unbinding and a change of single sign-on end, a code that replaces the one before.
+- Groups and policies are made anew. The list: a group's name, how many endpoints it holds as a link to their
+  list, its policy's word, and what its endpoints say of it - an endpoint that says the rules in force are not
+  the policy's counted apart with the alarm's mark, never as up to date, here and on the Overview. A group's
+  page: one head, each alarm that stands, then Endpoints, Policy, Protected places, Notices, and last and apart
+  the removing of the group, each act a closed part in its own section.
+- An endpoint's page says in its head how many alarms its newest lines hold; an endpoint that has not said its
+  protected places says so in sight on the lists.
+- Mended, a fault since before 0.28.0: on Settings the address the console fetches a sign-in provider's signing
+  keys from was shown as a part of the program's own text - to every role, and to the person asked to confirm
+  the fetched addresses. It is shown as the address. And the README's list of what leaves by an output now names
+  the administrators' record.
+
+Tried on the way, and taken out (ADR-0029 X, Y, Z-1):
+- A refused act does NOT give back what was typed: the form stands as the page shows it afresh, as in 0.28.0,
+  and is filled again. Giving it back was the Table's own addition; in three reviews it made three faults 0.28.0
+  did not have - a private key pasted in a certificate's field would have been written back - and it was
+  withdrawn whole, with a sentence the Table added in its place. One thing shows less than 0.28.0 by it: a
+  refused act of single sign-on shows what the console holds, not what was typed.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (7472d49), both
+  ways: 2852 passed on SQLite; with PostgreSQL in three parts (T-3) 1184, 1321 and 1282 passed, 3787 in all;
+  none of this repository's own tests skipped; the engine's own tests were not run there, nothing under engine/
+  differing from main. The merge's own tree was gated both ways too: its commit says the counts, and those of
+  GitHub's machines on that same commit.
+- Five builder commits, each read by a fresh reader that ran nothing: REDO four times, then no must. The first
+  review found the guard whole and two sentences beside an act untrue of its code. The three after it each found
+  a fault of something the Table itself had added on the way - giving back what was typed on a refusal, then a
+  sentence beneath a refusal - and each was taken out; the last review followed every value a request sends and
+  found none that reaches a page where 0.28.0 did not already write it.
+- The Table ran the console on the rig and, in a browser, sent forms to their end as a person does, with the
+  scratch console's own made-up accounts: a group made; an endpoint's move refused under a password that was not
+  right - the refusal at the page's head, the act's part open, nothing typed given back, the password nowhere in
+  the page - and done under the right one. It looked at the list of groups and a group's page at 1366 and at
+  420.
+- One test failed once on a Windows machine of GitHub's, on the commit before the last, and its cause is NOT
+  known: tests/test_accounts_full.py's test of an account of the provider, where the act that marks an account
+  kept for an emergency answered without its words of success. Nothing the task changed can refuse that act, by
+  two readers; it passed on every other run. It is written down as open beside the tests T-2 names.
+- NOT measured: the forms sent from any browser but the rig's Chromium, with a password manager, or by a person
+  who comes by an organisation's own sign-in provider; the pages on paper or by a reader for the blind; the
+  console on Windows; what the list of groups costs a large fleet; anything of this number on a real machine.
+
 ## 0.28.0 - 2026-12-27
 
 Mended - a fault of 0.24.0, 0.25.0, 0.26.0 and 0.27.0 (ADR-0029 Amendment S, S-1):
