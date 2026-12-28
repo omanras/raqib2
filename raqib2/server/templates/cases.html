@@ -1,35 +1,52 @@
 {% extends "base.html" %}
+{% from "parts.html" import field, head, opens, links, pages %}
 {% block body %}
-{% if may %}
-<form method="post" action="/cases" class="making">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<h2>{{ w.CASE_MAKE }}</h2>
-<label>{{ w.CASE_NAME }} <input name="name" maxlength="200" required autocomplete="off"></label>
-<button type="submit">{{ w.CASE_MAKE_DO }}</button>
-</form>
-{% endif %}
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
+<dl class="glance-row">
+<div>{{ field(w.CASES_OPEN) }}<dd>{{ w.accounts_counted(counted_open, whole) }}</dd></div>
+<div>{{ field(w.CASES_CLOSED) }}<dd>{{ w.accounts_counted(counted_closed, whole) }}</dd></div>
+</dl>
+</section>
+{% if sections|length > 1 %}{{ links(sections, w) }}{% endif %}
+<section class="part" id="cases" aria-labelledby="cases-head">
+{{ head(sections, "cases") }}
 {% if rows %}
-<table class="events cases">
-<thead><tr>
-<th scope="col">{{ w.CASE_NUMBER }}</th><th scope="col">{{ w.CASE_NAME }}</th><th scope="col">{{ w.CASE_STATE }}</th>
-<th scope="col">{{ w.CASE_MADE }}</th><th scope="col">{{ w.CASE_BY }}</th><th scope="col">{{ w.CASE_LINES }}</th>
-<th scope="col">{{ w.CASE_FINDINGS }}</th><th scope="col">{{ w.CASE_RUNS }}</th><th scope="col">{{ w.CASE_SIZE }}</th><th scope="col">{{ w.CASE_NOTES }}</th>
-</tr></thead>
+<div class="fleet-list">
+<table class="fleet own cases" aria-labelledby="cases-head">
+<thead><tr><th scope="col">{{ w.CASE_NUMBER }}</th><th scope="col">{{ w.CASE_NAME }}</th><th scope="col">{{ w.CASE_STATE }}</th><th scope="col">{{ w.CASE_MADE }}</th><th scope="col">{{ w.CASE_HOLDS }}</th></tr></thead>
 <tbody>
 {% for c in rows %}
-<tr>
-<td class="num"><a href="/case?n={{ c.number }}">{{ c.number }}</a></td>
-<td class="text"><a href="/case?n={{ c.number }}">{{ c.name }}</a></td>
-<td><span class="state state-{{ c.state }}">{{ w.STATES[c.state] }}</span></td>
-<td class="time">{{ c.made|when }}</td><td>{{ c.maker }}</td>
-<td class="num">{{ c.lines }}</td><td class="num">{{ c.findings }}</td><td class="num">{{ c.runs }}</td><td class="num">{{ c.size }}</td><td class="num">{{ c.notes }}</td>
-</tr>
+<tr><td data-label="{{ w.CASE_NUMBER }}"><a href="/case?n={{ c.number }}">{{ c.number }}</a></td><td data-label="{{ w.CASE_NAME }}"><a href="/case?n={{ c.number }}">{{ c.name }}</a></td><td data-label="{{ w.CASE_STATE }}"><span class="state state-{{ c.state }}">{{ w.STATES[c.state] }}</span></td><td data-label="{{ w.CASE_MADE }}">{{ c.made|when }} <span class="also"><span class="label">{{ w.CASE_BY }}</span> {{ c.maker }}</span></td><td data-label="{{ w.CASE_HOLDS }}">
+<ul class="counts">
+<li><span class="label">{{ w.CASE_LINES }}</span> {{ c.lines }}</li>
+<li><span class="label">{{ w.CASE_FINDINGS }}</span> {{ c.findings }}</li>
+<li><span class="label">{{ w.CASE_RUNS }}</span> {{ c.runs }}</li>
+<li><span class="label">{{ w.CASE_NOTES }}</span> {{ c.notes }}</li>
+<li><span class="label">{{ w.CASE_SIZE }}</span> {{ c.size }}</li>
+</ul></td></tr>
 {% endfor %}
 </tbody>
 </table>
-{% if older %}<p><a href="{{ older }}">{{ w.OLDER }}</a></p>{% endif %}
+</div>
+{% elif paged %}
+<p>{{ w.CASES_PAST }}</p>
 {% else %}
-<p class="notice calm">{{ w.CASES_NONE }}</p>
+<p>{{ w.CASES_NONE }}{% if may %} {{ w.CASES_MAKE_AT }} <a href="{{ '#act-make' }}">{{ w.CASE_MAKE }}</a>{% endif %}</p>
+{% endif %}
+{{ pages(paged, older, "/cases", w) }}
+</section>
+{% if may %}
+<section class="part" id="make" aria-labelledby="make-head">
+{{ head(sections, "make") }}
+{{ opens("make", refused_act == "make") }}
+<summary>{{ w.CASE_MAKE }}</summary>
+<form method="post" action="/cases" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<label>{{ w.CASE_NAME }} <input name="name" maxlength="200" required autocomplete="off"></label>
+<button type="submit">{{ w.CASE_MAKE_DO }}</button>
+</form>
+</details>
+</section>
 {% endif %}
 {% endblock %}
 {% block about %}

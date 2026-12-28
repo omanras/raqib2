@@ -679,6 +679,19 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .part time { display: inline-block; }   /* it goes to the next line whole */
 .part .whole { white-space: nowrap; }          /* an address is never broken */
 .held { max-width: 60rem; margin-bottom: 0.9rem; }
+/* the pages of Investigate (ADR-0029 Amendment AD): a search's closed part among its fields; what was asked; what a
+   case holds, in its row; a collection of a case, and a note */
+.searched > .opens { flex: 1 1 100%; }
+.others { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 0.5rem; }
+form.searched label, form.span label { min-width: 0; max-width: 100%; }
+.asked-for { margin-bottom: 0.6rem; }
+.counts { list-style: none; display: flex; flex-wrap: wrap; gap: 0 1.1rem; margin: 0; padding: 0; }
+.collection { margin-bottom: 1.25rem; }
+.collection > h3 { margin-top: 0.5rem; overflow-wrap: anywhere; }
+.collection > .notice { padding-inline-start: 2rem; }
+.note { margin-bottom: 0.75rem; }
+.part > .report { margin-bottom: 0.9rem; }
+.at-once > .aside { margin-top: 0.75rem; }
 .own th:nth-child(n) { width: auto; }
 .own.from-server th:nth-child(1) { width: 14rem; }
 .own.from-server th:nth-child(2), .own.from-endpoints th:nth-child(3) { width: 15.2rem; }
@@ -705,6 +718,19 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .own.kept { display: table; width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; margin-bottom: 0.9rem; }
 .own.record th:nth-child(1) { width: 15.2rem; }
 .own.record th:nth-child(2) { width: 14rem; }
+.own.cases th:nth-child(1) { width: 5rem; }
+.own.cases th:nth-child(3) { width: 7rem; }
+.own.cases th:nth-child(4) { width: 17rem; }   /* a whole time in the table's own size */
+.own.case-runs th:nth-child(3) { width: 17rem; }
+.own.case-runs th:nth-child(4), .own.case-runs th:nth-child(5) { width: 6rem; }
+.own.case-runs th:nth-child(6) { width: 8rem; }
+.own.case-acts th:nth-child(1), .own.case-acts th:nth-child(5) { width: 5rem; }
+.own.case-acts th:nth-child(2) { width: 12rem; }
+.own.case-acts th:nth-child(3), .own.case-acts th:nth-child(4) { width: 8.5rem; }
+.own.case-acts th:nth-child(6) { width: 7rem; }
+.own.collected th:nth-child(1) { width: 5rem; }
+.own.collected th:nth-child(2) { width: 12rem; }
+.own.collected th:nth-child(3), .own.collected th:nth-child(4) { width: 8rem; }
 .own .row-more dl { width: auto; }
 /* AA-4: as in the Endpoints list (M-8), across its column and the next, which holds one line; each label above its value */
 .own.read-tokens .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; width: calc(100% + 11rem); }
