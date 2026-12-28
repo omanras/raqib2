@@ -2047,9 +2047,10 @@ def request_names_most(most):
     return "A request is made for %d names at most." % most
 
 
-def request_name_wrong(name):
-    return ("%r is neither a DNS name (labels of small letters, digits and hyphens) nor an IP address with no zone; "
-            "nothing was made." % name)
+def request_name_wrong(_name):
+    """ADR-0029 W-1: which one is not said back: a key or a password can be pasted there by mistake."""
+    return ("One of the names given is neither a DNS name (labels of small letters, digits and hyphens) nor an "
+            "IP address with no zone; nothing was made.")
 
 
 REQUEST_NO_NAME = "Give at least one name the console is reached by; nothing was made."
@@ -4852,6 +4853,16 @@ CONFIRM_YOU_PROVIDER = ("An open session alone is not enough for this act: confi
                         "organisation's sign-in, by this act's link at the head of this page, then do it "
                         "here within five minutes, with your code where your second factor is on. You have "
                         "no password here: leave that field empty.")
+# W-1: in a refused act's form, where something was typed in a field that is never given back (web.NOT_BACK)
+NOT_GIVEN_BACK = ("A field that can hold a secret is not given back: what stands in it now is what the console "
+                  "holds, or nothing. Type it again.")
+# W-1: the engine's words of a rule it refuses, where they say back what was typed in such a field
+ENGINE_SAYS = "the engine says: "
+WHAT_WAS_TYPED = "what was typed"
+ENGINE_SAID_BACK = ("its words of it repeat what was typed, which can hold a secret, and are not shown. The "
+                    "form's hints say what it takes")
+# W-3: the first of a list whose choice, as it was made, is no longer one of it
+CHOICE_GONE = "What was chosen is no longer offered here: choose again"
 # U-3, V-1: beside each guarded act's button, what the act's own code changes: all of it that a person would
 # want to know before pressing, and nothing it does not do; by the page and the act (a copy's: group_copies)
 DOES = {
@@ -4887,9 +4898,11 @@ DOES = {
                           "machine runs."),
     "output.set": ("Where On is ticked, what leaves goes to this address from now on, and with From the "
                    "beginning ticked what the server kept before now goes too; where On is not ticked, "
-                   "sending stops. One thing is still sent first: an output that is on and is turned off, or"
-                   " given another address, form, kind of destination or trust, is told of that change once,"
-                   " at the address it had."),
+                   "sending stops. Where it is on already and the address is changed, what is still waiting "
+                   "to be sent goes to the new address. Two things are still sent: a trial already asked, to"
+                   " the address set here; and, first of all, an output that is on and is turned off, or "
+                   "given another address, form, kind of destination or trust, is told of that change once, "
+                   "at the address it had."),
     "output.trial": ("One trial event, which holds no line of any endpoint, is sent to the address that is "
                      "set, whether the output is on or off, at the server timer's next pass."),
     "case.collect": ("The endpoint is asked for these lines, and to tell the person at the machine before a "
@@ -4962,8 +4975,11 @@ DOES = {
     "settings.sso_discover": ("The provider's addresses are fetched and shown here, and the record says so; "
                               "nothing is set."),
     "settings.sso_set": ("Single sign-on is set as this form gives it. Turning it on ends every session of "
-                         "the organisation but this one; turning it off, or changing its issuer, ends every "
-                         "session of those who come by the provider."),
+                         "the organisation but this one, and only the break-glass accounts, those kept for "
+                         "an emergency, then sign in by a password; turning it off, or changing its issuer, "
+                         "ends every session of those who come by the provider. After a change of issuer an "
+                         "account bound to the one before is refused until it is unbound on the Accounts "
+                         "page."),
     "settings.sso_roles": ("The role table is this one from now on, in the place of the one before. Where a "
                            "roles claim is named, it is read at each sign-in through the provider, and a "
                            "person it gives no role is refused and their sessions are ended."),
@@ -4987,8 +5003,8 @@ GROUP_MADE_BY = "Group made by"
 
 
 def group_said(state, count):
-    """U-4: how many of a group's endpoints stand so with its policy, in the Overview's own words of it; V-4:
-    those that hold its word, and say that the rules in force are not the policy's, in words of their own."""
+    """U-4: how many of a group's endpoints stand so with its policy, in the Overview's own words of it; V-4,
+    W-3: those that say that the rules in force are not the policy's, in words of their own, on both pages."""
     if state == "not_policy":
         return "%d %s its rules in force are not the policy's" % (count, "says" if count == 1 else "say")
     return "%d %s" % (count, GLANCE_POLICY_SAID[state])

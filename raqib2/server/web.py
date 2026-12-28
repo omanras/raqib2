@@ -307,33 +307,44 @@ FRESH_OF_PLACE = {"accounts": "accounts", "case": "case", "cases": "case", "endp
                   "output": "output", "second-factor": "second-factor", "settings": "settings"}
 
 
-# ADR-0029 V-8: what a refused act's form shows again of what was typed in it - the act's own fields, by the
-# page and the act, named here one by one: never a password, a code of a second factor, an output's or a
-# provider's secret, a private key, nor a hidden field
+# ADR-0029 V-8, W-1: what a refused act's form shows again of what was typed in it - short texts, choices and
+# boxes that cannot hold a secret, by the page and the act, named here one by one. Never a password, a code, a
+# token, a secret or a key; nor what NOT_BACK names; nor a hidden field
+SSO_BACK = ("name_claim", "group_claim", "scope_more", "enabled") + tuple(
+    "scope_" + scope for scope in sso.SCOPES_TICKED)
 TYPED_BACK = {
     "accounts": {"add": ("name", "role"), "provider": ("name", "provider_name", "role"), "unbind": ("name",),
                  "way": ("name", "glass"), "role": ("name", "role"), "require": ("required",),
                  "remove": ("name", "again_name", "reading"), "reset": ("name",)},
-    "case": {"collect": ("endpoint", "since", "until", "reason"), "note": ("note",), "anew": ("name",)},
+    "case": {"collect": ("endpoint", "since", "until"), "anew": ("name",)},
     "cases": {"make": ("name",)}, "endpoint": {"move": ("group", "reason")},
     "enrolment": {"make": ("hours", "uses"), "machine": ("address",)}, "groups": {"make": ("name", "reason")},
     "group": {"rename": ("name", "reason"), "remove": ("reason",), "switch": ("rule", "status", "reason"),
               "threshold": ("rule", "name", "value", "reason"),
-              "add": ("id", "title", "when", "values", "severity", "fires", "quiet", "reason"),
+              "add": ("id", "title", "when", "severity", "reason"),
               "remove-rule": ("rule", "reason"), "beat": ("beat", "reason"), "back": ("number", "reason"),
               "copy": ("group", "reason"), "place-add": ("label", "system", "path", "names", "reason"),
               "place-change": ("place", "path", "names", "reason"), "place-remove": ("place", "reason"),
               "notices": ("level", "places", "reason")},
-    "installation": {"request": ("names", "kind"), "certificate": ("certificate", "reached"),
-                     "pair": ("certificate", "reached"), "back": ("reached",), "address": ("listen", "origin"),
-                     "trust": ("trust", "authority"), "letgo": ("kept",)},
-    "output": {"set": ("line_form", "kind", "address", "index", "source", "sourcetype", "trust", "enabled",
-                       "beginning")},
+    "installation": {"request": ("kind",), "certificate": ("reached",), "pair": ("reached",),
+                     "back": ("reached",), "address": ("listen",), "trust": ("trust",), "letgo": ("kept",)},
+    "output": {"set": ("line_form", "kind", "index", "source", "sourcetype", "enabled", "beginning")},
     "provider": {"enter": ("reason",), "private": ("allowed",), "sso_private": ("allowed",),
                  "customer": ("name", "suffix"), "remove": ("name",), "reset": ("name",)},
     "provider-reports": {"time": ("zone", "week")},
-    "settings": {"time": ("zone", "week"), "sso_roles": ("roles",),
+    "settings": {"time": ("zone", "week"), "sso_discover": SSO_BACK, "sso_set": SSO_BACK,
                  "read_make": ("name", "days", "quiet", "unset") + tuple("kind_" + k for k in reading.KINDS)}}
+# W-1: the fields a person fills in the open that are never given back, whatever was typed in them: each is of
+# many lines, or of a kind where a key, a token, or a name and password could be pasted - a certificate's text,
+# an address, a rule's values and its two examples (a command's line), a client's id beside its secret. The
+# form says so
+NOT_BACK = {
+    "case": {"collect": ("reason",), "note": ("note",)}, "group": {"add": ("values", "fires", "quiet")},
+    "installation": {"request": ("names",), "certificate": ("certificate",), "pair": ("certificate",),
+                     "address": ("origin",), "trust": ("authority",)},
+    "output": {"set": ("address", "trust")},
+    "settings": {"sso_discover": ("issuer", "client_id", "trust"), "sso_set": ("issuer", "client_id", "trust"),
+                 "sso_roles": ("roles",)}}
 
 
 class Typed:
@@ -343,13 +354,50 @@ class Typed:
     page escapes it."""
 
     def __init__(self, place=None, act=None, form=None, status=200, row=None):
-        names = TYPED_BACK.get(place, {}).get(act, ()) if status != 200 and form is not None else ()
-        self.act, self.row = act if names else None, row
+        refused = status != 200 and form is not None
+        names = TYPED_BACK.get(place, {}).get(act, ()) if refused else ()
+        kept = NOT_BACK.get(place, {}).get(act, ()) if refused else ()
+        self.act, self.row = act if names or kept else None, row
+        self.kept = any(isinstance(form.get(name), str) and form.get(name).strip() for name in kept)
         self.given = {name: value if isinstance(value, str) else "" for name, value in (
             (name, form.get(name)) for name in names)}
 
     def __call__(self, act, name, held="", row=None):
         return self.given.get(name, held) if act == self.act and row == self.row else held
+
+    def withheld(self, act):
+        """W-1: whether something was typed in a field of that act that is never given back (NOT_BACK)."""
+        return self.kept and act == self.act
+
+    def gone(self, act, name, offered, row=None):
+        """W-3: whether what was chosen in that list is no longer one of those it offers."""
+        chosen = self(act, name, "", row)
+        return bool(chosen) and chosen not in offered
+
+
+QUOTED, ASIDE = re.compile(r"'([^']+?)(?:\.\.\.)?'"), re.compile(r" \(([^()]+)\)")
+REPEATS = 10   # W-1: characters in a row of what was typed: a line that holds so many of them says it back
+
+
+def not_repeated(lines, act, form):
+    """ADR-0029 W-1: the engine's words of why it refuses a rule can say back what was typed ('...' is no
+    program's name). Of a field that is never given back (NOT_BACK) no part is shown: a piece that is quoted, or
+    stands in brackets, is named and not said; and where more of it stands in a line, what the engine says is
+    not shown. The rule, the field and the refusal are said as before."""
+    texts = [form.get(name) for name in NOT_BACK["group"].get(act, ())]
+    texts = [text.strip() for text in texts if isinstance(text, str) and text.strip()]
+    grams = {text[i:i + REPEATS] for text in texts for i in range(len(text) - REPEATS + 1)}
+
+    def named(instead):
+        return lambda found: instead if any(found.group(1) in text for text in texts) else found.group(0)
+    out = []
+    for line in lines:
+        head, mark, why = line.rpartition(words.ENGINE_SAYS)
+        why = ASIDE.sub(named(""), QUOTED.sub(named(words.WHAT_WAS_TYPED), why))
+        if any(why[i:i + REPEATS] in grams for i in range(len(why) - REPEATS + 1)):
+            why = words.ENGINE_SAID_BACK
+        out.append(head + mark + why)
+    return out
 
 
 def act_of(request, form):
@@ -4288,7 +4336,8 @@ class Console:
                 except Asked as exc:   # ADR-0014 G-5, I-6, I-7: the confirmation, as ADR-0013 A-1's, asked by a refusal
                     message, tone, status, lines, confirm = " ".join(exc.lines), "alarm", 409, [], exc.confirm
                 except policy.Refused as exc:
-                    message, tone, status, lines = words.POLICY_REFUSED, "alarm", 400, exc.lines
+                    message, tone, status = words.POLICY_REFUSED, "alarm", 400
+                    lines = not_repeated(exc.lines, act, form)
                 except store.Stale:
                     message, tone, status = words.POLICY_STALE, "alarm", 409
                 except store.StoreError as exc:
@@ -4484,13 +4533,13 @@ class Console:
                 policy.canonical(formed)]
         if self.confirmed(form, seat, "policy", what, counts):
             return
-        asked = Asked(asks)
+        asked, own = Asked(asks), TYPED_BACK["group"].get(field(form, "act", store.WORD), ())
         asked.confirm = {"notices": [c[0] for c in counts] == ["notices"],   # P4.5b (A-10, Q-4): its own words
                          # ADR-0029 V-3: a copy's stands on another group's page: whose policy is replaced
                          "into": group["name"] if field(form, "act", store.WORD) == "copy" else None,
                          "value": self.confirm_value(seat, "policy", what, counts),
-                         "fields": [(k, v) for k, v in sorted((form or {}).items()) if isinstance(v, str) and k not in (
-                             "form", "mine", "code", "confirm", "reason")],
+                         "fields": [(k, v) for k, v in sorted((form or {}).items()) if isinstance(v, str) and (
+                             k == "act" or k != "reason" and k in own)],   # W-1: the act's own fields alone
                          "reason": field(form, "reason", store.REASON + 1)}
         raise asked
 
@@ -4542,16 +4591,15 @@ class Console:
         {total, count: those with a protected place not watched (places_seen), unsaid: those that never said their
         places, rows: {name: places_seen} for the names given alone}. ADR-0029 U-4, U-5: and by the same read
         policies, {a group's id: {a state of policy_shown: how many of its endpoints stand so}}, and refusals,
-        how many keep the word of a policy as refused, or say that the rules in force are not the policy's. V-4
-        (rule 4): one that holds the policy's word and says that is no "held" there: it is "not_policy"."""
+        how many keep the word of a policy as refused, or say that the rules in force are not the policy's. V-4,
+        W-3 (rule 4): one that says that is counted "not_policy" there, whatever word it holds."""
         words_of = {g["id"]: g["word"] for g in self.store.group_list(seat.tenant)}
         out = {"total": 0, "count": 0, "unsaid": 0, "apart": 0, "before": 0, "rows": {}, "policies": {},
                "refusals": 0}
         after = None
         while True:
             rows = self.store.places_overview(seat.tenant, group=gid, after=after, limit=store.BATCH_MOST)
-            doubted = [r["name"] for r in rows if r["refused"] is not None and policy_stands(
-                r["held"], r["refused"], words_of.get(r["group"])) == "held"]   # V-4: why, read of these alone
+            doubted = [r["name"] for r in rows if r["refused"] is not None]   # V-4: why, read of these alone
             said = self.store.policy_states(seat.tenant, doubted) if doubted else {}
             for r in rows:
                 named = self.named_places(seat, r["group"], words_of.get(r["group"])) if (
@@ -4565,9 +4613,8 @@ class Console:
                 out["before"] += 1 if not takes_marks(r["engine"]) else 0   # I-6: an engine before r2.5
                 out["refusals"] += 1 if r["refused"] is not None else 0
                 stands = out["policies"].setdefault(r["group"], {})
-                state = policy_stands(r["held"], r["refused"], words_of.get(r["group"]))
-                if state == "held" and policy_shown(said.get(r["name"]))["not_policy"] is not None:
-                    state = "not_policy"
+                state = "not_policy" if policy_shown(said.get(r["name"]))["not_policy"] is not None else (
+                    policy_stands(r["held"], r["refused"], words_of.get(r["group"])))
                 stands[state] = stands.get(state, 0) + 1
                 if r["name"] in names:
                     out["rows"][r["name"]] = seen
@@ -4817,7 +4864,10 @@ class Console:
             raise HTTPException(403)
         typed = sso_form_of(None, form)
         held = self.store.sso(seat.tenant)
-        shown = {"form": typed} if act != "sso_roles" else None   # V-8: the roles' table is another form's
+        # V-8, W-1: refused, the setting's form shows what is held, and of what was typed the fields of SSO_BACK
+        # alone - the addresses fetched, below, stand with what was judged; the roles' table is another form's
+        shown = {"form": dict(sso_form_of(held), **{k: typed[k] for k in (
+            "name_claim", "group_claim", "scopes", "scope_more", "enabled")})} if act != "sso_roles" else None
         if self.sealer is None:
             return words.SSO_NO_KEY, "alarm", 403, shown
         refused = self.guarded(request, seat, form)
@@ -4855,7 +4905,7 @@ class Console:
                 self.store.record_add(seat.tenant, seat.account, words.sso_fetch_failed_record(issuer, exc.args[0]), at)
                 return exc.args[0], "alarm", 400, shown
             self.store.record_add(seat.tenant, seat.account, words.sso_found_record(issuer, found), at)
-            return words.SSO_FOUND_SAYS, "calm", 200, dict(shown, found=found, confirm=self.sso_seal(
+            return words.SSO_FOUND_SAYS, "calm", 200, dict(form=typed, found=found, confirm=self.sso_seal(
                 seat, issuer, trust, found))
         try:
             client = sso.client_judged(typed["client_id"])
@@ -6193,11 +6243,13 @@ def latest(lines, server, t):
 
 def policies_counted(held, states):
     """D-4: of the endpoints read, how many stand in each state of their group's policy (policy_shown), the
-    first four always and a missing group's where there is one: [(state, count)]."""
-    counts = dict.fromkeys(("held", "behind", "refused", "none", "lost"), 0)
+    first four always and a missing group's where there is one: [(state, count)]. W-3 (rule 4): one that says
+    the rules in force are not the policy's is counted apart, first, whatever word it holds - "not_policy"."""
+    counts = dict.fromkeys(("not_policy", "held", "behind", "refused", "none", "lost"), 0)
     for e in held:
-        counts[policy_shown(states.get(e["name"]))["state"]] += 1
-    return [(state, n) for state, n in counts.items() if n or state != "lost"]
+        said = policy_shown(states.get(e["name"]))
+        counts["not_policy" if said["not_policy"] is not None else said["state"]] += 1
+    return [(state, n) for state, n in counts.items() if n or state not in ("not_policy", "lost")]
 
 
 def unseen_kinds(held, places, lines):

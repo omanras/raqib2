@@ -160,9 +160,18 @@ def test_one_that_says_its_rules_are_not_the_policy_s_is_counted_apart_and_never
     assert '<span title="%s"><span class="state state-alarm">2 say its rules' % words.STATES["alarm"] in row
     assert ("Alarm", words.group_refused(4), "#endpoints") in standing(c.get(all_).text)
     alpha["store"].endpoint_move(alpha["tenant"], "g-changed.example", HELD, alpha["clock"](), WHO)
-    rows = groups(c.get("/groups").text)   # one alone; in a group whose policy it does not hold, out of date
+    rows = groups(c.get("/groups").text)   # one alone; and W-3: apart whatever word it holds, not out of date
     assert rows["all"][0][3].startswith("1 says its rules in force are not the policy's 1 refused it")
-    assert rows["held"][0][3] == "1 out of date"
+    assert rows["held"][0][3] == "1 says its rules in force are not the policy's"
+    heard(alpha, "h-older.example", policy_=first, said=takes(   # an older word; and one that names it refused
+        refused={"policy": word, "why": store.NOT_POLICY_SAID + "a why", "cut": False}))
+    heard(alpha, "i-other.example", policy_=first, said=takes(
+        refused={"policy": first, "why": store.NOT_POLICY_BEFORE + "a why", "cut": False}))
+    assert groups(c.get("/groups").text)["all"][0][3] == (
+        "3 say its rules in force are not the policy's 1 refused it 1 out of date 1 report none 2 up to date")
+    glance = said(between(c.get("/overview").text, '<p class="policies">', "</p>"))   # and on the Overview
+    assert glance == ("Policy: 4 say its rules in force are not the policy's, 2 up to date, 1 out of date, "
+                      "1 refused it, 1 report none.")
 
 
 def test_making_a_group_is_one_closed_part_at_the_head_open_on_the_answer_that_refuses_it(alpha):  # noqa: F811
@@ -511,6 +520,8 @@ def test_a_refused_act_gives_back_what_was_typed_and_never_the_password_or_the_c
         got = c.post(here, data=dict(want, act=act, form=form_of(c.get(here)), mine=secret, code=code))
         assert got.status_code == 403, act
         held, part = typed_in(got.text, act)
+        for name in web.NOT_BACK["group"].get(act, ()):   # W-1: a rule's values and examples are not
+            assert held.get(name, "") == "" and want.pop(name), (act, name)
         assert {name: held.get(name) for name in want} == want, act
         assert secret not in got.text and code not in got.text, act
         assert odd not in got.text and "why " + escaped(odd) in part   # escaped, in the act's own form

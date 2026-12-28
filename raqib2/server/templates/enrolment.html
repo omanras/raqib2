@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does %}
+{% from "parts.html" import guard, does, gone %}
 {% macro enrolled() %}
 {% if lately is none %}
 <p class="unread-part"><span class="mark unseen" aria-hidden="true"></span> {{ unread }}</p>
@@ -48,7 +48,8 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="machine">
 <input type="hidden" name="system" value="{{ one.name }}">
-<label>{{ w.MACHINE_ADDRESS }}<select name="address">{% for a in one.offered %}<option value="{{ a }}"{% if typed("machine", "address", row=one.name) == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("machine", "address", one.offered, row=one.name) %}
+<label>{{ w.MACHINE_ADDRESS }}<select name="address"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for a in one.offered %}<option value="{{ a }}"{% if typed("machine", "address", row=one.name) == a %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["enrolment.machine"], w.MACHINE_MAKE) }}
 </form>

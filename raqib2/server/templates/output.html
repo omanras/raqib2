@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does %}
+{% from "parts.html" import guard, does, not_back %}
 {% block body %}
 <p class="notice alarm">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 {% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
@@ -34,14 +34,15 @@
 <form method="post" action="/output" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="set">
+{{ not_back(typed, "set", w) }}
 <label>{{ w.OUTPUT_FORM }}<select name="line_form">{% for f in forms %}<option value="{{ f }}"{% if typed("set", "line_form", row.form if row else none) == f %} selected{% endif %}>{{ w.FORM_WORDS[f] }}</option>{% endfor %}</select></label>
 <label>{{ w.OUTPUT_KIND }}<select name="kind">{% for k in kinds %}<option value="{{ k }}"{% if typed("set", "kind", row.kind if row else none) == k %} selected{% endif %}>{{ w.KIND_WORDS[k] }}</option>{% endfor %}</select></label>
-<label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="400" autocomplete="off" spellcheck="false" value="{{ typed("set", "address", (row.address ~ row.path) if row else "") }}"></label>
+<label>{{ w.OUTPUT_ADDRESS }}<input name="address" required maxlength="400" autocomplete="off" spellcheck="false" value="{{ (row.address ~ row.path) if row else "" }}"></label>
 <label>{% if row %}{{ w.OUTPUT_TOKEN_KEEP }}{% else %}{{ w.OUTPUT_SECRET }}{% endif %}<input type="password" name="token" maxlength="128" autocomplete="off"{% if not row %} required{% endif %}></label>
 <label>{{ w.OUTPUT_INDEX }}<input name="index" maxlength="64" autocomplete="off" spellcheck="false" value="{{ typed("set", "index", row.index if row else "") }}"></label>
 <label>{{ w.OUTPUT_SOURCE }}<input name="source" maxlength="64" autocomplete="off" spellcheck="false" value="{{ typed("set", "source", row.source if row else "") }}"></label>
 <label>{{ w.OUTPUT_SOURCETYPE }}<input name="sourcetype" maxlength="64" autocomplete="off" spellcheck="false" value="{{ typed("set", "sourcetype", row.sourcetype if row else "") }}"></label>
-<label>{{ w.OUTPUT_TRUST }}<textarea name="trust" rows="6" spellcheck="false">{{ typed("set", "trust", row.trust if row else "") }}</textarea></label>
+<label>{{ w.OUTPUT_TRUST }}<textarea name="trust" rows="6" spellcheck="false">{{ row.trust if row else "" }}</textarea></label>
 <p class="aside">{{ w.OUTPUT_WHAT_LEAVES }}</p>
 <label><input type="checkbox" name="enabled" value="on"{% if typed("set", "enabled", row and row.enabled) %} checked{% endif %}> {{ w.OUTPUT_ENABLED }}</label>
 {% if not row or not row.enabled %}<label><input type="checkbox" name="beginning" value="on"{% if typed("set", "beginning") %} checked{% endif %}> {{ w.OUTPUT_BEGINNING }}</label>{% endif %}

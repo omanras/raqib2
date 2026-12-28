@@ -154,6 +154,10 @@
 {% endif %}
 </fieldset>
 {% endmacro %}
+{# W-1: first in a refused act's form, where something was typed in a field that is never given back #}
+{% macro not_back(typed, act, w) %}{% if typed.withheld(act) %}<p class="quiet">{{ w.NOT_GIVEN_BACK }}</p>{% endif %}{% endmacro %}
+{# W-3: the first of a list whose choice, as it was made, is no longer offered (typed.gone): no other is chosen in its place, and the list says so #}
+{% macro gone(lost, w) %}{% if lost %}<option value="" selected>{{ w.CHOICE_GONE }}</option>{% endif %}{% endmacro %}
 {# U-3: last in the form: what the act changes, in one sentence, beside its button, which is named for it; older: the word the button had; act: the act, where the form holds two buttons #}
 {% macro does(says, button, older=none, act=none) %}
 <div class="does"><p>{{ says }}</p><button type="submit"{% if act %} name="act" value="{{ act }}"{% endif %}{% if older %} title="{{ older }}"{% endif %}>{{ button }}</button></div>

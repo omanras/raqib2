@@ -524,6 +524,18 @@ def test_an_endpoint_whose_group_is_missing_is_counted_and_not_named_where_there
     assert web.policies_counted(held, {}) == [("held", 0), ("behind", 0), ("refused", 0), ("none", 2)]
 
 
+def test_an_endpoint_that_says_its_rules_are_not_the_policy_s_is_counted_apart_and_never_up_to_date():
+    """ADR-0029 W-3 (rule 4): whatever word it holds, and whether or not its group is kept."""
+    said_ = {"takes": True, "word": "p2-a", "since": "s", "at": "s", "off": [], "more": 0,
+             "refused_word": "p2-a", "refused": store.NOT_POLICY_SAID + "a why", "refused_cut": False}
+    base = {"group": "g", "group_name": "g", "word": "p2-a", "kept": True, "made": "s", "moved": None,
+            "said": said_}
+    states = {"a": base, "b": dict(base, said=dict(said_, word="p1-b")), "c": dict(base, kept=False, word=None),
+              "d": dict(base, said=dict(said_, refused="its engine says no", refused_word="p1-b"))}
+    assert web.policies_counted([{"name": name} for name in "abcd"], states) == [
+        ("not_policy", 3), ("held", 1), ("behind", 0), ("refused", 0), ("none", 0)]
+
+
 # --- D-5: the latest alerts ---
 
 def test_the_five_newest_alerts_of_both_lists_stand_by_the_server_s_clock_and_none_is_said(alpha):

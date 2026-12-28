@@ -440,6 +440,37 @@ def test_the_words_beside_the_button_say_what_setting_the_output_does_and_promis
     s.close()
 
 
+def test_what_waits_goes_to_the_new_address_and_a_trial_already_asked_is_still_sent(url, clock):
+    """ADR-0029 W-2: a line that waits when the address of an output that is on is changed, and a trial asked
+    before a change and before a turning off: where each goes, and that the sentence says it."""
+    s, tenant, _application, c = console(url)
+    says, first, second = words.DOES["output.set"], "https://first.example:8088", "https://second.example:8088"
+    assert set_output(c, clock, address=first).status_code == 200
+    s.record_add(tenant, "alpha-admin", "a line that waits", clock())
+    assert act(c, clock, "/output", act="trial").status_code == 200
+    assert set_output(c, clock, address=second).status_code == 200
+    stand = Stand()
+    sending = output.Outputs(s, lambda _tenant, _sealed: TOKEN, clock, transport=stand, threaded=False,
+                             resolver=resolver)
+    sending.step(tenant)
+    sent = [(call["host"], call["body"].decode("ascii")) for call in stand.calls]
+    assert [host for host, _body in sent] == [   # the change told; the trial; what waited
+        "first.example", "second.example", "second.example"]
+    assert "a line that waits" not in sent[0][1] and words.OUTPUT_TRIAL_EVENT in sent[1][1]
+    assert "a line that waits" in sent[2][1]
+    assert "what is still waiting to be sent goes to the new address" in says
+    s.record_add(tenant, "alpha-admin", "a line that stays", clock())
+    assert act(c, clock, "/output", act="trial").status_code == 200
+    assert set_output(c, clock, address=second, enabled=None).status_code == 200
+    del stand.calls[:]
+    sending.step(tenant)
+    sent = [(call["host"], call["body"].decode("ascii")) for call in stand.calls]
+    assert [host for host, _body in sent] == ["second.example"] * 2   # the turning off told; the trial; no more
+    assert words.OUTPUT_TRIAL_EVENT in sent[1][1] and not [body for _h, body in sent if "that stays" in body]
+    assert "a trial already asked, to the address set here" in says and "One thing is still" not in says
+    s.close()
+
+
 def test_an_analyst_and_an_auditor_see_its_state_and_never_the_token_and_set_nothing(url, clock):
     s, tenant, application, c = console(url)
     set_output(c, clock)

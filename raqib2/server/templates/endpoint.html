@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import field, server_row, line_row, pages, plain_state, refusal, cut, not_policys, reason, guard, does %}
+{% from "parts.html" import field, server_row, line_row, pages, plain_state, refusal, cut, not_policys, reason, guard, does, gone %}
 {% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
 {% macro alarm(said) %}{{ plain_state("alarm", w) }} {{ said }}{% endmacro %}
 {% macro unknown(said) %}<span class="quiet">{{ said }}</span>{% endmacro %}
@@ -42,7 +42,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="move">
-<label>{{ w.GROUP }}<select name="group">{% for g in groups %}<option value="{{ g.id }}"{% if typed("move", "group") == g.id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("move", "group", groups|map(attribute="id")) %}
+<label>{{ w.GROUP }}<select name="group"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for g in groups %}<option value="{{ g.id }}"{% if typed("move", "group") == g.id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
 {{ reason(w, typed("move", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["endpoint.move"], w.MOVE_DO) }}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings, guard, does %}
+{% from "parts.html" import events, server_findings, guard, does, not_back %}
 {% block body %}
 <dl class="about">
 <dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ case.number }}</dd>
@@ -113,12 +113,13 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="case" value="{{ case.number }}">
 <input type="hidden" name="act" value="collect">
+{{ not_back(typed, "collect", w) }}
 <h2>{{ w.COLLECT_ASK }}</h2>
 <p class="aside">{{ w.COLLECT_ASK_SAID }}</p>
 <label>{{ w.ENDPOINT }} <input name="endpoint" value="{{ typed("collect", "endpoint") }}" maxlength="200" required autocomplete="off"></label>
 <label>{{ w.COLLECT_SINCE }} ({{ w.time_ways(offset_now()) }}) <input name="since" value="{{ typed("collect", "since") }}" maxlength="40" required autocomplete="off"></label>
 <label>{{ w.COLLECT_UNTIL }} <input name="until" value="{{ typed("collect", "until") }}" maxlength="40" required autocomplete="off"></label>
-<label>{{ w.COLLECT_REASON }}<textarea name="reason" rows="3" maxlength="500" required>{{ typed("collect", "reason") }}</textarea></label>
+<label>{{ w.COLLECT_REASON }}<textarea name="reason" rows="3" maxlength="500" required></textarea></label>
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["case.collect"], w.COLLECT_ASK_DO) }}
 </form>
@@ -128,8 +129,9 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="case" value="{{ case.number }}">
 <input type="hidden" name="act" value="note">
+{{ not_back(typed, "note", w) }}
 <h2>{{ w.CASE_NOTE }}</h2>
-<label>{{ w.CASE_NOTE_FIELD }}<textarea name="note" rows="4" maxlength="4000" required>{{ typed("note", "note") }}</textarea></label>
+<label>{{ w.CASE_NOTE_FIELD }}<textarea name="note" rows="4" maxlength="4000" required></textarea></label>
 <button type="submit">{{ w.CASE_NOTE_DO }}</button>
 </form>
 <form method="post" action="/case" class="closing">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "parts.html" import field, plain_state, endpoint_heads, endpoint_row, reason, guard, does %}
+{% from "parts.html" import field, plain_state, endpoint_heads, endpoint_row, reason, guard, does, not_back, gone %}
 {% macro head(key, older=none) %}<h2 id="{{ key }}-head"{% if older %} title="{{ older }}"{% endif %}>{{ dict(sections)[key] }}</h2>{% endmacro %}
 {# an act: a closed part, open on the answer that refused it; what it does, its fields, the block and its button are the page's own beneath it #}
 {% macro opens(act) %}<details class="opens" id="act-{{ act }}"{% if refused_act == act %} open{% endif %}>{% endmacro %}
@@ -197,7 +197,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="switch">
-<label>{{ w.POLICY_RULE }}<select name="rule">{% for r in rules %}<option value="{{ r }}"{% if typed("switch", "rule") == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("switch", "rule", rules) %}
+<label>{{ w.POLICY_RULE }}<select name="rule"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for r in rules %}<option value="{{ r }}"{% if typed("switch", "rule") == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
 <label>{{ w.POLICY_STATUS }}<select name="status"><option value="off"{% if typed("switch", "status") == "off" %} selected{% endif %}>{{ w.POLICY_SWITCH_OFF }}</option><option value="on"{% if typed("switch", "status") == "on" %} selected{% endif %}>{{ w.POLICY_SWITCH_ON }}</option></select></label>
 {{ reason(w, typed("switch", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
@@ -209,7 +210,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="threshold">
-<label>{{ w.POLICY_RULE }}<select name="rule">{% for r in rules %}<option value="{{ r }}"{% if typed("threshold", "rule") == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("threshold", "rule", rules) %}
+<label>{{ w.POLICY_RULE }}<select name="rule"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for r in rules %}<option value="{{ r }}"{% if typed("threshold", "rule") == r %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
 <label>{{ w.POLICY_THRESHOLD_NAME }}<input name="name" value="{{ typed("threshold", "name") }}" maxlength="64" autocomplete="off" spellcheck="false" required></label>
 <label>{{ w.POLICY_THRESHOLD_VALUE }}<input name="value" value="{{ typed("threshold", "value") }}" maxlength="18" autocomplete="off" inputmode="numeric"></label>
 {{ reason(w, typed("threshold", "reason")) }}
@@ -223,14 +225,15 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="add">
+{{ not_back(typed, "add", w) }}
 <label>{{ w.FORM_ID }}<input name="id" value="{{ typed("add", "id") }}" maxlength="48" autocomplete="off" spellcheck="false" required></label>
 <label>{{ w.FORM_TITLE }}<input name="title" value="{{ typed("add", "title") }}" maxlength="80" autocomplete="off"></label>
 {{ choose(w.FORM_WHEN, "when", forms.forms, "add") }}
-<label>{{ w.FORM_VALUES }}<input name="values" value="{{ typed("add", "values") }}" maxlength="16384" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.FORM_VALUES }}<input name="values" maxlength="16384" autocomplete="off" spellcheck="false" required></label>
 <ul class="quiet hints">{% for key, said in forms.forms %}<li>{{ said }}: {{ forms.hints[key] }}</li>{% endfor %}</ul>
 <label>{{ w.FORM_SEVERITY }}<select name="severity">{% for s in forms.severities %}<option value="{{ s }}"{% if typed("add", "severity") == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-<label>{{ w.FORM_FIRES }}<input name="fires" value="{{ typed("add", "fires") }}" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
-<label>{{ w.FORM_QUIET }}<input name="quiet" value="{{ typed("add", "quiet") }}" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.FORM_FIRES }}<input name="fires" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
+<label>{{ w.FORM_QUIET }}<input name="quiet" maxlength="1024" autocomplete="off" spellcheck="false" required></label>
 {{ reason(w, typed("add", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["group.add"], w.POLICY_ADD_DO) }}
@@ -242,7 +245,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="remove-rule">
-<label>{{ w.POLICY_RULE }}<select name="rule">{% for a in shown.added %}<option value="{{ a.id }}"{% if typed("remove-rule", "rule") == a.id %} selected{% endif %}>{{ a.id }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("remove-rule", "rule", shown.added|map(attribute="id")) %}
+<label>{{ w.POLICY_RULE }}<select name="rule"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for a in shown.added %}<option value="{{ a.id }}"{% if typed("remove-rule", "rule") == a.id %} selected{% endif %}>{{ a.id }}</option>{% endfor %}</select></label>
 {{ reason(w, typed("remove-rule", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["group.remove-rule"], w.POLICY_REMOVE_RULE_DO) }}
@@ -266,7 +270,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="back">
-<label>{{ w.POLICY_WORD }}<select name="number">{% for p in history %}<option value="{{ p.number }}"{% if typed("back", "number") == p.number|string %} selected{% endif %}>{{ p.word }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("back", "number", history|map(attribute="number")|map("string")) %}
+<label>{{ w.POLICY_WORD }}<select name="number"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for p in history %}<option value="{{ p.number }}"{% if typed("back", "number") == p.number|string %} selected{% endif %}>{{ p.word }}</option>{% endfor %}</select></label>
 {{ reason(w, typed("back", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["group.back"], w.POLICY_BACK_DO, w.POLICY_BACK_DID) }}
@@ -282,7 +287,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="copy">
-<label>{{ w.POLICY_COPY_TO }}<select name="group">{% for g in others %}<option value="{{ g.id }}"{% if typed("copy", "group") == g.id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
+{% set lost = typed.gone("copy", "group", others|map(attribute="id")) %}
+<label>{{ w.POLICY_COPY_TO }}<select name="group"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for g in others %}<option value="{{ g.id }}"{% if typed("copy", "group") == g.id %} selected{% endif %}>{{ g.name }}</option>{% endfor %}</select></label>
 {{ reason(w, typed("copy", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
 {{ does(w.group_copies(group.name, others), w.POLICY_COPY_DO) }}
@@ -333,7 +339,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="place-change">
-<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}"{% if typed("place-change", "place") == p.key %} selected{% endif %}>{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
+{% set lost = typed.gone("place-change", "place", places|map(attribute="key")) %}
+<label>{{ w.PLACE_WHICH }}<select name="place"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for p in places %}<option value="{{ p.key }}"{% if typed("place-change", "place") == p.key %} selected{% endif %}>{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
 <label>{{ w.PLACE_PATH }}<input name="path" value="{{ typed("place-change", "path") }}" maxlength="4096" autocomplete="off" spellcheck="false" required></label>
 {{ choose(w.PLACE_NAMES, "names", names_choices, "place-change") }}
 {{ reason(w, typed("place-change", "reason")) }}
@@ -346,7 +353,8 @@
 <form method="post" action="{{ here }}" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="place-remove">
-<label>{{ w.PLACE_WHICH }}<select name="place">{% for p in places %}<option value="{{ p.key }}"{% if typed("place-remove", "place") == p.key %} selected{% endif %}>{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
+{% set lost = typed.gone("place-remove", "place", places|map(attribute="key")) %}
+<label>{{ w.PLACE_WHICH }}<select name="place"{% if lost %} required{% endif %}>{{ gone(lost, w) }}{% for p in places %}<option value="{{ p.key }}"{% if typed("place-remove", "place") == p.key %} selected{% endif %}>{{ p.label }} ({{ w.PLACE_SYSTEMS[p.system] }})</option>{% endfor %}</select></label>
 {{ reason(w, typed("place-remove", "reason")) }}
 {{ guard(w, provider=seat.provider) }}
 {{ does(w.DOES["group.place-remove"], w.PLACE_REMOVE_DO, w.PLACE_REMOVE_DID) }}
