@@ -1,24 +1,26 @@
-# HANDOFF - none open  (0.30.0 on main: the pages of administration; 2026-12-28)
+# HANDOFF - P15.9  (the console anew: the pages of Investigate; ADR-0029 Amendment AD; 2026-12-29)
 
-Task: none on main. Do not build here.
+Task: build ADR-0029 Amendment AD, AD-1 to AD-8: Search, Cases, a case, Reports and the timeline made
+anew in the shape of 0.30.0's pages. It changes how they are laid out, and nothing that any of them does.
 
-Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.30.0: the console's new frame, its Overview, the first run, Add machines, the Endpoints and
-    Alerts lists, an endpoint's page, the forms of every guarded act, Groups and policies, and the pages
-    of administration (Accounts, Settings, Outputs, the Activity record, the installation).
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
-    first. On the rig the PostgreSQL way is run in three parts (T-3).
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4); why the tests T-2
-    names failed once each.
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment AD; then AA, AB, U, X and Z-1 for
+the shape and its rules); raqib2/server/templates/parts.html and accounts.html, settings.html (0.30.0's
+use of the parts); tests/test_administration_pages.py and tests/test_console_forms.py.
 
-Next, under D-17, in this order:
-  1. The console anew, ADR-0029: the pages of Investigate (Search, Cases, a case, Reports, the timeline)
-     and the provider's pages; then the old names outside the pages. A ruling on a review adds nothing
-     (Z-1), and names no road the Table has not read (AC-1).
-  2. One task with the store in its scope: Z-4, N-1, AB-8, AC-2, AC-3.
-  3. What docs/ROADMAP.md still holds.
+Scope: raqib2/server/templates/  raqib2/server/static/console.css  raqib2/server/web.py
+       raqib2/server/words.py  tests/  docs/review/2026-12-29-P15.9-questions.md
 
-Scope:
-  (none)
+In order: AD-2 Search; AD-4 a case; AD-3 Cases; AD-5 Reports; AD-6 the timeline; AD-8 the tests.
+If your turns will not reach all five pages, land the pages that are whole and say which are not built.
+
+Rules: no script; nothing fetched from outside; no address, method, guard, right or field's name changes;
+no read of the store added, changed or reordered; a GET writes nothing; nothing kept, chained, sent or
+exported changes by a byte; rule 11; rule 4; no verdict of calm; raqib2/server/store.py and api.py are
+not touched. A name the page gives its template must not be one base.html or parts.html reads (S-1,
+AB-1). No existing test weakened or removed. No design answered locally. No real name, host or address;
+no path of this machine. No exploit code or attack steps. Stop only programs you started, by their id.
+Not pushed.
+
+Exit: write your paper first, with no count in it; then tools/gate.sh green both ways, PostgreSQL in
+three parts (T-3), on the committed tree; the gate's results in the commit's body alone; T-2 for the
+tests it names. ONE commit `landed: P15.9 ...` or `STOP: P15.9 ...`, the tree clean.

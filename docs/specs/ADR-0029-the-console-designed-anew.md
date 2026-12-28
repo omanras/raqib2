@@ -1027,3 +1027,47 @@ administration are merged as 0.30.0. Taken under D-17, the commander's to overru
 - AC-4 (q-3). AB-5 is as built, for both causes.
 - AC-5 (carried, as AB-8 and AB-10 say). An account's row says its second factor; q-2, q-3, q-5 and q-6 of
   P15.8; the first choice of a new account's role; "the 1 endpoints".
+
+## Amendment AD - what P15.9 builds: the pages of Investigate (2026-12-29)
+
+0.30.0 is on main. The pages a person works a question on - Search, Cases, a case, Reports, the timeline - still
+stand in the older shape. The Table looked at them in a browser on the rig, on 0.30.0: at 420 the Search page
+runs 140 past the edge; a case's page is every act open at once, some four screens long at 1366, with the
+explanation of what an archive proves standing between the case and its acts. This task makes them anew in the
+one shape of the pages before them, and changes nothing in what any of them does. The provider's pages are the
+task after. Taken under D-17, the commander's to overrule.
+
+- AD-1 (one shape). Each page uses the parts of parts.html as the pages of 0.30.0 do: the head that says how
+  things stand; each alarm the page holds today, in sight and in no closed part; a row of links where the page
+  has sections; the sections in the order of use; each act that changes something a closed part with the fields
+  it has today, opened by the answer that refuses it; what cannot be undone last and apart.
+- AD-2 (Search). A search is a question and its form is the page's purpose: it stands in sight, sent by GET with
+  the fields' names of today. The span and the filters a person reaches for first stand in sight; the others are
+  one closed part, open where any of them is set. Above the lines found the page says in words what was asked -
+  the span and each filter in force - and what the page's read of today says of how much was found, no more. The
+  lines found are shown as the Alerts list shows lines. Where nothing is found the page says what was asked and
+  that the lines the store holds for that span and those filters are none: it does not say that nothing
+  happened. Nothing runs past the edge at 420.
+- AD-3 (Cases). The list first: each case's number, name, state, who made it and when, and what the list's read
+  of today gives of what it holds; open cases before closed. Making a case is a closed part beneath the list,
+  and the sentence of an empty list says where it is.
+- AD-4 (a case). The head: its name, its state, who made it and when, and its counts. Then the sections in the
+  order a person works a case: the kept lines; the server's own findings; the runs; the notes, with adding one;
+  the collections, with asking an endpoint; its acts in the record; the export; and closing the case, last and
+  apart. An empty section is one line of words and no box. What an archive proves and does not, and the other
+  explanations, go to "About this page"; a sentence stays beside its act where it says what that act does or
+  what state forbids it (an open case's archive is not final; nothing is signed). The words a collection said,
+  where it was refused or failed, stay in the alarm's mark and in sight.
+- AD-5 (Reports). The head says the zone and the week's first day the days are cut by. The form stands in sight,
+  by GET, as today; the report beneath it as today; what a report's file holds does not change by a byte.
+- AD-6 (the timeline). Reached as it is reached today, and not found where it is not found today. Its head says
+  whose it is and its span; its lines as the lists show lines.
+- AD-7 (nothing changes). No address, method, guard, right or name of a field changes. No read of the store is
+  added, changed or reordered: where a ruling here would need one, it is not built and the builder's paper says
+  so (the lesson of AB-8). Every word a page showed in 0.30.0 stays on it or goes to "About this page"; a
+  sentence that is found untrue in a state is named in the paper and not silently dropped. X stands: nothing a
+  request sent is written into a page beyond what 0.30.0 writes. No verdict of calm.
+- AD-8 (tests). The walk of every form stays green and still reaches each form of these pages. For each page:
+  the order of its sections; its alarms in sight and in no closed part; a refused act's part open with the
+  refusal at the head; the tables' widths as tests/test_endpoint_page.py holds them. For Search: a filter of the
+  closed part set opens it; the empty answer's words.
