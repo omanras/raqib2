@@ -910,3 +910,49 @@ policies, are merged as 0.29.0. Taken under D-17, the commander's to overrule:
   customers made to run the failure it names; the test of the three addresses with a fetched address that
   differs from the kept one. With them what earlier amendments carried: N-1, N-4, P-6's first, H-1, q-4 and q-7
   of P15.7b.
+
+## Amendment AA - what P15.8 builds: the pages of administration (2026-12-28)
+
+0.29.0 is on main. The pages a person reads all day are made anew, and every act has its form. The pages of
+administration - Accounts, Settings, Outputs, the Activity record, the installation - still stand as they were
+built, part after part, inside the new frame. They are ruled here by what decisions 3, 6 and 7 and Amendments R
+and U already rule, and nothing is added to them (Z-1). Taken under D-17, the commander's to overrule.
+
+- AA-1 (first: what Amendment Z carried). The test of an operator between two customers runs the failure it
+  names. The test of the three addresses is given a fetched address that differs from the kept one. The mark
+  that skips the zone's act where a machine holds no zones comes off (Z-2). The helper in which a test failed
+  once on Windows says the page's notice where it fails (Z-3).
+- AA-2 (one shape for the five pages). Each opens on a head that says, in sight and in plain words, the state a
+  person came to learn; beneath it each alarm that stands for the page, as a line that leads to its section, and
+  nothing where none stands; then a row of links to the page's sections; then the sections in the order they are
+  used, each headed by a few words, the older head kept as its title or in "About this page". Each act is a
+  closed part in its own section, named for what it does, holding exactly the fields it holds today (U-2, U-3).
+  An act that cannot be undone stands last in its section, apart. A table is the lists' own, a block where its
+  columns cannot stand. A section with nothing in it is one line that says why.
+- AA-3 (Accounts). The head: how many accounts, how many administrators, and whether a second factor is
+  required. Then the accounts, a row each: its name, its role in a plain word, how it signs in, its second
+  factor, and its sessions' act where the page gives one today. Then two sections: adding an account - the two
+  ways, each a closed part - and changing one - its role, how it is bound, the mark of an account kept for an
+  emergency, the second factor required and reset - with removing an account last and apart.
+- AA-4 (Settings). The head: the organisation's time as it is set, whether single sign-on is on, how many
+  reading tokens are good. Sections: Time; Single sign-on; Reading tokens; What this installation says; What is
+  always so.
+- AA-5 (Outputs, and H-1). The head: whether the output is on, where it sends, when it last sent and how much
+  waits, and its trouble where it has one, as an alarm. Then what leaves, in sight, before the act that turns it
+  on - that order is the page's own promise and is kept. Then setting it, and a trial. H-1 is built: the step of
+  getting started rests on whether the output's token opens now, read as this page reads it.
+- AA-6 (the Activity record). A row is read as an alert's is: when, as how long ago with the exact time beneath;
+  who; what was done, in the record's own words; the rest - its order, its digest and the one before it - in
+  "More". A break of the record's chain stands in sight as an alarm. The pages keep whatever the address asks
+  today; no read is added.
+- AA-7 (the installation). The head: how the console is served now, and the one next step where there is one.
+  Sections in the order of use: a certificate by the organisation's own authority; a pair it brings; the way
+  back; the address; trust; the restart, last and apart. What must be known before stands in "About this page",
+  but what an act does stays beside the act (Amendment C).
+- AA-8 (what does not change). Every address, act, guard and right; every field of every form; every value and
+  word a page shows today is still on it; nothing kept, chained, sent or exported. No read of the store is added
+  but what H-1 needs of the page's own. raqib2/server/store.py and api.py are not touched.
+- AA-9 (tests). The forms' walk and the test of a refused page hold as they are, with these pages' new states
+  among theirs. A test that holds a head's old word at its place or the order of a page's parts is changed to
+  this ruling and named. New: each page's head from its states; each alarm from its cause and none where none
+  stands; rule 11 for each page.

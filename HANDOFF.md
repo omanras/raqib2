@@ -1,24 +1,28 @@
-# HANDOFF - none open  (0.29.0 on main: the forms, and Groups and policies; 2026-12-28)
+# HANDOFF - P15.8  (the console anew: the pages of administration; ADR-0029 Amendment AA; 2026-12-28)
 
-Task: none on main. Do not build here.
+Task: build ADR-0029 Amendment AA, AA-1 to AA-9.
 
-Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.29.0: the console's new frame, its Overview, the first run, Add machines, the Endpoints and
-    Alerts lists, an endpoint's page, the forms of every guarded act, and Groups and policies. A test sends
-    every form of every page as a browser does.
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
-    first. On the rig the PostgreSQL way is run in three parts (T-3).
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4); why one test failed
-    once on Windows (ADR-0029 Z-3).
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment AA is the task; R and U for the
+shape it follows; H-1; C, G, J-2; Z); docs/review/2026-12-28-P15.7e.md (SHOULD 1, 2, 4, 5 are AA-1);
+raqib2/server/templates/ accounts.html, settings.html, output.html, record.html, installation.html,
+endpoint.html, group.html, parts.html, base.html; the functions of raqib2/server/web.py that serve them.
 
-Next, under D-17, in this order:
-  1. The console anew, ADR-0029: the other pages - Accounts, Settings, Outputs (H-1), the Activity record,
-     Search, Cases, Reports, the installation, the provider's - with Z-5 first; the old names outside the
-     pages. A ruling on a review adds nothing (Z-1).
-  2. The refusals of 0.28.0 that are not true (Z-4); the cause of the tests T-2 names.
-  3. What docs/ROADMAP.md still holds.
+Scope: raqib2/server/templates/  raqib2/server/static/console.css  raqib2/server/web.py
+       raqib2/server/words.py  tests/  docs/review/2026-12-28-P15.8-questions.md
 
-Scope:
-  (none)
+In order:
+1. AA-1: the four carried things.
+2. AA-3 Accounts. 3. AA-4 Settings. 4. AA-5 Outputs and H-1. 5. AA-6 the Activity record.
+6. AA-7 the installation. AA-9: the tests, each change named.
+If your turns will not reach all five pages, land the pages that are whole and say which are not built.
+
+Rules: no script; nothing fetched from outside; no value or word a page shows today leaves it; no address,
+act, guard, right or field of a form changes; nothing a request sent is written into a page that 0.29.0
+does not write there; nothing kept, chained, sent or exported changes by a byte; rule 11; rule 4; no
+verdict of calm (Amendment G); raqib2/server/store.py and api.py are not touched. No existing test
+weakened or removed. No design answered locally. No real name, host or address; no path of this
+machine. Stop only programs you started. Not pushed.
+
+Exit: tools/gate.sh green both ways, PostgreSQL in three parts (T-3), on the committed tree (write your
+paper before the gate; the gate's results in the commit's body alone); T-2 for the tests it names. ONE
+commit `landed: P15.8 ...` or `STOP: P15.8 ...`, the tree clean.
