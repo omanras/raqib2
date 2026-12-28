@@ -856,3 +856,28 @@ commander's to overrule:
   for its notice and its open part, the page before it.
 - X-6 (if the convenience is wanted). It is a design of its own, with its own ADR: asking the password again on
   a page that confirms, with the act's fields kept by the server and never written into a page. Not now.
+
+## Amendment Y - P15.7d reviewed REDO: the line the Table added is taken out too (2026-12-28)
+
+P15.7d (dca456e) took the giving back out, behind the gate green both ways on the rig (2850 tests on SQLite,
+3782 with PostgreSQL in three parts). A fresh reviewer followed every value a request sends and found none that
+reaches a page where 0.28.0 did not already write it. Its two musts are both of the one sentence that X-1 added
+beneath a refusal - "Nothing was changed, and nothing that was typed is shown again: fill the form again" -
+which is untrue where an act did change something before it failed, and untrue where a refusal quotes what was
+typed (docs/review/2026-12-28-P15.7d.md). On GitHub's machines one Windows part was red: the new test of a
+refused page asks for a zone by its name on a machine that holds no data of time zones. The Table sent forms in
+a browser on the rig from this tree: a group made, a move refused, nothing typed given back. Taken under D-17,
+the commander's to overrule:
+
+- Y-1 (the sentence is taken out). No sentence is added beneath a refusal. The words of each refusal are its
+  act's own, as in 0.28.0, and they already say what happened; a sentence that speaks for every act cannot be
+  true of every act. The part that decided where the sentence stood, and its list, are taken out with it. U-3
+  stays: the refusal at the page's head with its mark, and the act's part open.
+- Y-2 (q-1: a fault of 0.28.0, mended here). On Settings the address the console fetches signing keys from is
+  shown as the address, in both places, where the page showed a part of the program's own text. A test holds
+  that the three addresses stand on the page, and on the page that asks their confirmation.
+- Y-3 (the Windows part). The test of a refused page does what the tests of zones do on a machine that holds no
+  data of time zones: that act is skipped by the fixed reason of tests/needs.py, which the gate's own look
+  confirms (ADR-0028 A-1), and every other act is still asked.
+- Y-4 (carried). SHOULD 3, that single sign-on's form shows what is held after a refusal, is X-1's and is said
+  in the changelog. X-6 stands: the convenience, if wanted, is a design of its own.
