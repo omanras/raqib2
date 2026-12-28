@@ -823,3 +823,36 @@ overrule:
   to date.
 - W-4 (carried). q-4 and q-7 to the task of the other pages. q-2, the README's sentence of what leaves by an
   output, is the Table's and is mended at the merge.
+
+## Amendment X - P15.7c reviewed REDO; the Table withdraws its own V-8 (2026-12-28)
+
+P15.7c (c5cac1c) narrowed what a refused act gives back, behind the gate green both ways (2855 tests on SQLite,
+3792 with PostgreSQL in three parts). A fresh reviewer found two musts more (docs/review/2026-12-28-P15.7c.md),
+both again of a typed text reaching the page that answers. This is the third review in which V-8 - the Table's
+own addition, not the commander's word and not decision 7 - has made a fault that the console of 0.28.0 did not
+have: first a key in a certificate's field, then the words of a refusal, then a form shown again after a fetch.
+A convenience that needs a list of what is never a secret, kept true by hand for every field of every form, is
+not worth what it risks in a product whose work is to be trusted with what it is shown. Taken under D-17, the
+commander's to overrule:
+
+- X-1 (V-8 and W-1 are withdrawn). A refused act gives back nothing that was sent. Its form stands as the page
+  shows it afresh - empty, or holding what the console holds, exactly as in 0.28.0 - with its part open (U-3)
+  and the refusal at the page's head, which says that nothing was changed and that the form is to be filled
+  again. The code that gave back what was typed, its lists, its lines in the forms and its tests are taken out.
+  What W-3 ruled of a choice no longer offered falls with it.
+- X-2 (the words of a refusal, and a page that confirms, are as in 0.28.0). What the builder changed in them to
+  serve W-1 is turned back: the engine's own words for a rule it refuses are shown whole, as they were - a
+  rule's values are the policy's text, shown where the policy is kept - and the part that judged those words
+  piece by piece is taken out, for a filter that can be passed is worse than none. One change is kept, being
+  narrower than 0.28.0 and not wider: a group's confirmation carries its own act's fields alone.
+- X-3 (must 2 is ruled outside). Single sign-on's form after its addresses are fetched is as in 0.28.0. A
+  client's id is a name the page shows wherever it is set; the client's secret is never shown, as before.
+- X-4 (what stays of P15.7b and P15.7c). V-1 to V-7, W-2, and of W-3 the sentence of single sign-on and an alarm
+  never counted up to date on the list of groups and on the Overview.
+- X-5 (the one test that replaces the others). The forms' walk types a text of its own in every field of every
+  form that posts, is refused, and holds that the text typed in a field that asks for a secret or stands for one
+  - a password, a code, a key, a certificate, an authority, a trust, a token, a client's secret, an output's
+  address - stands nowhere in the page that answers. And one test holds that the page after a refusal is, but
+  for its notice and its open part, the page before it.
+- X-6 (if the convenience is wanted). It is a design of its own, with its own ADR: asking the password again on
+  a page that confirms, with the act's fields kept by the server and never written into a page. Not now.
