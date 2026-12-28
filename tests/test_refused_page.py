@@ -1,15 +1,18 @@
-"""ADR-0029 Amendment X (P15.7d), X-1 and X-5: an act that is refused gives back nothing that was sent. For each
-kind of page: the page that answers a refusal is the page before it, but for the notice at its head and the part
-of the act that stands open - whatever was typed, whatever was chosen, and whether the act was refused by the
-password or for what it asked. The head says that nothing was changed and that the form is to be filled again,
-and says it nowhere that is not so. The forms of every page are walked one by one in test_console_forms.py. On
-SQLite and on each database that RAQIB2_TEST_DATABASES names."""
+"""ADR-0029 Amendments X (P15.7d) and Y (P15.7e), X-1, X-5 and Y-1: an act that is refused gives back nothing
+that was sent, and its refusal is its own words alone. For each kind of page: the page that answers a refusal
+is the page before it, but for the notice at its head - on a group's page with the link beneath it - and the
+part of the act that stands open - whatever was typed, whatever was chosen, and whether the act was refused by
+the password or for what it asked. No sentence stands beneath a refusal, which could not be true of every act:
+an operator who enters another customer has left the first one, whatever comes of it. The forms of every page
+are walked one by one in test_console_forms.py. On SQLite and on each database that RAQIB2_TEST_DATABASES
+names."""
 
 import html
 import re
 
 import pytest
 
+import needs
 import server_fixtures as fx
 from raqib2.server import policy, store, web, words
 from test_server_provider import code_now, provider_installation
@@ -19,7 +22,8 @@ from test_server_web import (PASSWORD, client, clock, escaped, fast_digests, fir
 GROUP, ODD = "ab" * 16, 'typedByAPerson "<b>&'
 WRONG = {"mine": "not the password at all", "code": "not-a-code"}
 NOTICE = re.compile(r'<p class="notice alarm answer" role="status">(.*?)</p>', re.S)
-ANEW = '<p class="anew">%s</p>' % escaped(words.FORM_ANEW)
+# Y-1: the one sentence that stood beneath every refusal for a while, and what it said, in any words near them
+SENTENCE = re.compile(r"nothing that was typed|fill the form again|filled again", re.I)
 
 
 @pytest.fixture
@@ -58,15 +62,13 @@ def settled(url, clock, tmp_path):  # noqa: F811
 
 
 def bare(text):
-    """A page without what a refusal adds to it: its notice, its two lines beneath, the engine's words, and the
-    part that stands open; and without the empty lines those leave."""
-    text = NOTICE.sub("", text).replace(ANEW, "")
+    """A page without what a refusal adds to it: its notice - on a group's page the link beneath it, and the
+    engine's words - and the part that stands open; and without the empty lines those leave."""
+    text = NOTICE.sub("", text)
     text = re.sub(r'<p><a href="#act-[a-z-]+">%s</a></p>' % words.FORM_AGAIN, "", text)
     text = re.sub(r'<div class="notice alarm" role="status"><ul class="engine-said">.*?</ul></div>', "", text,
                   flags=re.S)
     text = re.sub(r'(<details class="opens[^>]*?) open>', r"\1>", text)
-    # an older fault of the Settings page, said in this task's paper: a method's text where an address belongs
-    text = re.sub(r"&lt;built-in method keys of dict object at 0x[0-9a-f]+&gt;", "", text)
     return [line.strip() for line in text.split("\n") if line.strip()]
 
 
@@ -103,7 +105,6 @@ REFUSED = (
     ("/output", None, {"act": "set", "line_form": "cef", "kind": "receiver", "address": ODD, "token": ODD,
                        "index": "typedByAPerson", "source": "x", "sourcetype": "y", "trust": ODD,
                        "enabled": "on"}, True),
-    ("/settings", None, {"act": "time", "zone": ODD, "week": "friday"}, True),
     ("/settings", None, dict(SSO, act="sso_discover"), True),
     ("/settings", None, dict(SSO, act="sso_set"), True),
     ("/settings", None, {"act": "sso_roles", "roles": "no such role " + ODD}, True),
@@ -119,11 +120,10 @@ REFUSED = (
     ("/second-factor", None, {"act": "begin"}, False))
 
 
-def test_the_page_after_a_refusal_is_the_page_before_it_but_for_its_notice_and_its_open_part(
-        settled, monkeypatch):
-    monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)   # refused on purpose: held is the answer, not its wait
-    c, tried = settled["client"], 0
-    for path, to, sent, too in REFUSED:
+def the_same_after(c, refused):
+    """Each of those acts refused, and the page that answers held to the page before it; how many were."""
+    tried = 0
+    for path, to, sent, too in refused:
         for mine in (WRONG, {"mine": PASSWORD, "code": "not-a-code"})[:2 if too else 1]:
             before = c.get(path)
             got = c.post(to or path, data=dict(sent, form=form_of(before), **mine))
@@ -131,12 +131,27 @@ def test_the_page_after_a_refusal_is_the_page_before_it_but_for_its_notice_and_i
             assert before.status_code == 200 and 400 <= got.status_code < 500, where
             assert bare(got.text) == bare(before.text), where
             (notice,) = NOTICE.findall(got.text)
-            assert notice and got.text.count(ANEW) == 1 and got.text.index(ANEW) > got.text.index(notice), where
+            assert notice and not SENTENCE.search(got.text), where
+            assert not re.search(r"object at 0x[0-9a-f]+", got.text, re.I), where   # Y-2: no program's text
             assert not [one for one in ("not-a-code", WRONG["mine"], PASSWORD) if one in got.text], where
             if sent.get("act") != "add":   # the engine's own words of a rule are the policy's text (X-2)
                 assert "typedByAPerson" not in got.text and "typed-by-a-person" not in got.text, where
             tried += 1
-    assert tried >= 55
+    return tried
+
+
+def test_the_page_after_a_refusal_is_the_page_before_it_but_for_its_notice_and_its_open_part(
+        settled, monkeypatch):
+    monkeypatch.setattr(web, "FREE_ATTEMPTS", 10 ** 6)   # refused on purpose: held is the answer, not its wait
+    assert the_same_after(settled["client"], REFUSED) >= 54
+
+
+@needs.zones
+def test_the_page_after_the_time_s_refusal_is_the_page_before_it(settled):
+    """Y-3: the act that names a zone: a zone that is none, and one that is, with a day that is none."""
+    assert the_same_after(settled["client"], (
+        ("/settings", None, {"act": "time", "zone": ODD, "week": "friday"}, True),
+        ("/settings", None, {"act": "time", "zone": "Asia/Muscat", "week": "typedByAPerson"}, True))) == 4
 
 
 def test_the_provider_s_pages_are_the_same_after_a_refusal(url, clock, capsys):  # noqa: F811
@@ -156,7 +171,7 @@ def test_the_provider_s_pages_are_the_same_after_a_refusal(url, clock, capsys): 
             mine = WRONG if key is None else {"mine": PASSWORD, "code": code_now(key)}
             got = op.post(path, data=dict(sent, form=form_of(before), **mine))
             assert 400 <= got.status_code < 500 and bare(got.text) == bare(before.text), (path, sent["act"])
-            assert got.text.count(ANEW) == 1 and "typedByAPerson" not in got.text, (path, sent["act"])
+            assert not SENTENCE.search(got.text) and "typedByAPerson" not in got.text, (path, sent["act"])
             clock.t += web.STEP
             op.get(path)
     finally:
@@ -176,44 +191,77 @@ def test_the_engine_s_words_and_a_request_s_are_shown_whole_as_they_were(settled
     assert "'a_name' is neither" in words.request_name_wrong("a_name")
 
 
-READ_ALONE = {   # words that say something is not known, and speak of no act: a page's read that failed
-    "FIRST_RUN_NOT_LOOKED", "TIMER_UNREAD", "READ_SILENT_UNKNOWN"}
+def told_alone(answer, words_, status, fresh):
+    """The answer says those words at its head, and beneath them the page itself begins, as it does afresh."""
+    assert answer.status_code == status
+    ((said, rest),) = re.findall(r'<p class="notice (?:alarm|calm) answer" role="status">(.*?)</p>\n(.*)',
+                                 answer.text, re.S)
+    first = fresh.text.split('<main aria-labelledby="title">')[1].strip().split("\n")[0]
+    assert said == escaped(words_) and first and rest.lstrip().startswith(first), rest[:200]
+    assert not SENTENCE.search(answer.text)
 
 
-def test_every_word_that_says_it_is_not_known_whether_an_act_was_done_is_one_the_head_keeps_quiet_under():
-    """The list is made by hand; this reads all the words for one that was left out of it."""
-    unsure = re.compile(r"not known whether|whether [a-z ]* is not known|may have been done")
-    said = {name for name, text in vars(words).items() if isinstance(text, str) and unsure.search(text)
-            and not name.startswith("LOG_")}
-    listed = {name for name in said if getattr(words, name) in words.NOT_KNOWN_WHETHER}
-    assert said - listed == READ_ALONE and len(listed) == len(words.NOT_KNOWN_WHETHER)
-
-
-def test_the_head_does_not_say_it_where_it_is_not_so(settled, monkeypatch):
-    """Not where an act was done; nor where a page asks a confirmation; nor of a button alone, or a form that
-    only asks; nor where the store failed as the act was written, and nobody knows whether it was done."""
-    s, c, tenant = settled["store"], settled["client"], settled["tenant"]
+def test_no_sentence_stands_beneath_an_answer_whatever_it_says(settled, monkeypatch):
+    """An act done; one that asks a confirmation; a button's alone; a form that only asks; and one whose store
+    failed as it was written, so that nobody knows whether it was done."""
+    c = settled["client"]
 
     def post(path, **sent):
         return c.post(path.split("?")[0] if path.startswith("/case") else path, data=dict(
             sent, form=form_of(c.get(path))))
-    done = post("/cases", name="another case")
-    assert done.status_code == 200 and ANEW not in done.text
-    close = post(ASKED, act="close", case="1")
-    assert close.status_code == 409 and ANEW not in close.text and 'name="confirm"' in close.text
-    ended = post("/accounts", act="end", name="no such account")
-    assert ended.status_code == 400 and ANEW not in ended.text and NOTICE.findall(ended.text)
-    asked = c.post("/search", data={"form": form_of(c.get("/search")), "endpoint": "e.example",
-                                    "since": "no time"})
-    assert asked.status_code == 400 and ANEW not in asked.text and ANEW not in c.get("/findings?show=no").text
+    cases, accounts = c.get("/cases"), c.get("/accounts")
+    told_alone(post("/cases", name="another case"), words.case_made(3), 200, cases)
+    told_alone(post(ASKED, act="close", case="1"), words.CASE_CLOSE_ASK, 409, c.get(ASKED))
+    told_alone(post("/accounts", act="end", name="no such account"), words.ACCOUNT_NOT_HELD, 400, accounts)
+    told_alone(post("/cases", name=" a name"), words.CASE_NAME_WRONG, 400, cases)
+    asked = post("/search", endpoint="e.example", since="no time")
+    assert asked.status_code == 400 and not SENTENCE.search(asked.text)
 
     def failing(self, *_given, **_named):
         exc = store.StoreError("the store failed at its commit")
         exc.unsure = True
         raise exc
     for held in (store.Store, store.Stores, store.Directory):
-        if "group_rename" in vars(held):
-            monkeypatch.setattr(held, "group_rename", failing)
-    unsure = post(HERE, act="rename", name="another", mine=PASSWORD)
-    assert unsure.status_code == 400 and escaped(words.STORE_ACT_NOT_KNOWN) in unsure.text
-    assert ANEW not in unsure.text and s.group_list(tenant)[1]["name"] == "lab"
+        if "group_add" in vars(held):
+            monkeypatch.setattr(held, "group_add", failing)
+    unsure = post("/groups", act="make", name="another", mine=PASSWORD)
+    told_alone(unsure, words.STORE_ACT_NOT_KNOWN, 400, c.get("/groups"))
+
+
+def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_is_told_what_happened(
+        url, clock, capsys, monkeypatch):  # noqa: F811
+    """The review's own case: the first customer is left before the second one's record is written, and that
+    write fails, or the session is moved meanwhile: the act's own words stand at the head, and no other."""
+    p = provider_installation(url, clock, capsys)
+    s, op = p["store"], p["op"]
+    try:
+        s.customer_add(store.new_tenant_id(), "Beta organisation", "beta", clock(), store.digest_of("a code"),
+                       web.written(clock.t + 3600))
+        alpha, beta = s.tenant_named("Alpha organisation"), s.tenant_signing("beta")
+
+        def enter(tenant):
+            got = op.post("/provider", data={
+                "form": form_of(op.get("/provider")), "act": "enter", "tenant": tenant, "role": "administrator",
+                "reason": "a reason", "mine": PASSWORD, "code": code_now(p["key"])})
+            clock.t += web.STEP
+            return got
+
+        def left():
+            return [r["what"] for r in s.record(alpha)].count(words.record_left("op-one", "administrator"))
+        for number, (why, said, status) in enumerate((
+                (store.StoreError("its store takes no write"), words.ENTER_NOT_WRITTEN, 503),
+                (None, words.ENTER_MOVED, 409)), 1):
+            assert enter(alpha).status_code == 303
+            with monkeypatch.context() as other:
+                whole = store.Stores.operator_enter_one
+
+                def entering(self, digest, operator, tenant, *given, **named):
+                    whole(self, digest, operator, alpha, *given, **named)   # so far as it goes: one is left
+                    if why is not None:
+                        raise why
+                    return False
+                other.setattr(store.Stores, "operator_enter_one", entering)
+                told_alone(enter(beta), said, status, op.get("/provider"))
+            assert left() >= number   # something was changed, and no sentence for every act can say it was not
+    finally:
+        s.close()

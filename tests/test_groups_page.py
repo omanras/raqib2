@@ -505,7 +505,6 @@ def test_a_confirmation_carries_its_act_s_own_fields_and_no_other_that_was_sent(
         "act": "place-add", "label": "contracts", "system": "linux", "path": "/srv/contracts", "names": "kept"}
     for sent in ("what no such act has", "nor this", "a-made-up-code", PASSWORD):
         assert sent not in asked.text, sent
-    assert escaped(words.FORM_ANEW) not in asked.text   # it asks: nothing is to be filled again
 
 
 # --- U-7: it fits the page, by the stylesheet's own words ---

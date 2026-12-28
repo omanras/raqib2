@@ -315,10 +315,6 @@ GROUP_FIELDS = {
     "back": ("number",), "copy": ("group",),
     "place-add": ("label", "system", "path", "names"), "place-change": ("place", "path", "names"),
     "place-remove": ("place",), "notices": ("level", "places")}
-# X-1: the acts of a button alone, whose form holds nothing a person fills (an endpoint's withdrawal has no
-# word); and the posts that are no act: a search, a report's file
-PRESSED = frozenset(("withdraw", "end", "read_end", "operator-withdraw", "close"))
-NO_ACT = frozenset((("search", ""), ("reports", ""), ("provider-reports", ""), ("endpoint", "")))
 
 
 def act_of(request, form):
@@ -712,7 +708,6 @@ class Seat:
 
     def __init__(self, tenant, organisation, account, role, form, digest, operator=None, factor=False,
                  required=False, suffix=None, provider=False, made=None):
-        self.posted = None   # ADR-0029 X-1: the act this request posted, by its form's word; None: none
         self.tenant, self.organisation, self.account, self.role = tenant, organisation, account, role
         self.form, self.digest = form, digest
         self.operator = operator   # ADR-0008: the provider's operator's own name; None for an account
@@ -884,8 +879,6 @@ class Console:
         seat = self.bind(request)
         if seat is None:
             return redirect("/sign-in")
-        if request.method == "POST":
-            seat.posted = field(form, "act", store.WORD)
         if seat.required and not seat.factor and seated != "factor":
             return redirect("/second-factor")   # decision 6: required, and not on - nothing else first
         if seated == "provider" and seat.operator is None:
@@ -1510,7 +1503,6 @@ class Console:
     def page(self, name, seat, place, status=200, **values):
         values.setdefault("message", None)
         values.setdefault("tone", "calm")
-        values.setdefault("anew", self.refused_anew(seat, place, status, values))
         values.setdefault("unopened", self.unopened and place in ("provider", "accounts"))   # C-1
         values.setdefault("key_missing", self.key_missing(seat) if place in KEY_PLACES else None)   # A-9
         values.setdefault("own_findings", self.own_findings(seat))   # C-11
@@ -1523,16 +1515,6 @@ class Console:
         values.setdefault("fresh", ["%s.%s" % (page_word, a) for a in FRESH_PAGE_ACTS[page_word]] if page_word else None)
         return self.render(name, status, zone_shown=self.zone_of(seat, place), seat=seat, place=place,
                            title=words.TITLES[place], at=now(), **values)
-
-    @staticmethod
-    def refused_anew(seat, place, status, values):
-        """ADR-0029 X-1: whether the page answers an act that was refused, whose form a person fills: nothing
-        that was sent stands in it, and the head says that nothing was changed and that it is to be filled
-        again. Not where the page asks a confirmation, nor where it is not known whether the act was done
-        (ADR-0024 C-5)."""
-        return (seat.posted is not None and (400 <= status < 500 or status == 503) and not values.get("confirm")
-                and seat.posted not in PRESSED and (place, seat.posted) not in NO_ACT
-                and values["message"] not in words.NOT_KNOWN_WHETHER)
 
     def door(self, request, name, place, status=200, **values):
         """A page before a session: it carries a value of its own against forged posts, in its form and in a
@@ -2978,7 +2960,7 @@ class Console:
         if refused:   # A-4 (F-5): past the bound, no more than the list of cases shows of it, and no act's form
             values.update(may=False, export=False, case={k: held[k] for k in LISTED_OF_A_CASE}, refused=True)
             return self.page("case.html", seat, "case", 429, message=Told(said_together, message, refused),
-                             tone="alarm", anew=False, **values)   # the act before it may have been done
+                             tone="alarm", **values)
         values["rows"] = {"lines": [shown_(r) for r in parts["lines"]],
                           "findings": [finding_shown(r) for r in parts["findings"]],
                           "runs": [dict(run_shown(r), endpoint=r["endpoint"]) for r in parts["runs"]],

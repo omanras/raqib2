@@ -36,7 +36,7 @@
 <dt>{{ w.SSO_SECRET_AT }}</dt><dd class="mono">{{ sso.secret_at|when }}</dd>
 <dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso.authorization }}</code></dd>
 <dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso.token }}</code></dd>
-<dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso.keys }}</code></dd>
+<dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso["keys"] }}</code></dd>
 <dt>{{ w.SSO_CLAIMS }}</dt><dd>{{ w.sso_claims(sso.name_claim, sso.group_claim, sso.scopes) }}</dd>
 <dt>{{ w.SSO_ROLES }}</dt><dd>{% if sso.roles %}{% for value, role in sso.roles %}<span class="role">{{ w.ROLES[role] }}</span> <code>{{ value }}</code>{% if not loop.last %}; {% endif %}{% endfor %}{% else %}{{ w.SSO_ROLES_NONE }}{% endif %}</dd>
 <dt>{{ w.SSO_CONFIRMED }}</dt><dd class="mono">{{ sso.confirmed|when(w.SSO_NOT_CONFIRMED) }}</dd>
@@ -52,7 +52,7 @@
 <dt>{{ w.SSO_ISSUER }}</dt><dd><code>{{ sso_found.issuer }}</code></dd>
 <dt>{{ w.SSO_AUTHORIZATION }}</dt><dd><code>{{ sso_found.authorization }}</code></dd>
 <dt>{{ w.SSO_TOKEN }}</dt><dd><code>{{ sso_found.token }}</code></dd>
-<dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso_found.keys }}</code></dd>
+<dt>{{ w.SSO_KEYS }}</dt><dd><code>{{ sso_found["keys"] }}</code></dd>
 </dl>
 {% endif %}
 {% if may_sso %}

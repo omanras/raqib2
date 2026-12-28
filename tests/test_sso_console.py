@@ -292,6 +292,32 @@ def test_the_setting_is_fetched_confirmed_by_a_person_its_secret_sealed_and_aske
     got["store"].close()
 
 
+def test_the_three_addresses_stand_on_the_page_and_on_the_page_that_asks_their_confirmation(
+        url, clock, provider, lifted):
+    """ADR-0029 Y-2: each address the console calls, as an address - the one the keys are fetched from decides
+    whose tokens are believed, and the page asks that they be read before they are confirmed."""
+    got = installation(url, clock, provider)
+    s, tenant, admin, key = got["store"], got["tenant"], got["admin"], got["key"]
+
+    def addresses(text, part):
+        (facts,) = re.findall(r'<dl class="facts %s">(.*?)</dl>' % part, text, re.S)
+        named = dict(re.findall(r"<dt>([^<]*)</dt><dd><code>([^<]*)</code></dd>", facts))
+        return [html.unescape(named[escaped(word)]) for word in (
+            words.SSO_AUTHORIZATION, words.SSO_TOKEN, words.SSO_KEYS)]
+    held = s.sso(tenant)
+    wanted = [held["authorization"], held["token"], held["keys"]]
+    assert all(address.startswith(provider.issuer + "/") for address in wanted) and len(set(wanted)) == 3
+    page = admin.get("/settings").text
+    assert addresses(page, "sso-now") == wanted and "sso-found" not in page
+    asked = act(admin, clock, "/settings", key, act="sso_discover", issuer=provider.issuer,
+                trust=provider.trust)
+    assert asked.status_code == 200 and CONFIRMED.search(asked.text)
+    assert addresses(asked.text, "sso-found") == addresses(asked.text, "sso-now") == wanted
+    for text in (page, asked.text):
+        assert "built-in method" not in text and " object at 0x" not in text
+    s.close()
+
+
 def test_the_loopback_is_refused_for_discovery_without_the_tests_lift_and_without_the_key_or_an_origin(
         url, clock, provider):
     s = store.make(url)

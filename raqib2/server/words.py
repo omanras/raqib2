@@ -4424,10 +4424,6 @@ LOG_ACCOUNT_ACT_FAILED = ("the organisation's store failed at an account's role 
                           "was answered in words that say so (ADR-0024 A-1, C-5)")
 STORE_ACT_NOT_KNOWN = ("The store failed as this act was written, and it is not known whether it was done: this page "
                        "and the record show whether it was. Look there before asking again.")   # C-5
-# ADR-0029 X-1: every one of a page's words that say it is not known whether an act was done: beneath these the
-# head never says that nothing was changed
-NOT_KNOWN_WHETHER = (STORE_ACT_NOT_KNOWN, ACCOUNT_ACT_FAILED, FACTOR_CONFIRM_NOT_KNOWN, FIRST_RUN_NOT_KNOWN,
-                     INSTALLATION_UNRECORDED, INSTALLATION_LINE_NOT_KNOWN)
 LOG_EARLIER_NOT_ENDED = ("a sign-in through the provider stands, but the browser's earlier session could not be ended "
                          "(%s): the browser holds it no more, and it ends by its own time (ADR-0024 C-2)")
 LOG_COUNTS_NOT_PASSED = ("a sign-in through the provider stands, but what its start and its return counted could not "
@@ -4856,8 +4852,6 @@ CONFIRM_YOU_PROVIDER = ("An open session alone is not enough for this act: confi
                         "organisation's sign-in, by this act's link at the head of this page, then do it "
                         "here within five minutes, with your code where your second factor is on. You have "
                         "no password here: leave that field empty.")
-# X-1: beneath the refusal at the page's head: its form stands as the page shows it afresh
-FORM_ANEW = "Nothing was changed, and nothing that was typed is shown again: fill the form again."
 # U-3, V-1: beside each guarded act's button, what the act's own code changes: all of it that a person would
 # want to know before pressing, and nothing it does not do; by the page and the act (a copy's: group_copies)
 DOES = {
