@@ -16,6 +16,7 @@ import pytest
 import server_fixtures as fx
 from raqib2.server import store, web, words
 from test_administration_pages import Closed, acts, glance
+from test_alarms_stored import chained
 from test_case import sent
 from test_console_frame import about, between, body, css
 from test_endpoint_page import alpha, heard, url  # noqa: F401
@@ -30,6 +31,8 @@ SHUT = ["rule", "technique", "broken", "program", "unread"]
 OF_A_CASE = ["Its kept lines", "Its findings of the server's own", "Its runs of sending", "Notes", "Collections",
              "Its acts, in the record", "Export the case"]
 ROW_MORE = re.compile(r'<details class="row-more">.*?</details>', re.S)
+WHY = re.compile(r'<span class="why">(.*?)</span>', re.S)
+FIVE = {"search.html", "cases.html", "case.html", "reports.html", "timeline.html"}
 
 
 def sections(text):
@@ -50,12 +53,16 @@ def section(text, key):
 
 
 def held(text):
-    """What every page of these holds, whatever its state: no alarm in a closed part - a row's own "More" says again
-    what its row says in sight - no verdict of calm, no script, and each table's cells named by its heads."""
+    """What every page of these holds, whatever its state: no alarm in a closed part but a row's own "More", and there
+    none that its row does not say in sight (AE-2): an alarm's mark by the row's own, or by its hole's; a break's mark
+    by the row's own, and the reason of the break by the same reason. No verdict of calm, no script, and each table's
+    cells named by its heads."""
     assert Closed(ROW_MORE.sub("", text)).found == []
     for row in re.findall(r"<tr[^>]*>.*?</tr>", body(text), re.S):
-        if any("state-alarm" in more or "state-break" in more for more in ROW_MORE.findall(row)):
-            assert re.search(r'class="(?:state state-(?:alarm|break)|level tone-hole)"', ROW_MORE.sub("", row)), row
+        more, shown = "".join(ROW_MORE.findall(row)), ROW_MORE.sub("", row)
+        assert "state-alarm" not in more or re.search(r'class="(?:state state-alarm|level tone-hole)"', shown), row
+        assert "state-break" not in more or 'class="state state-break"' in shown, row
+        assert set(WHY.findall(more)) <= set(WHY.findall(shown)), row
     assert not VERDICT.search(said(text.split("<body>")[1])) and "<script" not in text and " style=" not in text
     for table in re.findall(r"<table.*?</table>", body(text), re.S):
         if table.startswith('<table class="events report"'):   # AD-5: a report beneath its form, as it was
@@ -414,17 +421,90 @@ def test_what_an_archive_proves_stands_in_about_and_what_a_state_forbids_beside_
         for who, number, final in ((c, 1, False), (c, 2, True), (auditor, 1, False), (auditor, 2, True)):
             text = held(who.get("/case?n=%d" % number).text)
             for one in (words.ARCHIVE_HOLDS_NOT + words.ARCHIVE_CAN + words.ARCHIVE_CANNOT + words.COLLECT_RESIDUAL + (
-                    words.ARCHIVE_CAN_SAID, words.ARCHIVE_CANNOT_SAID, words.ARCHIVE_VERIFY, words.CASE_EXPORT_BOUNDS,
-                    words.CASE_MANIFEST_SAID)):
+                    words.ARCHIVE_CAN_SAID, words.ARCHIVE_CANNOT_SAID, words.ARCHIVE_VERIFY)):
                 assert escaped(one) in about(text) and escaped(one) not in body(text), one
             part = section(text, "export").split("<details")[0]
-            assert escaped(words.ARCHIVE_NOT_SIGNED) in part
+            for one in (words.ARCHIVE_NOT_SIGNED, words.CASE_EXPORT_BOUNDS, words.CASE_MANIFEST_SAID):   # AE-3
+                assert escaped(one) in part and escaped(one) not in about(text), one
             assert (escaped(words.CASE_EXPORT_FINAL) in part, escaped(words.CASE_EXPORT_OPEN) in part) == (
                 final, not final)
             asks = who is c and number == 1   # what asking does is said beside the asking, else in "About this page"
             told = escaped(words.COLLECT_PERSON_TOLD)
             assert (told in body(text), told in about(text)) == (
                 asks, not asks)
+    finally:
+        s.close()
+
+
+def test_a_case_s_line_says_in_sight_why_its_record_is_broken_its_place_and_the_text_of_a_line_not_read(
+        url, tmp_path, clock):  # noqa: F811
+    """AE-2: as in 0.30.0. A row's "More" holds none of the three alone."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        filled(s, tmp_path, tenant)
+        told = 'cat (pid 4300) of the tree: opened, read in the protected place "%s" (file) at seq 3'
+        long = "no <event> of any kind, " + "and more of it, " * 20 + "to its end"
+        for line in chained("place-run", ["finding", "finding"], said={
+                0: {"rule": {"id": "PROTECTED-PATH"}, "severity": "high", "summary": told % "contracts"},
+                1: {"rule": {"id": "PROTECTED-PATH"}, "severity": "high", "summary": told % "<b>x</b>"}}) + [
+                b"no <event>", long.encode("ascii")]:
+            s.take(tenant, NAME, line, when(25))
+        s.take_run(tenant, NAME, "r-1", 0, None, when(26), counted={   # a break that came as its digest alone
+            "sha256": "ab" * 32, "prev": "cd" * 32, "host": "same-host.example", "run": "x", "n": 4})
+        kept = s.events(tenant)
+        s.case_add(tenant, 1, when(31), "alpha-admin", lambda g: "added", lines=[e["seq"] for e in kept[8:]])
+        text = held(c.get("/case?n=1").text)
+        rows = {int(re.search(r'<dd class="num">([0-9]+)</dd>', row).group(1)): (
+            ROW_MORE.sub("", row), ROW_MORE.search(row).group(0)) for row in re.findall(
+                r"<tr class=.*?</tr>", section(text, "lines"), re.S)}
+        assert list(rows) == [e["seq"] for e in kept] and len(rows) == 13
+        broken = [e for e in kept if e["broken"]]
+        assert len(broken) > 1
+        for e in broken:
+            assert WHY.findall(rows[e["seq"]][0]) == [escaped(words.break_why(e["broken"]))], e["seq"]
+        place, unbelieved, short, whole, digest = [rows[e["seq"]] for e in kept[8:]]
+        for (shown, more), label in ((place, "contracts"), (unbelieved, escaped(words.EVENT_PLACE_UNBELIEVED))):
+            assert '<div class="place"><span class="label">%s</span> %s</div>' % (words.EVENT_PLACE, label) in shown
+            assert "<b>" not in shown and 'class="place"' not in more
+        for (shown, more), line in ((short, "no <event>"), (whole, long)):
+            assert '<div class="raw"><span class="label">%s</span> <code>%s</code></div>' % (
+                words.LINE, escaped(line)) in shown and "<event>" not in shown + more
+        assert escaped(words.digest_only("ab" * 32, 4)) in digest[0] and 'class="raw"' not in digest[0]
+    finally:
+        s.close()
+
+
+def test_a_collection_that_holds_lines_read_past_its_last_is_not_said_to_hold_none(
+        url, tmp_path, clock, monkeypatch):  # noqa: F811
+    """AE-4: it says what the other sections say past their end, and leads back to its own first line."""
+    s, tenant, application, c = console(url, clock)
+    try:
+        filled(s, tmp_path, tenant)
+        s.collection_heard(tenant, NAME, True, when(32), words.record_collection)
+        for id in ("aa" * 16, "bb" * 16):
+            s.collection_ask(tenant, 1, NAME, when(-60), when(20), when(33), "alpha-admin", "a reason of the tests", id,
+                             words.record_collection)
+        for n, part in enumerate(({"kind": 0, "place": 0, "before": "first", "lines": [b"one", b"two", b"three"]},
+                                  {"kind": 3, "said": []}), 1):
+            assert s.collection_part(tenant, NAME, "aa" * 16, n, part, when(34), words.record_collection) is not None
+        s.collection_withdraw(tenant, 1, 2, when(35), "alpha-admin", words.record_collection)
+        assert [(k["number"], k["lines"]) for k in s.collections(tenant, 1)] == [(1, 3), (2, 0)]
+        past = '<p>%s <a href="/case?n=1&amp;collection=1">%s</a></p>' % (
+            escaped(words.CASE_ITEMS_NONE_PAST), words.GROUP_FIRST)
+
+        def read(more):
+            part = section(held(c.get("/case?n=1&collection=" + more).text), "collections")
+            return part, re.findall(r'<pre class="text">(.*?)</pre>', part)
+        monkeypatch.setattr(web, "PAGE", 2)
+        part, lines = read("1")
+        assert lines == ["one", "two"] and "<p>None" not in part
+        (more,) = re.findall(r'<p class="pager"><a href="/case\?n=1&amp;collection=([^"]*)">More</a></p>', part)
+        assert read(html.unescape(more))[1] == ["three"]
+        for place in ("2", "999999"):   # its last line's own place, and one far past it
+            part, lines = read("1&place=" + place)
+            assert past in part and lines == [] and "<p>None.</p>" not in part and "<table" not in part, place
+        part, lines = read("2")   # one that holds no line, read from its first: it is said to hold none
+        assert part.count("<p>None.</p>") == 1 and lines == [] and escaped(words.CASE_ITEMS_NONE_PAST) not in part
     finally:
         s.close()
 
@@ -556,8 +636,40 @@ def test_a_page_opened_by_get_writes_no_more_than_it_wrote_and_a_second_customer
 
 def test_the_stylesheet_keeps_each_field_of_a_search_within_the_page_and_the_five_tables_their_widths():
     text = css()
-    for rule in (r"form\.searched label, form\.span label \{ min-width: 0; max-width: 100%; \}",
-                 r"\.searched > \.opens \{ flex: 1 1 100%; \}",
+    for rule in (r"\nform\.searched label \{ min-width: 0; max-width: 100%; \}",
+                 r"\.searched > \.opens \{ flex: 1 1 100%; \}", r"\n\.more-filters \{ display: flex; flex-wrap: wrap;",
                  r"\.own\.cases th:nth-child\(4\) \{ width: 17rem", r"\.own\.case-runs th:nth-child\(3\) \{ width: 17rem",
                  r"\.own\.case-acts th:nth-child\(2\) \{ width: 12rem", r"\.own\.collected th:nth-child\(2\) \{ width"):
         assert re.search(rule, text), rule
+
+
+def named_by():
+    """What the templates give a rule of the stylesheet to name - a class, a part's own mark - by the templates that
+    give it: {".others": {"report_tables.html"}}."""
+    given = {}
+    for name in sorted(os.listdir(web.TEMPLATES)):
+        with open(os.path.join(web.TEMPLATES, name), encoding="utf-8") as f:
+            text = re.sub(r"\{#.*?#\}|\{%.*?%\}|\{\{.*?\}\}", " ", f.read(), flags=re.S)
+        for sign, attribute in ((".", "class"), ("#", "id")):
+            for value in re.findall(r'\s%s="([^"]*)"' % attribute, text):
+                for one in value.split():
+                    given.setdefault(sign + one, set()).add(name)
+    return given
+
+
+def test_no_rule_made_for_these_pages_reaches_a_part_that_another_page_gives():
+    """AE-1: a rule made for a closed part of Search was named as a report's row of the others is, which then was no
+    row of its table. Each rule made for these pages names a part that no template but theirs gives."""
+    given = named_by()
+    own = {name for name, by in given.items() if by <= FIVE}
+    text = re.sub(r"/\*.*?\*/", lambda found: found.group(0) if "of Investigate" in found.group(0) else "", css(),
+                  flags=re.S)
+    made = between(text, "/* the pages of Investigate (ADR-0029 Amendment AD)", "\n.own th:nth-child(n)").split("*/")[1]
+    made += "\n".join(re.findall(r"^\.own\.(?:cases|case-runs|case-acts|collected)\b.*$", text, re.M))
+    selectors = [one.strip() for rule in re.findall(r"([^{}]+)\{[^{}]*\}", made) for one in rule.split(",")]
+    assert {".searched > .opens", ".more-filters", "form.searched label", ".own.collected th:nth-child(1)"} <= set(
+        selectors)
+    for one in selectors:
+        assert set(re.findall(r"[.#][a-z][a-z-]*", one)) & own, one
+    assert given[".others"] == {"report_tables.html"} and ".others" not in text   # a row of its table, as in 0.30.0
+    assert given[".more-filters"] == {"search.html"} and "form.span label" not in text

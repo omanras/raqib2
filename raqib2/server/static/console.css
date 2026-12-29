@@ -680,18 +680,17 @@ body.door { display: flex; align-items: flex-start; justify-content: center; pad
 .part .whole { white-space: nowrap; }          /* an address is never broken */
 .held { max-width: 60rem; margin-bottom: 0.9rem; }
 /* the pages of Investigate (ADR-0029 Amendment AD): a search's closed part among its fields; what was asked; what a
-   case holds, in its row; a collection of a case, and a note */
+   case holds, in its row; a collection of a case, and a note. AE-1: each names a part that these pages alone give */
 .searched > .opens { flex: 1 1 100%; }
-.others { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 0.5rem; }
-form.searched label, form.span label { min-width: 0; max-width: 100%; }
+.more-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-bottom: 0.5rem; }
+form.searched label { min-width: 0; max-width: 100%; }
 .asked-for { margin-bottom: 0.6rem; }
 .counts { list-style: none; display: flex; flex-wrap: wrap; gap: 0 1.1rem; margin: 0; padding: 0; }
 .collection { margin-bottom: 1.25rem; }
 .collection > h3 { margin-top: 0.5rem; overflow-wrap: anywhere; }
 .collection > .notice { padding-inline-start: 2rem; }
 .note { margin-bottom: 0.75rem; }
-.part > .report { margin-bottom: 0.9rem; }
-.at-once > .aside { margin-top: 0.75rem; }
+#report > .report { margin-bottom: 0.9rem; }
 .own th:nth-child(n) { width: auto; }
 .own.from-server th:nth-child(1) { width: 14rem; }
 .own.from-server th:nth-child(2), .own.from-endpoints th:nth-child(3) { width: 15.2rem; }

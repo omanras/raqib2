@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "parts.html" import field, guard, does, head, opens, links, line_heads, line_row, server_heads, server_row %}
-{% macro nothing(part) %}<p>{% if onward_of[part] %}{{ w.CASE_ITEMS_NONE_PAST }} <a href="{{ here }}">{{ w.GROUP_FIRST }}</a>{% else %}{{ w.CASE_ITEMS_NONE }}{% endif %}</p>{% endmacro %}
+{% macro nothing(part, back=none) %}<p>{% if onward_of[part] %}{{ w.CASE_ITEMS_NONE_PAST }} <a href="{{ back or here }}">{{ w.GROUP_FIRST }}</a>{% else %}{{ w.CASE_ITEMS_NONE }}{% endif %}</p>{% endmacro %}
 {% macro further(part) %}{% if more[part] %}<p class="pager"><a href="{{ more[part] }}">{{ w.CASE_MORE }}</a></p>{% endif %}{% endmacro %}
 {% macro of_case(act) %}
 <input type="hidden" name="form" value="{{ seat.form }}">
@@ -41,7 +41,7 @@
 {{ line_heads(w) }}
 <tbody>
 {% for r in rows.lines %}
-{{ line_row(r, w) }}
+{{ line_row(r, w, case=True) }}
 {% endfor %}
 </tbody>
 </table>
@@ -154,7 +154,7 @@
 </table>
 </div>
 {% else %}
-<p>{{ w.CASE_ITEMS_NONE }}</p>
+{{ nothing("collected", given.here) }}
 {% endif %}
 {% if given.more %}<p class="pager"><a href="{{ given.more }}">{{ w.CASE_MORE }}</a></p>{% endif %}
 {% endif %}
@@ -196,6 +196,8 @@
 <section class="part" id="export" aria-labelledby="export-head">
 {{ head(sections, "export") }}
 <p>{% if case.state == "closed" %}{{ w.CASE_EXPORT_FINAL }}{% else %}{{ w.CASE_EXPORT_OPEN }}{% endif %} {{ w.ARCHIVE_NOT_SIGNED }}</p>
+<p>{{ w.CASE_EXPORT_BOUNDS }}</p>
+<p>{{ w.CASE_MANIFEST_SAID }}</p>
 {% if export %}
 {{ opens("export", refused_act == "export") }}
 <summary>{{ w.CASE_EXPORT }}</summary>
@@ -238,7 +240,6 @@
 {% block about %}
 {% if not refused %}
 <p class="aside">{{ w.CASE_READ }} {{ w.CASE_CHOSEN }} {{ w.CASE_BOUNDS }}</p>
-<p class="aside">{{ w.CASE_MANIFEST_SAID }}</p>
 <p class="aside">{{ w.COLLECT_TITLE }}:</p>
 {% if not may_collect %}<p class="aside">{{ w.COLLECT_PERSON_TOLD }}</p>{% endif %}
 <ul class="aside">{% for said in w.COLLECT_RESIDUAL %}<li>{{ said }}</li>{% endfor %}</ul>
@@ -249,6 +250,5 @@
 <p class="aside">{{ w.ARCHIVE_CANNOT_SAID }}</p>
 <ul class="aside">{% for said in w.ARCHIVE_CANNOT %}<li>{{ said }}</li>{% endfor %}</ul>
 <p class="aside">{{ w.ARCHIVE_VERIFY }}</p>
-<p class="aside">{{ w.CASE_EXPORT_BOUNDS }}</p>
 {% endif %}
 {% endblock %}

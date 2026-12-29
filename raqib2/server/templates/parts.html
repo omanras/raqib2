@@ -12,7 +12,7 @@
 <a href="{{ '#' ~ key }}">{{ said }}</a>
 {% endfor %}
 </nav>{% endmacro %}
-{# ADR-0029 O-3, O-4, R-4, R-5: one row of the Alerts page's two lists, and of the same two on an endpoint's own page (own: without the endpoint's cell, and without "Open"); AD-2, AD-6: read: a line found by a search, or of a timeline, with the five things kept of it, its break's reason and its clock's jump in sight, its endpoint's name leading to the timeline #}
+{# ADR-0029 O-3, O-4, R-4, R-5: one row of the Alerts page's two lists, and of the same two on an endpoint's own page (own: without the endpoint's cell, and without "Open"); AD-2, AD-6: read: a line found by a search, or of a timeline, with the five things kept of it, its break's reason and its clock's jump in sight, its endpoint's name leading to the timeline; AE-2: case: a line of a case, its break's reason, its place's label and the own text of a line not read in sight #}
 {% macro plain_state(name, w, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
 {% macro dash() %}<span class="quiet">-</span>{% endmacro %}
 {% macro unread(w) %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% endmacro %}
@@ -45,12 +45,14 @@
 </details></td>
 </tr>
 {% endmacro %}
-{% macro line_row(r, w, own=False, read=False) %}
+{% macro place_of(r, w) %}{% if r.place %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ r.place|sent }}</div>{% elif r.place_unbelieved %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ w.EVENT_PLACE_UNBELIEVED }}</div>{% endif %}{% endmacro %}
+{% macro line_row(r, w, own=False, read=False, case=False) %}
 <tr class="{% if r.broken %}row-break{% elif r.alarm %}row-alarm{% endif %}">
-<td data-label="{{ w.ROW_WHAT }}">{% if not r.alarm %}<span class="quiet" title="{{ w.KIND }}">{{ r.kind_said|sent }}</span>{% elif r.hole %}<span class="level tone-hole"><span class="mark unseen" title="{{ w.STATES["alarm"] }}"></span> {{ w.ATTENTION_HOLE }}</span>{% else %}{{ plain_state("alarm", w) }}{% endif %}{% if r.alarm and r.word %} <span class="sev sev-{{ r.tone }}" title="{{ w.SEVERITY }}: {{ r.severity }}">{{ r.word }}</span>{% elif r.alarm and r.other %} <span class="also"><span class="level tone-hole" title="{{ w.SEVERITY }}"><span class="mark unseen" aria-hidden="true"></span> {{ w.OTHER_SEVERITY }}</span></span>{% endif %}{% if r.broken %} <span class="also">{{ plain_state("break", w) }}{% if read %} <span class="why">{{ r.why }}</span>{% endif %}</span>{% endif %}{% if read and r.jump %} <span class="also"><span class="state state-jump">{{ w.STATES["jump"] }}</span> <span class="why">{{ r.jump }}</span></span>{% endif %}</td>
+<td data-label="{{ w.ROW_WHAT }}">{% if not r.alarm %}<span class="quiet" title="{{ w.KIND }}">{{ r.kind_said|sent }}</span>{% elif r.hole %}<span class="level tone-hole"><span class="mark unseen" title="{{ w.STATES["alarm"] }}"></span> {{ w.ATTENTION_HOLE }}</span>{% else %}{{ plain_state("alarm", w) }}{% endif %}{% if r.alarm and r.word %} <span class="sev sev-{{ r.tone }}" title="{{ w.SEVERITY }}: {{ r.severity }}">{{ r.word }}</span>{% elif r.alarm and r.other %} <span class="also"><span class="level tone-hole" title="{{ w.SEVERITY }}"><span class="mark unseen" aria-hidden="true"></span> {{ w.OTHER_SEVERITY }}</span></span>{% endif %}{% if r.broken %} <span class="also">{{ plain_state("break", w) }}{% if read or case %} <span class="why">{{ r.why }}</span>{% endif %}</span>{% endif %}{% if read and r.jump %} <span class="also"><span class="state state-jump">{{ w.STATES["jump"] }}</span> <span class="why">{{ r.jump }}</span></span>{% endif %}</td>
 <td data-label="{{ w.ROW_HAPPENED }}">{{ r.happened|sent }}{% if r.rule %} <span class="exact mono" title="{{ w.RULE }}">{{ r.rule|sent }}</span>{% endif %}
+{% if case %}{{ place_of(r, w) }}{% if r.line and r.line != r.happened %}<div class="raw"><span class="label">{{ w.LINE }}</span> <code>{{ r.line|sent }}</code></div>{% endif %}{% endif %}
 <details class="row-more"><summary aria-label="{{ w.ROW_MORE }}: {{ r.brief }}">{{ w.ROW_MORE }}</summary>
-{% if r.place %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ r.place|sent }}</div>{% elif r.place_unbelieved %}<div class="place"><span class="label">{{ w.EVENT_PLACE }}</span> {{ w.EVENT_PLACE_UNBELIEVED }}</div>{% endif %}
+{% if not case %}{{ place_of(r, w) }}{% endif %}
 <dl>
 <dt title="{{ w.SEQ }}">{{ w.ROW_NUMBER }}</dt><dd class="num">{{ r.seq }}</dd>
 <dt title="{{ w.CHAIN }}">{{ w.ROW_RECORD }}</dt><dd>{% if r.broken %}{{ plain_state("break", w) }} <span class="why">{{ r.why }}</span>{% else %}{{ w.CONTINUES }}{% endif %}</dd>
@@ -69,7 +71,7 @@
 <dt>{{ w.PROGRAM }}</dt><dd class="across mono">{% if r.read_program %}{{ r.read_program|sent }}{% else %}{{ unread(w) }}{% endif %}</dd>
 {% endif %}
 <dt title="{{ w.SUBJECT }}">{{ w.ROW_ABOUT }}</dt><dd class="across mono">{% if r.subject %}{{ r.subject|sent }}{% else %}{{ dash() }}{% endif %}</dd>
-{% if r.line %}
+{% if r.line and not case %}
 <dt>{{ w.LINE }}</dt><dd class="across"><code>{{ r.line }}</code></dd>
 {% endif %}
 </dl>

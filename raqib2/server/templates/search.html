@@ -14,7 +14,7 @@
 <label>{{ w.SEARCH_FIELDS["words"] }} <input name="words" value="{{ fields.get("words", "") }}" maxlength="200" autocomplete="off" spellcheck="false"></label>
 {{ opens("others", others_open) }}
 <summary>{{ w.SEARCH_OTHERS }}</summary>
-<div class="others">
+<div class="more-filters">
 <label>{{ w.SEARCH_FIELDS["rule"] }} <input name="rule" value="{{ fields.get("rule", "") }}" maxlength="48" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SEARCH_FIELDS["technique"] }} <input name="technique" value="{{ fields.get("technique", "") }}" maxlength="9" autocomplete="off" spellcheck="false"></label>
 <label>{{ w.SEARCH_FIELDS["broken"] }} <select name="broken"><option value="">{{ w.SEARCH_ANY }}</option>{% for k, label in w.SEARCH_BROKEN.items() %}<option value="{{ k }}"{% if fields.get("broken") == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>

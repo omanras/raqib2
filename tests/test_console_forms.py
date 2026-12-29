@@ -420,7 +420,7 @@ ACTS = {
     ("sign_in_code.html", ""): Act(leads=web.LANDING),
     # the lists
     ("fleet.html", "asks"): Act(shows='value="alpha"', q="alpha"),
-    ("timeline.html", "asks"): Act(shows=words.TIMELINE_JUMPS_READ, hours="24"),
+    ("timeline.html", "asks"): Act(shows=words.TIMELINE_HELD, hours="24"),
     ("search.html", ""): Act(shows=words.SEARCH_LINES, endpoint="alpha-endpoint.example"),
     ("search.html", "next"): Act(shows=words.SEARCH_LINES),
     ("reports.html", "asks"): Act(shows=words.REPORT_FILE, kind="alarms", first=DAY, last=DAY),

@@ -2987,6 +2987,7 @@ class Console:
         afters = {part: seq_param(request, part) for part in ("lines", "findings", "notes", "acts")}
         ref = request.query_params.get("runs", "") if request.method == "GET" else ""
         afters["runs"] = ref if RUN_REF.match(ref) else None
+        afters["collected"] = seq_param(request, "place")   # ADR-0029 AE-4: of the lines of the collection asked for
         parts = {part: self.store.case_part(seat.tenant, number, part, after=afters[part], limit=PAGE + 1)
                  for part in ("lines", "findings", "runs", "notes", "acts")}
         more = {}
@@ -3002,8 +3003,9 @@ class Console:
         given = None
         asked = seq_param(request, "collection") if request.method == "GET" else None
         if asked is not None and any(r["number"] == asked for r in collections):   # decision 18: paged at a page
-            rows = self.store.collected(seat.tenant, number, asked, after=seq_param(request, "place"), limit=PAGE + 1)
+            rows = self.store.collected(seat.tenant, number, asked, after=afters["collected"], limit=PAGE + 1)
             given = {"number": asked, "rows": [collected_shown(r) for r in rows[:PAGE]],
+                     "here": "/case?" + urllib.parse.urlencode({"n": number, "collection": asked}),
                      "more": "/case?" + urllib.parse.urlencode({"n": number, "collection": asked,
                                                                "place": rows[PAGE - 1]["place"]})
                      if len(rows) > PAGE else None}
