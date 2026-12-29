@@ -3,6 +3,48 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.31.0 - 2026-12-29
+
+What is new (ADR-0029 Amendments AD to AF; D-24):
+- The pages of Investigate are made anew, in the one shape of the pages before them: Search, Cases, a case,
+  Reports and the timeline. Nothing that any of them does is changed: no act, address, method, guard, right or
+  field of a form, and no read of the store.
+- Search: the span and the filters reached for first stand in sight, the others in one closed part that is open
+  where one of them is set. Above the lines found the page says what was asked and how many rows were read; the
+  lines are shown as the Alerts list shows them, each with a way to its endpoint's lines and its timeline. Where
+  nothing is found the page says so of what this server holds, and not of what happened on an endpoint. The form
+  no longer runs past the edge of a narrow screen. A search is posted, as before, so that what is searched for
+  never stands in an address.
+- A case: its name, state, maker and counts at the head; then its kept lines, the server's own findings, its
+  runs, its notes, its collections, its acts in the record, the export, and closing it, last and apart. Each act
+  is a closed part - adding a note, asking an endpoint, the export, closing - opened by the answer that refuses
+  it. What an archive proves and does not is in "About this page"; what the export does and its bounds stay
+  beside it.
+- Cases: the list first, open cases before closed among the rows a page holds; making a case a closed part
+  beneath it. Reports and the timeline: a head that says the zone or whose span it is; the rest as it was.
+- Mended, sentences that were not true past the end of a list or on a search's next page.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (8a8bc98), both
+  ways: 2898 passed on SQLite; with PostgreSQL in three parts (T-3) 1433, 1067 and 1376 passed, 3876 in all; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts, and those of GitHub's machines on the branch's last commit.
+- Two builder commits, each read by a fresh reader that ran nothing. The first review found the forms, the
+  guard, the reads and the tenants sound, and one must: a rule of the stylesheet made for Search that also
+  reached a report's row of "others", on Reports and on the provider's reports; with it, three things that had
+  left sight on a case's rows, and two sentences of what the export does. The second review found them mended
+  and no must.
+- The Table ran the console on the rig and, in a browser, with the scratch console's own made-up accounts:
+  looked at Search (empty, with lines found, with none found), Cases, a case, Reports with a report shown and an
+  endpoint's timeline at 1366 and at 420 - nothing ran past the edge, where on 0.30.0 Search ran 140 past it at
+  420; read where each form is sent; searched for a word and found it in no address; added a note to a case; had
+  an export refused under a password that was not right - the refusal at the head, the export's part open, the
+  password nowhere in the page.
+- NOT measured: a report past 200 rows, a collection and its lines, a closed case, and a case that holds lines,
+  in a browser; a line of the largest size on a case's page; the pages in any browser but the rig's Chromium, in
+  dark colours, on paper or by a reader for the blind; any of it by a person who investigates; the provider's
+  reports in a browser; an install of this number on a real machine.
+
 ## 0.30.0 - 2026-12-28
 
 What is new (ADR-0029 Amendments AA to AC; D-24):

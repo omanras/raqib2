@@ -5176,3 +5176,58 @@ INSTALLATION_STANDING_UNREAD = "The settings kept by this console could not be r
 def installation_at(listen, origin):
     """AA-7: where the console is reached now: the address it listens on, and the proxy it stands behind."""
     return listen if origin is None else "%s, behind the proxy at %s" % (listen, origin)
+
+
+# --- the pages of Investigate (ADR-0029 Amendment AD) ---------------------------------------------------------
+# AD-2: Search
+SEARCH_FORM = "What to search for"
+SEARCH_OTHERS = "More filters"
+SEARCH_ASKED = "What was asked"
+SEARCH_SAYS = "This says what this server holds, not what happened on an endpoint."
+SEARCH_ROWS_NONE_OLDER = ("No row of this span older than those this search read before holds what was searched "
+                          "for.")
+KEPT_READ = "What was read of it"
+CASE_ADD_ACT = "Add what this page shows"
+
+
+def search_sections(source, adding):
+    """AD-1, AD-2: the sections of a search that was made: what it found, by its source, and - where the page
+    offers it - the adding of it to a case."""
+    return (("found", SEARCH_LINES if source == "lines" else SEARCH_FINDINGS),) + (
+        (("add", CASE_ADD),) if adding else ())
+
+
+# AD-3: Cases
+CASES_OPEN, CASES_CLOSED = "Open", "Closed"
+CASES_MAKE_AT = "One is made beneath this list:"
+CASES_PAST = "This organisation holds no case older than the place this page's address names."
+CASE_HOLDS = "What it holds"
+
+
+def cases_sections(may):
+    return (("cases", TITLES["cases"]),) + ((("make", CASE_MAKE),) if may else ())
+
+
+# AD-4: a case, its sections in the order a person works it; the last is the act that ends it, or, once it is
+# closed, the one that begins another from it, for who may do it
+CASE_SECTIONS = (("lines", CASE_ITEMS_LINES), ("findings", CASE_ITEMS_FINDINGS), ("runs", CASE_ITEMS_RUNS),
+                 ("notes", CASE_NOTES), ("collections", COLLECT_TITLE), ("acts", CASE_ACTS),
+                 ("export", CASE_EXPORT))
+CASE_LAST = {"open": ("close", CASE_CLOSE), "closed": ("anew", CASE_ANEW)}
+CASE_ARCHIVE_SAID = "Of what an archive holds, and what it does not:"
+CASE_ITEMS_NONE_PAST = "None past the place this page's address names."
+
+
+def case_sections(state, may):
+    return CASE_SECTIONS + ((CASE_LAST[state],) if may else ())
+
+
+# AD-5: Reports; AD-6: the timeline
+REPORT_CUT_BY = "Its days are cut by"
+TIMELINE_HELD = "What the server holds of it"
+TIMELINE_NO_ROW = ("The server holds no row of this endpoint in this span; read it beside what is said of the "
+                   "server's timer, above.")
+
+
+def timeline_sections(adding):
+    return (("held", TIMELINE_HELD),) + ((("add", CASE_ADD),) if adding else ())

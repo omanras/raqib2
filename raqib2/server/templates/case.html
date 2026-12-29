@@ -1,120 +1,170 @@
 {% extends "base.html" %}
-{% from "parts.html" import events, server_findings, guard, does %}
+{% from "parts.html" import field, guard, does, head, opens, links, line_heads, line_row, server_heads, server_row %}
+{% macro nothing(part, back=none) %}<p>{% if onward_of[part] %}{{ w.CASE_ITEMS_NONE_PAST }} <a href="{{ back or here }}">{{ w.GROUP_FIRST }}</a>{% else %}{{ w.CASE_ITEMS_NONE }}{% endif %}</p>{% endmacro %}
+{% macro further(part) %}{% if more[part] %}<p class="pager"><a href="{{ more[part] }}">{{ w.CASE_MORE }}</a></p>{% endif %}{% endmacro %}
+{% macro of_case(act) %}
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="case" value="{{ case.number }}">
+{% if act %}<input type="hidden" name="act" value="{{ act }}">{% endif %}
+{% endmacro %}
 {% block body %}
-<dl class="about">
-<dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ case.number }}</dd>
-<dt>{{ w.CASE_NAME }}</dt><dd class="text">{{ case.name }}</dd>
-<dt>{{ w.CASE_STATE }}</dt><dd><span class="state state-{{ case.state }}">{{ w.STATES[case.state] }}</span></dd>
-<dt>{{ w.CASE_MADE }}</dt><dd><span class="time">{{ case.made|when }}</span> {{ case.maker }}</dd>
-{% if not refused and case.closed %}<dt>{{ w.CASE_CLOSED_AT }}</dt><dd><span class="time">{{ case.closed|when }}</span> {{ case.closer }}</dd>{% endif %}
-{% if not refused and case.source %}<dt>{{ w.CASE_SOURCE }}</dt><dd><a href="/case?n={{ case.source }}">{{ case.source }}</a></dd>{% endif %}
-<dt>{{ w.CASE_LINES }}</dt><dd class="num">{{ case.lines }}</dd>
-<dt>{{ w.CASE_FINDINGS }}</dt><dd class="num">{{ case.findings }}</dd>
-<dt>{{ w.CASE_RUNS }}</dt><dd class="num">{{ case.runs }}</dd>
-<dt>{{ w.CASE_SIZE }}</dt><dd class="num">{{ case.size }}</dd>
-<dt>{{ w.CASE_NOTES }}</dt><dd class="num">{{ case.notes }}</dd>
+<section class="at-once" aria-labelledby="name">
+<div class="list-head">
+<h2 id="name" title="{{ w.CASE_NAME }}">{{ case.name }}</h2>
+</div>
+<dl class="glance-row">
+<div>{{ field(w.CASE_NUMBER) }}<dd>{{ case.number }}</dd></div>
+<div>{{ field(w.CASE_STATE) }}<dd><span class="state state-{{ case.state }}">{{ w.STATES[case.state] }}</span></dd></div>
+<div>{{ field(w.CASE_MADE) }}<dd>{{ case.made|when }} <span class="also"><span class="label">{{ w.CASE_BY }}</span> {{ case.maker }}</span></dd></div>
+{% if not refused and case.closed %}
+<div>{{ field(w.CASE_CLOSED_AT) }}<dd>{{ case.closed|when }} <span class="also"><span class="label">{{ w.CASE_BY }}</span> {{ case.closer }}</span></dd></div>
+{% endif %}
+{% if not refused and case.source %}
+<div>{{ field(w.CASE_SOURCE) }}<dd><a href="/case?n={{ case.source }}">{{ case.source }}</a></dd></div>
+{% endif %}
 </dl>
+<dl class="glance-row counted">
+<div>{{ field(w.CASE_LINES) }}<dd>{{ case.lines }}</dd></div>
+<div>{{ field(w.CASE_FINDINGS) }}<dd>{{ case.findings }}</dd></div>
+<div>{{ field(w.CASE_RUNS) }}<dd>{{ case.runs }}</dd></div>
+<div>{{ field(w.CASE_NOTES) }}<dd>{{ case.notes }}</dd></div>
+<div>{{ field(w.CASE_SIZE) }}<dd>{{ case.size }}</dd></div>
+</dl>
+</section>
 {% if not refused %}
-{% if rows is not none %}
-<h2>{{ w.CASE_ITEMS_LINES }}</h2>
-{% if rows.lines %}{{ events(rows.lines, w, True) }}{% if more.lines %}<p><a href="{{ more.lines }}">{{ w.CASE_MORE }}</a></p>{% endif %}{% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endif %}
-<h2>{{ w.CASE_ITEMS_FINDINGS }}</h2>
-{% if rows.findings %}{{ server_findings(rows.findings, w, True) }}{% if more.findings %}<p><a href="{{ more.findings }}">{{ w.CASE_MORE }}</a></p>{% endif %}{% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endif %}
-<h2>{{ w.CASE_ITEMS_RUNS }}</h2>
+{{ links(sections, w) }}
+<section class="part" id="lines" aria-labelledby="lines-head">
+{{ head(sections, "lines") }}
+{% if rows.lines %}
+<div class="fleet-list">
+<table class="fleet alerts from-endpoints" aria-labelledby="lines-head">
+{{ line_heads(w) }}
+<tbody>
+{% for r in rows.lines %}
+{{ line_row(r, w, case=True) }}
+{% endfor %}
+</tbody>
+</table>
+</div>
+{{ further("lines") }}
+{% else %}
+{{ nothing("lines") }}
+{% endif %}
+</section>
+<section class="part" id="findings" aria-labelledby="findings-head">
+{{ head(sections, "findings") }}
+{% if rows.findings %}
+<div class="fleet-list">
+<table class="fleet alerts from-server" aria-labelledby="findings-head">
+{{ server_heads(w) }}
+<tbody>
+{% for r in rows.findings %}
+{{ server_row(r, w) }}
+{% endfor %}
+</tbody>
+</table>
+</div>
+{{ further("findings") }}
+{% else %}
+{{ nothing("findings") }}
+{% endif %}
+</section>
+<section class="part" id="runs" aria-labelledby="runs-head">
+{{ head(sections, "runs") }}
 {% if rows.runs %}
-<table class="events runs">
+<div class="fleet-list">
+<table class="fleet own case-runs" aria-labelledby="runs-head">
 <thead><tr><th scope="col">{{ w.ENDPOINT }}</th><th scope="col">{{ w.RUN }}</th><th scope="col">{{ w.BEGUN }}</th><th scope="col">{{ w.RUN_COUNTED }}</th><th scope="col">{{ w.HELD_WHOLE }}</th><th scope="col">{{ w.ONLY_COUNTED }}</th><th scope="col">{{ w.CHAIN_VALUE }}</th></tr></thead>
 <tbody>
 {% for r in rows.runs %}
-<tr><td>{{ r.endpoint }}</td><td class="mono">{{ r.run }}</td><td class="time">{{ r.begun|when }}</td><td class="num">{{ r.count }}</td>
-{% if r.whole is none %}<td colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>{% else %}<td class="num">{{ r.whole }}</td><td class="num">{{ r.counted }}</td><td class="mono">{{ r.chain or r.unproven }}</td>{% endif %}</tr>
+<tr><td data-label="{{ w.ENDPOINT }}">{{ r.endpoint }}</td><td data-label="{{ w.RUN }}" class="mono">{{ r.run|sent }}</td><td data-label="{{ w.BEGUN }}">{{ r.begun|when }}</td><td data-label="{{ w.RUN_COUNTED }}">{{ r.count }}</td>
+{% if r.whole is none %}
+<td data-label="{{ w.HELD_WHOLE }}" colspan="3" class="quiet">{{ w.NOT_KEPT }}</td>
+{% else %}
+<td data-label="{{ w.HELD_WHOLE }}">{{ r.whole }}</td><td data-label="{{ w.ONLY_COUNTED }}">{{ r.counted }}</td><td data-label="{{ w.CHAIN_VALUE }}" class="mono">{{ r.chain or r.unproven }}</td>
+{% endif %}
+</tr>
 {% endfor %}
 </tbody>
 </table>
-{% if more.runs %}<p><a href="{{ more.runs }}">{{ w.CASE_MORE }}</a></p>{% endif %}
-{% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endif %}
-<h2>{{ w.CASE_NOTES }}</h2>
+</div>
+{{ further("runs") }}
+{% else %}
+{{ nothing("runs") }}
+{% endif %}
+</section>
+<section class="part" id="notes" aria-labelledby="notes-head">
+{{ head(sections, "notes") }}
 {% for note in rows.notes %}
 <div class="note"><span class="label">{{ note.n }}</span> <span class="time">{{ note.at|when }}</span> {{ note.who }}<pre class="text">{{ note.text }}</pre></div>
-{% else %}<p class="notice calm">{{ w.CASE_ITEMS_NONE }}</p>{% endfor %}
-{% if more.notes %}<p><a href="{{ more.notes }}">{{ w.CASE_MORE }}</a></p>{% endif %}
-<h2>{{ w.CASE_ACTS }}</h2>
-<p class="aside">{{ w.CASE_MANIFEST_SAID }}</p>
-<table class="events acts">
-<thead><tr><th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.AT_SERVER }}</th><th scope="col">{{ w.CASE_BY }}</th><th scope="col">{{ w.WHAT }}</th><th scope="col">{{ w.CASE_EXPORT_NUMBER }}</th><th scope="col">{{ w.CASE_ARCHIVE_BYTES }}</th><th scope="col">{{ w.CASE_MANIFEST }}</th></tr></thead>
-<tbody>
-{% for a in rows.acts %}
-<tr><td class="num">{{ a.record_seq }}</td><td class="time">{{ a.at|when }}</td><td>{{ a.who }}</td><td>{{ a.kind }}</td><td class="num">{{ a.export or "" }}</td><td class="num">{{ a.size or "" }}</td><td class="mono">{{ a.digest or "" }}</td></tr>
+{% else %}
+{{ nothing("notes") }}
 {% endfor %}
-</tbody>
-</table>
-{% if more.acts %}<p><a href="{{ more.acts }}">{{ w.CASE_MORE }}</a></p>{% endif %}
-<h2>{{ w.COLLECT_TITLE }}</h2>
-<p class="aside">{{ w.COLLECT_PERSON_TOLD }}</p>
-<ul class="aside">{% for said in w.COLLECT_RESIDUAL %}<li>{{ said }}</li>{% endfor %}</ul>
+{{ further("notes") }}
+{% if may and case.state == "open" %}
+{{ opens("note", refused_act == "note") }}
+<summary>{{ w.CASE_NOTE }}</summary>
+<form method="post" action="/case" class="stack">
+{{ of_case("note") }}
+<label>{{ w.CASE_NOTE_FIELD }}<textarea name="note" rows="4" maxlength="4000" required></textarea></label>
+<button type="submit">{{ w.CASE_NOTE_DO }}</button>
+</form>
+</details>
+{% endif %}
+</section>
+<section class="part" id="collections" aria-labelledby="collections-head">
+{{ head(sections, "collections") }}
 {% for k in collections %}
 <div class="collection">
-<dl class="about">
-<dt>{{ w.CASE_NUMBER }}</dt><dd class="num">{{ k.number }}</dd>
-<dt>{{ w.ENDPOINT }}</dt><dd>{{ k.endpoint }}</dd>
-<dt>{{ w.CASE_BY }}</dt><dd><span class="time">{{ k.asked|when }}</span> {{ k.asker }}</dd>
-<dt>{{ w.COLLECT_SPAN }}</dt><dd><span class="time">{{ k.since|when }}</span> - <span class="time">{{ k.until|when }}</span></dd>
-<dt>{{ w.CASE_STATE }}</dt><dd><span class="state">{{ k.state_said }}</span></dd>
-<dt>{{ w.COLLECT_COUNTS }}</dt><dd class="num">{{ k.lines }} / {{ k.backlog_lines }} / {{ k.size }} / {{ k.digests }}</dd>
-<dt>{{ w.COLLECT_PROOF_TITLE }}</dt><dd>{{ k.proof_said or w.COLLECT_IN_HAND }}</dd>
+<h3>{{ k.number }} - {{ k.endpoint }}</h3>
+<div class="held">
+<dl class="facts">
+{{ field(w.CASE_STATE) }}<dd><span class="state">{{ k.state_said }}</span></dd>
+{{ field(w.COLLECT_SPAN) }}<dd>{{ k.since|when }} - {{ k.until|when }}</dd>
+{{ field(w.CASE_BY) }}<dd>{{ k.asked|when }} {{ k.asker }}</dd>
+{{ field(w.COLLECT_COUNTS) }}<dd>{{ k.lines }} / {{ k.backlog_lines }} / {{ k.size }} / {{ k.digests }}</dd>
+{{ field(w.COLLECT_PROOF_TITLE) }}<dd>{{ k.proof_said or w.COLLECT_IN_HAND }}</dd>
 </dl>
+</div>
 {% if k.said_words %}<ul class="notice alarm">{% for said in k.said_words %}<li>{{ said }}</li>{% endfor %}</ul>{% endif %}
 <p><a href="/case?n={{ case.number }}&amp;collection={{ k.number }}">{{ w.COLLECT_LINES_TITLE }}</a></p>
 {% if k.open and may_withdraw %}
 <form method="post" action="/case" class="withdrawing">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="case" value="{{ case.number }}">
-<input type="hidden" name="act" value="withdraw">
+{{ of_case("withdraw") }}
 <input type="hidden" name="collection" value="{{ k.number }}">
 <button type="submit">{{ w.COLLECT_WITHDRAW_DO }}</button>
 </form>
 {% endif %}
 </div>
-{% else %}<p class="notice calm">{{ w.COLLECT_NONE_YET }}</p>{% endfor %}
+{% else %}
+<p>{{ w.COLLECT_NONE_YET }}</p>
+{% endfor %}
 {% if given %}
-<h2>{{ w.COLLECT_LINES_TITLE }} {{ given.number }}</h2>
-<p class="aside">{{ w.COLLECT_LINES_SAID }}</p>
-<table class="events collected">
+<h3 id="collected">{{ w.COLLECT_LINES_TITLE }} {{ given.number }}</h3>
+<p>{{ w.COLLECT_LINES_SAID }}</p>
+{% if given.rows %}
+<div class="fleet-list">
+<table class="fleet own collected" aria-labelledby="collected">
 <thead><tr><th scope="col">{{ w.COLLECT_PLACE }}</th><th scope="col">{{ w.COLLECT_TIME }}</th><th scope="col">{{ w.COLLECT_KIND }}</th><th scope="col">{{ w.COLLECT_COUNTED }}</th><th scope="col">{{ w.COLLECT_LINE }}</th></tr></thead>
 <tbody>
 {% for r in given.rows %}
-<tr><td class="num">{{ r.place }}</td><td class="time">{{ r.time|when(w.COLLECT_NOT_READ) }}</td><td>{{ r.kind or w.COLLECT_NOT_READ }}</td><td>{% if r.counted %}{{ w.COLLECT_WAS_COUNTED }}{% else %}{{ w.COLLECT_NOT_COUNTED }}{% endif %}</td><td><pre class="text">{{ r.text }}</pre></td></tr>
+<tr><td data-label="{{ w.COLLECT_PLACE }}">{{ r.place }}</td><td data-label="{{ w.COLLECT_TIME }}">{{ r.time|when(w.COLLECT_NOT_READ) }}</td><td data-label="{{ w.COLLECT_KIND }}">{{ r.kind or w.COLLECT_NOT_READ }}</td><td data-label="{{ w.COLLECT_COUNTED }}">{% if r.counted %}{{ w.COLLECT_WAS_COUNTED }}{% else %}{{ w.COLLECT_NOT_COUNTED }}{% endif %}</td><td data-label="{{ w.COLLECT_LINE }}"><pre class="text">{{ r.text }}</pre></td></tr>
 {% endfor %}
 </tbody>
 </table>
-{% if given.more %}<p><a href="{{ given.more }}">{{ w.CASE_MORE }}</a></p>{% endif %}
+</div>
+{% else %}
+{{ nothing("collected", given.here) }}
 {% endif %}
-{% endif %}
-<h2>{{ w.CASE_EXPORT }}</h2>
-<p class="aside">{% if case.state == "closed" %}{{ w.CASE_EXPORT_FINAL }}{% else %}{{ w.CASE_EXPORT_OPEN }}{% endif %}</p>
-<p class="aside">{{ w.ARCHIVE_NOT_SIGNED }}</p>
-<ul class="aside">{% for said in w.ARCHIVE_HOLDS_NOT %}<li>{{ said }}</li>{% endfor %}</ul>
-<p class="aside">{{ w.ARCHIVE_CAN_SAID }}</p>
-<ul class="aside">{% for said in w.ARCHIVE_CAN %}<li>{{ said }}</li>{% endfor %}</ul>
-<p class="aside">{{ w.ARCHIVE_CANNOT_SAID }}</p>
-<ul class="aside">{% for said in w.ARCHIVE_CANNOT %}<li>{{ said }}</li>{% endfor %}</ul>
-<p class="aside">{{ w.ARCHIVE_VERIFY }}</p>
-<p class="aside">{{ w.CASE_EXPORT_BOUNDS }}</p>
-{% if export %}
-<form method="post" action="/case/export" class="guarded">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="case" value="{{ case.number }}">
-{{ guard(w, not seat.provider, provider=seat.provider) }}
-{{ does(w.CASE_EXPORT_SAID, w.CASE_EXPORT_DO) }}
-</form>
+{% if given.more %}<p class="pager"><a href="{{ given.more }}">{{ w.CASE_MORE }}</a></p>{% endif %}
 {% endif %}
 {% if may_collect %}
-<form method="post" action="/case" class="guarded collecting">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="case" value="{{ case.number }}">
-<input type="hidden" name="act" value="collect">
-<h2>{{ w.COLLECT_ASK }}</h2>
-<p class="aside">{{ w.COLLECT_ASK_SAID }}</p>
+{{ opens("collect", refused_act == "collect") }}
+<summary>{{ w.COLLECT_ASK }}</summary>
+<p>{{ w.COLLECT_ASK_SAID }}</p>
+<p>{{ w.COLLECT_PERSON_TOLD }}</p>
+<form method="post" action="/case" class="stack">
+{{ of_case("collect") }}
 <label>{{ w.ENDPOINT }} <input name="endpoint" maxlength="200" required autocomplete="off"></label>
 <label>{{ w.COLLECT_SINCE }} ({{ w.time_ways(offset_now()) }}) <input name="since" maxlength="40" required autocomplete="off"></label>
 <label>{{ w.COLLECT_UNTIL }} <input name="until" maxlength="40" required autocomplete="off"></label>
@@ -122,40 +172,83 @@
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["case.collect"], w.COLLECT_ASK_DO) }}
 </form>
+</details>
 {% endif %}
-{% if may and case.state == "open" %}
-<form method="post" action="/case" class="noting">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="case" value="{{ case.number }}">
-<input type="hidden" name="act" value="note">
-<h2>{{ w.CASE_NOTE }}</h2>
-<label>{{ w.CASE_NOTE_FIELD }}<textarea name="note" rows="4" maxlength="4000" required></textarea></label>
-<button type="submit">{{ w.CASE_NOTE_DO }}</button>
+</section>
+<section class="part" id="acts" aria-labelledby="acts-head">
+{{ head(sections, "acts") }}
+{% if rows.acts %}
+<div class="fleet-list">
+<table class="fleet own case-acts" aria-labelledby="acts-head">
+<thead><tr><th scope="col">{{ w.SEQ }}</th><th scope="col">{{ w.AT_SERVER }}</th><th scope="col">{{ w.CASE_BY }}</th><th scope="col">{{ w.WHAT }}</th><th scope="col">{{ w.CASE_EXPORT_NUMBER }}</th><th scope="col">{{ w.CASE_ARCHIVE_BYTES }}</th><th scope="col">{{ w.CASE_MANIFEST }}</th></tr></thead>
+<tbody>
+{% for a in rows.acts %}
+<tr><td data-label="{{ w.SEQ }}">{{ a.record_seq }}</td><td data-label="{{ w.AT_SERVER }}">{{ a.at|when }}</td><td data-label="{{ w.CASE_BY }}">{{ a.who }}</td><td data-label="{{ w.WHAT }}">{{ a.kind }}</td><td data-label="{{ w.CASE_EXPORT_NUMBER }}">{{ a.export or "" }}</td><td data-label="{{ w.CASE_ARCHIVE_BYTES }}">{{ a.size or "" }}</td><td data-label="{{ w.CASE_MANIFEST }}" class="mono">{{ a.digest or "" }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{{ further("acts") }}
+{% else %}
+{{ nothing("acts") }}
+{% endif %}
+</section>
+<section class="part" id="export" aria-labelledby="export-head">
+{{ head(sections, "export") }}
+<p>{% if case.state == "closed" %}{{ w.CASE_EXPORT_FINAL }}{% else %}{{ w.CASE_EXPORT_OPEN }}{% endif %} {{ w.ARCHIVE_NOT_SIGNED }}</p>
+<p>{{ w.CASE_EXPORT_BOUNDS }}</p>
+<p>{{ w.CASE_MANIFEST_SAID }}</p>
+{% if export %}
+{{ opens("export", refused_act == "export") }}
+<summary>{{ w.CASE_EXPORT }}</summary>
+<form method="post" action="/case/export" class="stack">
+{{ of_case(none) }}
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.CASE_EXPORT_SAID, w.CASE_EXPORT_DO) }}
 </form>
-<form method="post" action="/case" class="closing">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="case" value="{{ case.number }}">
-<input type="hidden" name="act" value="close">
+</details>
+{% endif %}
+</section>
+{% if may and case.state == "open" %}
+<section class="part apart" id="close" aria-labelledby="close-head">
+{{ head(sections, "close") }}
+<p>{{ w.CASE_CLOSE_ASK }}</p>
+{{ opens("close", refused_act == "close") }}
+<summary>{{ w.CASE_CLOSE }}</summary>
+<form method="post" action="/case" class="stack">
+{{ of_case("close") }}
 {% if confirm %}<input type="hidden" name="confirm" value="{{ confirm }}">{% endif %}
-<h2>{{ w.CASE_CLOSE }}</h2>
-<p class="aside">{{ w.CASE_CLOSE_ASK }}</p>
 <button type="submit">{{ w.CASE_CLOSE_DO }}</button>
 </form>
-{% endif %}
-{% if may and case.state == "closed" %}
-<form method="post" action="/case" class="anew">
-<input type="hidden" name="form" value="{{ seat.form }}">
-<input type="hidden" name="case" value="{{ case.number }}">
-<input type="hidden" name="act" value="anew">
-<h2>{{ w.CASE_ANEW }}</h2>
+</details>
+</section>
+{% elif may %}
+<section class="part" id="anew" aria-labelledby="anew-head">
+{{ head(sections, "anew") }}
+{{ opens("anew", refused_act == "anew") }}
+<summary>{{ w.CASE_ANEW }}</summary>
+<form method="post" action="/case" class="stack">
+{{ of_case("anew") }}
 <label>{{ w.CASE_NAME }} <input name="name" maxlength="200" required autocomplete="off"></label>
 <button type="submit">{{ w.CASE_ANEW_DO }}</button>
 </form>
+</details>
+</section>
 {% endif %}
 {% endif %}
 {% endblock %}
 {% block about %}
 {% if not refused %}
 <p class="aside">{{ w.CASE_READ }} {{ w.CASE_CHOSEN }} {{ w.CASE_BOUNDS }}</p>
+<p class="aside">{{ w.COLLECT_TITLE }}:</p>
+{% if not may_collect %}<p class="aside">{{ w.COLLECT_PERSON_TOLD }}</p>{% endif %}
+<ul class="aside">{% for said in w.COLLECT_RESIDUAL %}<li>{{ said }}</li>{% endfor %}</ul>
+<p class="aside">{{ w.CASE_ARCHIVE_SAID }}</p>
+<ul class="aside">{% for said in w.ARCHIVE_HOLDS_NOT %}<li>{{ said }}</li>{% endfor %}</ul>
+<p class="aside">{{ w.ARCHIVE_CAN_SAID }}</p>
+<ul class="aside">{% for said in w.ARCHIVE_CAN %}<li>{{ said }}</li>{% endfor %}</ul>
+<p class="aside">{{ w.ARCHIVE_CANNOT_SAID }}</p>
+<ul class="aside">{% for said in w.ARCHIVE_CANNOT %}<li>{{ said }}</li>{% endfor %}</ul>
+<p class="aside">{{ w.ARCHIVE_VERIFY }}</p>
 {% endif %}
 {% endblock %}

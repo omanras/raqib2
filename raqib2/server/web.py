@@ -2842,13 +2842,14 @@ class Console:
         typed = span_typed(request.query_params, hours, problem)
         values = {"endpoint_name": name, "endpoint_href": "/endpoint?" + urllib.parse.urlencode({"name": name}),
                   "offered": TIMELINE_HOURS, "hours": hours, "since": typed["since"], "until": typed["until"],
-                  "rows": None, "bounded": [], "span": None, "timer": None, "quiet": False, "adding": None}
+                  "rows": None, "bounded": [], "span": None, "timer": None, "quiet": False, "adding": None,
+                  "sections": ()}   # ADR-0029 AD-6: none, where nothing was read
         if problem:
             return self.page("timeline.html", seat, "timeline", 400, message=problem, tone="alarm", **values)
         got = self.store.timeline(seat.tenant, name, since, until, limit=store.TIMELINE_MOST)
         if got is None:
             raise HTTPException(404)
-        rows = timeline_rows(got, since)
+        rows = timeline_rows(got, since, seconds(now()))
         refused = self.reading_written(seat, words.record_timeline(name, since, until, len(rows)))
         if refused:
             return self.page("timeline.html", seat, "timeline", 429, message=refused, tone="alarm", **values)
@@ -2857,6 +2858,7 @@ class Console:
             r["seq"] for r in got["findings"] + got["absences"]], runs=[r["run"] for r in got["runs"]])
         values.update(rows=rows, span=Told(words.span_said, Kept(since), Kept(until)), timer=timer,
                       quiet=not rows and timer is None,
+                      sections=words.timeline_sections(values["adding"] and values["adding"]["kinds"]),
                       bounded=[words.timeline_bounded(source, store.TIMELINE_MOST)
                                for source in ("lines", "findings", "absences", "runs") if got["bounded"][source]])
         return self.page("timeline.html", seat, "timeline", **values)
@@ -2886,14 +2888,16 @@ class Console:
         searched for (A-7: refused past the record's bound). A next page, sealed at the opening, writes none."""
         page = {"offered": SEARCH_HOURS, "fields": {}, "hours": SPAN_DEFAULT, "since": "", "until": "", "got": None,
                 "rows": [], "next": None, "span": None, "bounded": None, "kinds_lines": store.LINE_KINDS,
-                "kinds_server": store.FINDING_KINDS, "levels": store.LEVELS, "unread": store.FIELDS, "adding": None}
+                "kinds_server": store.FINDING_KINDS, "levels": store.LEVELS, "unread": store.FIELDS, "adding": None,
+                "sections": (), "asked_for": [], "others_open": False, "onward": False}   # ADR-0029 AD-2
         if request.method != "POST":
             return self.page("search.html", seat, "search", **page)   # the form alone: nothing searched, nothing read
         self.check_post(request, form, seat.form)
         values, kept, wrong = search_values(form)
         since, until, hours, problem = span_of(form, SEARCH_HOURS, store.SEARCH_DAYS)
         typed = span_typed(form, hours, problem)
-        page.update(fields=kept, hours=hours, since=typed["since"], until=typed["until"])
+        page.update(fields=kept, hours=hours, since=typed["since"], until=typed["until"],
+                    others_open=any(k in SEARCH_MORE for k in list(kept) + wrong))
         if wrong or problem:
             return self.page("search.html", seat, "search", 400, message=words.search_wrong(wrong) if wrong
                              else problem, tone="alarm", **page)
@@ -2907,8 +2911,9 @@ class Console:
             got = self.store.search_fleet(seat.tenant, since, until, before=before, limit=PAGE, **values)
         except store.StoreError:
             return self.page("search.html", seat, "search", 400, message=words.SEARCH_REFUSED, tone="alarm", **page)
-        rows = [line_shown(r) for r in got["rows"]] if got["source"] == "lines" else [
-            finding_shown(r) for r in got["rows"]]
+        t = seconds(now())
+        rows = [line_shown(r, t) for r in got["rows"]] if got["source"] == "lines" else [
+            server_shown(r, t) for r in got["rows"]]
         if not sealed:
             refused = self.reading_written(seat, words.record_search(
                 got["source"], [(k, v) for k, v in canon if k in SEARCH_PARAMS and k != "words"], since, until,
@@ -2920,7 +2925,9 @@ class Console:
                 ("before", got["next"]), ("sealed", stamp),                 # the seal is of the instants it names
                 ("seal", self.page_seal(seat, canon, got["next"], stamp))]
         page["adding"] = self.adding(seat, None, **{got["source"]: [r["seq"] for r in got["rows"]]})
-        page.update(got=got, rows=rows, span=Told(words.span_said, Kept(since), Kept(until)),
+        page.update(got=got, rows=rows, asked_for=search_asked(kept), onward=before is not None,
+                    sections=words.search_sections(got["source"], page["adding"] and page["adding"]["kinds"]),
+                    span=Told(words.span_said, Kept(since), Kept(until)),
                     bounded=Told(words.search_bounded, got["read"], Kept(got["reached"])) if got["bounded"] else None)
         return self.page("search.html", seat, "search", **page)
 
@@ -2952,23 +2959,35 @@ class Console:
                 number = self.store.case_make(seat.tenant, name, now(), seat.account,
                                               lambda n: words.record_case_made(n, name))
                 message = words.case_made(number)
-        before = seq_param(request, "before")
+        return self.cases_page(seat, status, may, seq_param(request, "before"), message, tone,
+                               "make" if status != 200 else None)
+
+    def cases_page(self, seat, status, may, before, message, tone, refused_act=None):
+        """ADR-0029 AD-3: the list of the cases, read as before - the newest first, a page at a time - and shown with
+        those open before those closed: of the page's own rows alone, whose head says so where it does not hold them
+        all (whole). Where the next page begins is the last row's as it was read, never as it is shown."""
         rows = self.store.cases(seat.tenant, before=before, limit=PAGE + 1)
         more, rows = len(rows) > PAGE, rows[:PAGE]
         older = "/cases?" + urllib.parse.urlencode({"before": rows[-1]["number"]}) if more else None
+        rows = sorted(rows, key=lambda r: r["state"] != store.CASE_OPEN)   # each state's newest first, as read
+        opened = sum(1 for r in rows if r["state"] == store.CASE_OPEN)
         return self.page("cases.html", seat, "cases", status, rows=rows, may=may, older=older, message=message,
-                         tone=tone)
+                         tone=tone, paged=before is not None, whole=before is None and not more,
+                         counted_open=opened, counted_closed=len(rows) - opened, refused_act=refused_act,
+                         sections=words.cases_sections(may))
 
-    def case_view(self, request, seat, number, message=None, tone="calm", status=200, confirm=None):
+    def case_view(self, request, seat, number, message=None, tone="calm", status=200, confirm=None, act=None):
         """ADR-0017 decisions 1, 7, 9, 10: one case - its items, notes and acts with each export's manifest's digest,
         and the forms of its acts for a role that may. Showing it is a reading: one line of the record, under the
-        hour's bound (ADR-0016 A-7); past it nothing of the case is shown."""
+        hour's bound (ADR-0016 A-7); past it nothing of the case is shown. ADR-0029 AD-4: act, the act this answers:
+        its part stands open where the act was refused, or asks to be confirmed."""
         held = self.store.case(seat.tenant, number)
         if held is None:
             raise HTTPException(404)
         afters = {part: seq_param(request, part) for part in ("lines", "findings", "notes", "acts")}
         ref = request.query_params.get("runs", "") if request.method == "GET" else ""
         afters["runs"] = ref if RUN_REF.match(ref) else None
+        afters["collected"] = seq_param(request, "place")   # ADR-0029 AE-4: of the lines of the collection asked for
         parts = {part: self.store.case_part(seat.tenant, number, part, after=afters[part], limit=PAGE + 1)
                  for part in ("lines", "findings", "runs", "notes", "acts")}
         more = {}
@@ -2979,13 +2998,14 @@ class Console:
             parts[part] = rows[:PAGE]
         values = {"case": held, "may": seat.role in CAN["case_set"], "export": seat.role in CAN["case_export"],
                   "confirm": confirm, "rows": None, "more": more, "here": "/case?" + urllib.parse.urlencode({"n": number}),
-                  "refused": False}
+                  "refused": False, "refused_act": act if status != 200 else None}
         collections = [collection_shown(r) for r in self.store.collections(seat.tenant, number)]   # ADR-0021
         given = None
         asked = seq_param(request, "collection") if request.method == "GET" else None
         if asked is not None and any(r["number"] == asked for r in collections):   # decision 18: paged at a page
-            rows = self.store.collected(seat.tenant, number, asked, after=seq_param(request, "place"), limit=PAGE + 1)
+            rows = self.store.collected(seat.tenant, number, asked, after=afters["collected"], limit=PAGE + 1)
             given = {"number": asked, "rows": [collected_shown(r) for r in rows[:PAGE]],
+                     "here": "/case?" + urllib.parse.urlencode({"n": number, "collection": asked}),
                      "more": "/case?" + urllib.parse.urlencode({"n": number, "collection": asked,
                                                                "place": rows[PAGE - 1]["place"]})
                      if len(rows) > PAGE else None}
@@ -2996,12 +3016,15 @@ class Console:
             values.update(may=False, export=False, case={k: held[k] for k in LISTED_OF_A_CASE}, refused=True)
             return self.page("case.html", seat, "case", 429, message=Told(said_together, message, refused),
                              tone="alarm", **values)
-        values["rows"] = {"lines": [shown_(r) for r in parts["lines"]],
-                          "findings": [finding_shown(r) for r in parts["findings"]],
+        t = seconds(now())
+        values["rows"] = {"lines": [shown_(r, t) for r in parts["lines"]],
+                          "findings": [server_shown(r, t) for r in parts["findings"]],
                           "runs": [dict(run_shown(r), endpoint=r["endpoint"]) for r in parts["runs"]],
                           "notes": parts["notes"], "acts": parts["acts"]}
         values.update(collections=collections, given=given, may_collect=seat.role in CAN["collect_ask"] and (
-            held["state"] == store.CASE_OPEN), may_withdraw=seat.role in CAN["collect_withdraw"])
+            held["state"] == store.CASE_OPEN), may_withdraw=seat.role in CAN["collect_withdraw"],
+            sections=words.case_sections(held["state"], values["may"]),
+            onward_of={part: after is not None for part, after in afters.items()})   # its "None." is of that place on
         return self.page("case.html", seat, "case", status, message=message, tone=tone, **values)
 
     def case_number(self, request, form):
@@ -3033,25 +3056,26 @@ class Console:
             if act == "note":
                 text = field(form, "note", store.NOTE_MOST)
                 if not store._note_fits(text):
-                    return self.case_view(request, seat, number, words.CASE_NOTE_WRONG, "alarm", 400)
+                    return self.case_view(request, seat, number, words.CASE_NOTE_WRONG, "alarm", 400, act=act)
                 try:
                     self.store.case_note(seat.tenant, number, text, at, seat.account,
                                          lambda n, digest: words.record_case_noted(number, name, n, digest))
                 except store.Bound as exc:   # A-4 (F-8): a case's notes are bounded
-                    return self.case_view(request, seat, number, words.case_bound(exc.what, exc.most), "alarm", 400)
+                    return self.case_view(request, seat, number, words.case_bound(exc.what, exc.most), "alarm", 400,
+                                          act=act)
                 return self.case_view(request, seat, number, words.CASE_NOTED)
             if act == "close":
                 if held["state"] != store.CASE_OPEN:
                     raise store.Closed("closed")
                 if not self.confirmed(form, seat, "case_close", str(number), 0):
                     return self.case_view(request, seat, number, words.CASE_CLOSE_ASK, "alarm", 409, confirm=(
-                        self.confirm_value(seat, "case_close", str(number), 0)))
+                        self.confirm_value(seat, "case_close", str(number), 0)), act=act)
                 self.store.case_close(seat.tenant, number, at, seat.account, words.record_case_closed(number, name),
                                       said=words.record_collection)   # ADR-0021: its collections in hand end
                 return self.case_view(request, seat, number, words.CASE_CLOSED_SAID)
             new_name = field(form, "name", store.NAME)
             if not store._case_name_fits(new_name) or new_name != new_name.strip():   # A-6
-                return self.case_view(request, seat, number, words.CASE_NAME_WRONG, "alarm", 400)
+                return self.case_view(request, seat, number, words.CASE_NAME_WRONG, "alarm", 400, act=act)
             if held["state"] != store.CASE_CLOSED:
                 return self.case_view(request, seat, number, words.CASE_ANEW_ONLY_CLOSED, "alarm", 400)
             new = self.store.case_anew(seat.tenant, number, new_name, at, seat.account,
@@ -3085,29 +3109,30 @@ class Console:
             return self.case_view(request, seat, number, words.COLLECT_WITHDRAWN_DONE)
         refused = self.guarded(request, seat, form)
         if refused:
-            return self.case_view(request, seat, number, refused[0], "alarm", refused[1])
+            return self.case_view(request, seat, number, refused[0], "alarm", refused[1], act=act)
         at = now()
         since, until = typed_time(field(form, "since", TIME_MOST)), typed_time(field(form, "until", TIME_MOST))
         t = store.millis(at)
         if since is None or until is None or not (
                 t - store.COLLECT_BACK_DAYS * store.DAY <= store.millis(since) < store.millis(until) <= t
                 and store.millis(until) - store.millis(since) <= store.COLLECT_SPAN_HOURS * store.HOUR):
-            return self.case_view(request, seat, number, words.COLLECT_SPAN_WRONG, "alarm", 400)
+            return self.case_view(request, seat, number, words.COLLECT_SPAN_WRONG, "alarm", 400, act=act)
         reason = field(form, "reason", 4 * store.COLLECT_REASON_MOST)
         if not store.reason_fits(reason):
-            return self.case_view(request, seat, number, words.COLLECT_REASON_WRONG, "alarm", 400)
+            return self.case_view(request, seat, number, words.COLLECT_REASON_WRONG, "alarm", 400, act=act)
         endpoint = field(form, "endpoint", store.NAME)
         if name_problem(endpoint) is not None:
-            return self.case_view(request, seat, number, words.COLLECT_ENDPOINT_WRONG, "alarm", 400)
+            return self.case_view(request, seat, number, words.COLLECT_ENDPOINT_WRONG, "alarm", 400, act=act)
         try:
             row = self.store.collection_ask(seat.tenant, number, endpoint, since, until, at, seat.account, reason,
                                             secrets.token_hex(16), words.record_collection)
         except store.Unknown:
-            return self.case_view(request, seat, number, words.COLLECT_ENDPOINT_WRONG, "alarm", 404)
+            return self.case_view(request, seat, number, words.COLLECT_ENDPOINT_WRONG, "alarm", 404, act=act)
         except store.Closed:
             return self.case_view(request, seat, number, words.CASE_CLOSED_TAKES_NOTHING, "alarm", 400)
         except store.Bound as exc:
-            return self.case_view(request, seat, number, words.collect_bound(exc.what, exc.most), "alarm", 400)
+            return self.case_view(request, seat, number, words.collect_bound(exc.what, exc.most), "alarm", 400,
+                                  act=act)
         return self.case_view(request, seat, number, words.COLLECT_ASKED_DONE if row["state"] == store.COLLECT_WAITING
                               else words.COLLECT_ASKED_ENDED)
 
@@ -3122,10 +3147,7 @@ class Console:
         number = self.case_number(request, form)
         held = self.store.case(seat.tenant, number) if number is not None else None
         if held is None:   # A-4 (F-7): said as not held, with the list as it is - never as an organisation with none
-            rows = self.store.cases(seat.tenant, limit=PAGE + 1)
-            older = "/cases?" + urllib.parse.urlencode({"before": rows[PAGE - 1]["number"]}) if len(rows) > PAGE else None
-            return self.page("cases.html", seat, "cases", 404, rows=rows[:PAGE], may=True, older=older,
-                             message=words.CASE_NOT_HELD, tone="alarm")
+            return self.cases_page(seat, 404, True, None, words.CASE_NOT_HELD, "alarm")
         given = {}
         for kind, form_of_one in (("lines", SEQ), ("findings", SEQ), ("runs", store.RUN_ID)):
             text = field(form, kind, store.CASE_ADD_MOST * 66)
@@ -3169,12 +3191,12 @@ class Console:
             raise HTTPException(404)
         refused = self.guarded(request, seat, form)
         if refused:
-            return self.case_view(request, seat, number, refused[0], "alarm", refused[1])
+            return self.case_view(request, seat, number, refused[0], "alarm", refused[1], act="export")
         name = held["name"]
         if not self.exporting.acquire(blocking=False):
             self.store.case_refused(seat.tenant, number, now(), seat.account, words.record_case_refused(
                 number, name, "busy", case.EXPORTS_AT_ONCE))
-            return self.case_view(request, seat, number, words.CASE_EXPORT_BUSY, "alarm", 503)
+            return self.case_view(request, seat, number, words.CASE_EXPORT_BUSY, "alarm", 503, act="export")
         try:
             at = now()
             try:
@@ -3182,7 +3204,8 @@ class Console:
             except case.Past as exc:
                 self.store.case_refused(seat.tenant, number, now(), seat.account, words.record_case_refused(
                     number, name, exc.what, exc.most))
-                return self.case_view(request, seat, number, words.case_export_past(exc.what, exc.most), "alarm", 413)
+                return self.case_view(request, seat, number, words.case_export_past(exc.what, exc.most), "alarm", 413,
+                                      act="export")
             try:
                 self.store.case_exported(seat.tenant, number, got["export"], at, seat.account,
                                          words.record_case_exported(number, name, got["export"], got["state"],
@@ -3191,7 +3214,8 @@ class Console:
                                                                     got["manifest"], got["size"]),
                                          got["manifest"], got["size"])
             except store.Conflict as exc:
-                return self.case_view(request, seat, number, not_known(exc, words.CASE_EXPORT_RACE), "alarm", 409)
+                return self.case_view(request, seat, number, not_known(exc, words.CASE_EXPORT_RACE), "alarm", 409,
+                                      act="export")
         finally:
             self.exporting.release()
         return Response(got["data"], media_type="application/zip", headers={   # A-5: no digest in a header
@@ -5976,7 +6000,7 @@ def alert_shown(row, t):
     return dict(got, hole=got["kind"] == "hole", happened=happened, brief=label_of(happened) or words.no_summary(),
                 word=word, other=other, said_severity=severity_said(got),
                 kind_said=label_of(got["kind"]) or words.KIND_NONE,
-                ago=words.since_ago(words.ago_short(t - seconds(row["received"]))),
+                ago=ago_of(row["received"], t) or "",   # AD-4: a time that is none is shown as it is kept
                 open=endpoint_at(row["endpoint"], LINES_AT, before=row["seq"] + 1))
 
 
@@ -6123,7 +6147,7 @@ def server_shown(row, t):
     """ADR-0029 O-4: what the Alerts list shows of one of the server's own findings: finding_shown(), its kind
     in a plain word, whether it wears a mark, how long ago, and how often its endpoint reports."""
     return dict(finding_shown(row), plain=words.server_plain(row["kind"]), marked=server_marked(row),
-                ago=words.since_ago(words.ago_short(t - seconds(row["at"]))),
+                ago=ago_of(row["at"], t) or "",
                 every=words.beat_said(row["beat"]) if row["beat"] else "")
 
 
@@ -6410,6 +6434,19 @@ SEARCH_FITS = {   # ADR-0016 decision 3: each field's form - a fixed list, an ex
     "unread": lambda v: v in store.FIELDS}
 
 
+# ADR-0029 AD-2: the filters that stand in the search's one closed part, open where any of them is set or refused
+SEARCH_MORE = ("rule", "technique", "broken", "program", "unread")
+
+
+def search_asked(kept_):
+    """ADR-0029 AD-2: the filters in force of a search, [(its field's name, what was asked of it)]: a choice of a
+    fixed list in that list's words, any other as the form gives it back in its field (search_values: only what fits
+    it). The page escapes them."""
+    said = {"kind": lambda v: words.finding_kind(v) if v in store.FINDING_KINDS else v,
+            "broken": words.SEARCH_BROKEN.get, "unread": words.UNREAD_FIELDS.get}
+    return [(words.SEARCH_FIELDS[k], said.get(k, str)(kept_[k])) for k in SEARCH_PARAMS if k in kept_]
+
+
 def search_values(q):
     """ADR-0016 decision 3: the search's fields of a posted form (A-8: never of an address) - (the values for the
     store, those shown again in the form, the names of the fields refused). A value that does not fit its field, or
@@ -6463,15 +6500,17 @@ def collected_shown(row):
             "time": row["engine_time"], "kind": row["kind"], "counted": bool(row["counted"])}
 
 
-def shown_(row):
-    """ADR-0017: a kept line of a case as a page shows it (shown()), with who added it and when."""
-    return dict(shown(row), added=row["added"], adder=row["adder"])
+def shown_(row, t):
+    """ADR-0017: a kept line of a case as a page shows it - ADR-0029 AD-4: as the Alerts list does (alert_shown())
+    - with who added it and when."""
+    return dict(alert_shown(row, t), added=row["added"], adder=row["adder"])
 
 
-def line_shown(row):
+def line_shown(row, t):
     """ADR-0016 decisions 1 and 6: a kept line as the timeline and the search show it - its fields read from the line
-    at the view, and beside them the five things kept of it (read False: none is held for it, said so)."""
-    out = shown(row)
+    at the view, and beside them the five things kept of it (read False: none is held for it, said so). ADR-0029
+    AD-2, AD-6: as the Alerts list shows a line (alert_shown())."""
+    out = alert_shown(row, t)
     out.update({"read": row["read"], "read_rule": row["rule_id"], "read_level": row["level"],
                 "read_techniques": store.techniques_of(row["techniques"]), "read_time": row["engine_time"],
                 "read_program": row["program"], "jump": None,
@@ -6479,12 +6518,14 @@ def line_shown(row):
     return out
 
 
-def timeline_rows(got, since):
+def timeline_rows(got, since, t=None):
     """ADR-0016 decision 2: one list, newest first, of what store.timeline() read - each source kept in its own order
     (the kept lines in the order the server received them) and merged by the server's time: the kept lines, an
     engine's own time that ran back inside its run said as a jump of the endpoint's clock; the server's findings of
-    the endpoint; its absences; each run as begun; and the times the endpoint was not heard, rows of their own."""
-    lines = [dict(line_shown(r), source="line", at=r["received"]) for r in got["lines"]]
+    the endpoint; its absences; each run as begun; and the times the endpoint was not heard, rows of their own.
+    ADR-0029 AD-6: each with how long ago it was (t: the page's own clock, in seconds)."""
+    t = seconds(now()) if t is None else t
+    lines = [dict(line_shown(r, t), source="line", at=r["received"]) for r in got["lines"]]
     last = {}
     for row, raw in zip(reversed(lines), reversed(got["lines"])):   # in the order received, by instants (A-2)
         when = raw["engine_time"]
@@ -6495,7 +6536,7 @@ def timeline_rows(got, since):
         if held is not None and store.millis(when) < store.millis(held):
             row["jump"] = Told(words.clock_jumped, Kept(held))
         last[raw["run_key"]] = when
-    findings = [dict(finding_shown(r), source="finding", at=r["at"]) for r in got["findings"]]
+    findings = [dict(server_shown(r, t), source="finding", at=r["at"]) for r in got["findings"]]
     absences = [dict(finding_shown(r), source="absence", at=r["at"]) for r in got["absences"]]
     runs = []
     for r in got["runs"]:
@@ -6525,7 +6566,8 @@ def timeline_rows(got, since):
                          "said": Told(words.silent_unknown if unknown else words.silent_open,
                                       Kept(open_["heard"] or open_["at"]))})
     silences.sort(key=lambda r: r["at"], reverse=True)
-    return list(heapq.merge(lines, findings, absences, runs, silences, key=lambda r: r["at"], reverse=True))
+    return [dict(r, ago=ago_of(r["at"], t) or "") for r in heapq.merge(
+        lines, findings, absences, runs, silences, key=lambda r: r["at"], reverse=True)]
 
 
 class Guard:

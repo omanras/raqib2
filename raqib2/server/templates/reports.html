@@ -1,7 +1,11 @@
 {% extends "base.html" %}
+{% from "parts.html" import field %}
 {% from "report_tables.html" import tables %}
 {% block body %}
-<p class="aside">{{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }}</p>
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
+<dl class="glance-row">
+<div>{{ field(w.REPORT_CUT_BY) }}<dd>{{ told(w.time_said, time.zone, time.week, time.at|kept, time.by) }}</dd></div>
+</dl>
 <form method="get" action="{{ action }}" class="span">
 <label>{{ w.REPORT_KIND }} <select name="kind">{% for k in kinds %}<option value="{{ k }}"{% if k == kind %} selected{% endif %}>{{ w.REPORT_KINDS[k] }}</option>{% endfor %}</select></label>
 <label>{{ w.REPORT_GRAIN }} <select name="grain">{% for g in grains %}<option value="{{ g }}"{% if g == grain %} selected{% endif %}>{{ w.REPORT_GRAINS[g] }}</option>{% endfor %}</select></label>
@@ -9,7 +13,9 @@
 <label>{{ w.REPORT_LAST }} <input name="last" value="{{ last }}" maxlength="10" placeholder="{{ w.REPORT_DAYS_FORM }}"></label>
 <button type="submit">{{ w.REPORT_SHOW }}</button>
 </form>
+</section>
 {% if got %}
+<section class="part" id="report" aria-label="{{ got.title }}">
 <form method="post" action="{{ file_action }}" class="span">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="kind" value="{{ got.kind }}">
@@ -19,6 +25,7 @@
 <button type="submit">{{ w.REPORT_FILE }}</button>
 </form>
 {{ tables(got, w) }}
+</section>
 {% endif %}
 {% endblock %}
 {% block about %}

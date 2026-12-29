@@ -1,11 +1,11 @@
-# HANDOFF - none open  (0.30.0 on main: the pages of administration; 2026-12-28)
+# HANDOFF - none open  (0.31.0 on main: the pages of Investigate; 2026-12-29)
 
 Task: none on main. Do not build here.
 
 Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.30.0: the console's new frame, its Overview, the first run, Add machines, the Endpoints and
-    Alerts lists, an endpoint's page, the forms of every guarded act, Groups and policies, and the pages
-    of administration (Accounts, Settings, Outputs, the Activity record, the installation).
+  - main is 0.31.0: in the new shape are the frame, Overview, first run, Add machines, Endpoints,
+    Alerts, an endpoint, Groups and policies, the pages of administration, and Search, Cases, a case,
+    Reports and the timeline.
   - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
     first. On the rig the PostgreSQL way is run in three parts (T-3).
   - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
@@ -14,10 +14,11 @@ Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says
     names failed once each.
 
 Next, under D-17, in this order:
-  1. The console anew, ADR-0029: the pages of Investigate (Search, Cases, a case, Reports, the timeline)
-     and the provider's pages; then the old names outside the pages. A ruling on a review adds nothing
-     (Z-1), and names no road the Table has not read (AC-1).
-  2. One task with the store in its scope: Z-4, N-1, AB-8, AC-2, AC-3.
+  1. The console anew, ADR-0029: the provider's pages; a person's own pages (password, second
+     factor); the pages before a session; the glossary; then the old names outside the pages. A
+     ruling on a review adds nothing (Z-1), and names no road, method or field the Table has not
+     read (AC-1, AE-6).
+  2. One task with the store in its scope: Z-4, N-1, AB-8, AC-2, AC-3, and what AE-7 and AF carry.
   3. What docs/ROADMAP.md still holds.
 
 Scope:

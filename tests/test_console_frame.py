@@ -375,7 +375,7 @@ MOVED = {   # each page's fixed opening paragraphs, whole, as words.py holds the
                 "OUTPUT_KEY_SAID", "OUTPUT_RECORD_SAID"),
     "/settings": ("SETTINGS_INTRO",), "/record": ("RECORD_INTRO",), "/installation": ("INSTALLATION_INTRO",),
     "/second-factor": ("FACTOR_INTRO",), "/password": ("PASSWORD_INTRO",)}
-AS_WELL = {("/case?n=1", "CASE_CHOSEN")}   # and among what an archive does not hold, beside its export
+AS_WELL = set()   # ADR-0029 AD-4: what an archive does not hold, a case's own sentence among it, stands there too
 IN_SIGHT = {   # ADR-0029 C-2: what an act does, in sight: the words brought back, and the act they stand before
     "/password": ("PASSWORD_ENDS", '<form method="post" action="/password"'),
     "/installation": ("INSTALLATION_LOCKS", '<form method="post" action="/installation"'),
