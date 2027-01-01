@@ -190,6 +190,8 @@ def test_the_stylesheet_holds_the_five_tables_and_what_stands_apart():
     text = css()
     for rule in (r"\.acts\.apart \{ margin-top", r"\.own\.kept \{ display: table; width: 100%; min-width: 0",
                  r"\.own\.accounts th:nth-child\(2\) \{ width: 9rem",
+                 r"\.own\.accounts th:nth-child\(4\) \{ width: 9rem",
+                 r"\.own\.accounts th:nth-child\(5\) \{ width: 11rem",
                  r"\.own\.record th:nth-child\(1\) \{ width: 15\.2rem",
                  r"\.own\.read-tokens th:nth-child\(4\), \.own\.read-tokens th:nth-child\(5\) \{ width: 17rem"):
         assert re.search(rule, text), rule
@@ -232,9 +234,9 @@ def test_an_account_is_a_row_and_each_act_a_closed_part_with_the_fields_it_had(a
     cells = [[said(cell) for cell in re.findall(r"<td [^>]*>(.*?)</td>", row, re.S)] for row in rows[:-1]]
     assert cells == [
         ["alpha-admin More Made (server's clock) %s Made by alpha-admin" % EXACT, "administrator",
-         "by password", "End its sessions"],
+         "by password", "Off", "End its sessions"],
         ["by-provider More Made (server's clock) %s Made by alpha-admin" % EXACT, "analyst",
-         "by the provider as person@sign-in.example (not yet bound)", "End its sessions"]]
+         "by the provider as person@sign-in.example (not yet bound)", "Off", "End its sessions"]]
     assert acts(section(text, "accounts")) == []   # the row's own button alone
     assert acts(section(text, "add")) == [
         ("add", False, "Add an account that signs in by password",
@@ -280,6 +282,56 @@ def test_a_refused_act_of_each_page_opens_its_own_part_alone(alpha, tmp_path, mo
     assert (ended.status_code, wrong.status_code) == (400, 400)   # a row's own act has no part to open
     assert [act for act, open_, _h, _f in acts(ended.text) if open_] == []
     assert [act for act, open_, _h, _f in acts(wrong.text) if open_] == ["time"]
+
+
+
+def rows_of(text, key):
+    """The rows of a section's table: {the name it begins with: {a column's head: what its cell says}}."""
+    table = section(text, key).split("<tbody>")[1].split("</tbody>")[0]
+    rows = [{html.unescape(head): said(cell) for head, cell in re.findall(
+        r'<td data-label="([^"]*)"[^>]*>(.*?)</td>', row, re.S)} for row in table.split("</tr>")[:-1]]
+    return {next(iter(row.values())).split(" ")[0]: row for row in rows}
+
+
+def test_an_account_s_row_says_its_own_second_factor_to_each_role_that_reads_it(alpha):  # noqa: F811
+    """AI-2: on, off, off again; and a key made and not yet confirmed is not on. Never in words said to the reader."""
+    s, tenant, c, now = alpha["store"], alpha["tenant"], alpha["client"], alpha["clock"]
+    for name in ("b-with", "c-waiting"):
+        add_account(s, tenant, name, "analyst")
+        s.factor_begin(tenant, name, fx.SEALED_KEY, now())
+    s.factor_confirm(tenant, "b-with", 1, ["%064x" % n for n in range(store.SPARE_CODES)], now(), WHO)
+    for who in (c, reader(alpha)):
+        text = page(who, "/accounts")
+        found = {name: row["Second factor"] for name, row in rows_of(text, "accounts").items()}
+        assert dict({"alpha-auditor": "Off"}, **found) == {"alpha-admin": "Off", "alpha-auditor": "Off",
+                                                           "b-with": "On", "c-waiting": "Off"}
+        assert words.FACTOR_ON not in text and words.FACTOR_OFF not in text and fx.SEALED_KEY not in text
+    s.factor_off(tenant, "b-with", now(), WHO)
+    assert rows_of(page(c, "/accounts"), "accounts")["b-with"]["Second factor"] == "Off"
+
+
+def test_a_new_account_s_role_opens_on_none_and_none_chosen_makes_no_account(alpha):  # noqa: F811
+    """AI-4: in both forms that add an account, as a browser sends them; the field of changing a role is as it was."""
+    s, tenant, c = alpha["store"], alpha["tenant"], alpha["client"]
+    text = page(c, "/accounts")
+    roles = "".join('<option value="%s">%s</option>' % (role, words.ROLES[role]) for role in store.ROLES)
+    none = '<select name="role" required><option value="">Choose a role</option>'
+    for key, act, wanted in (("add", "add", none + roles), ("add", "provider", none + roles),
+                             ("change", "role", '<select name="role">' + roles)):
+        (part,) = re.findall(r'<details class="opens" id="act-%s".*?</details>' % act, section(text, key), re.S)
+        assert re.findall(r"<select.*?</select>", part, re.S) == [wanted + "</select>"], act
+    typed = {"name": "new-one", "mine": PASSWORD, "code": ""}
+    for act, more in (("add", {"password": PASSWORD, "again": PASSWORD}),
+                      ("provider", {"act": "provider", "provider_name": "person@sign-in.example"})):
+        for role in ({"role": ""}, {}, {"role": "owner"}):   # none chosen; no such field; one that is not of the list
+            got = c.post("/accounts", data=dict(typed, form=form_of(c.get("/accounts")), **more, **role))
+            assert got.status_code == 400 and s.account(tenant, "new-one") is None, (act, role)
+            assert '<p class="notice alarm answer" role="status">%s</p>' % escaped(words.ROLE_WRONG) in got.text
+            assert [one for one, open_, _head, _fields in acts(got.text) if open_] == [act]
+            assert "owner" not in got.text and "new-one" not in got.text
+        got = c.post("/accounts", data=dict(typed, form=form_of(c.get("/accounts")), role="auditor", **more))
+        assert got.status_code == 200 and s.account(tenant, "new-one")["role"] == "auditor"
+        s.account_remove(tenant, "new-one", alpha["clock"](), ("alpha-admin", lambda got: "removed"))
 
 
 # --- AA-4: Settings ---
@@ -921,5 +973,49 @@ def test_nothing_of_a_second_customer_stands_on_a_page_of_the_first(url, clock, 
         text = page(op, "/provider/record")   # the installation's own record, in the same shape
         assert [head for _key, head in sections(text)] == SECTIONS["/record"] and "beta-only" not in text
         assert [head for _key, head in sections(page(op, "/installation"))] == SECTIONS["/installation"]
+    finally:
+        s.close()
+
+
+# --- AI-5: one endpoint is said as one ---
+
+def test_each_sentence_that_counts_the_endpoints_says_one_as_one_and_more_and_none_as_before():
+    judged, lost = words.TRUST_SELF_JUDGED, ["a.example"]
+    until = "%s enrolled will not hear this console until %s is given the new trust - "
+    each = "- and %s will be shown silent. "
+    there = "%s it there and nowhere else. A new address leaves %s silent until it is given the new one on"
+    for say, one, more in (
+            (lambda n: words.pair_silence(n, judged, lost),
+             ["The " + until % ("1 endpoint", "it"), each % "it" + "Nothing"],
+             ["The " + until % ("%d endpoints", "each"), each % "each" + "Nothing"]),
+            (lambda n: words.silence_before(n, judged),
+             ["the " + until % ("1 endpoint", "it"), each % "it" + "The"],
+             ["the " + until % ("%d endpoints", "each"), each % "each" + "The"]),
+            (words.address_held, ["the 1 endpoint enrolled " + there % ("reaches", "it")],
+             ["the %d endpoints enrolled " + there % ("reach", "each of them")]),
+            (lambda n: words.trust_change_asks(n, "store"),
+             ["The 1 endpoint enrolled keeps what it was given when it was installed; every certificate after"],
+             ["The %d endpoints enrolled keep what they were given when each was installed; every certificate after"]),
+            (lambda n: words.pair_silence_behind(n, True),
+             ["the certificate the 1 endpoint and every browser are served"],
+             ["the certificate the %d endpoints and every browser are served"]),
+            (words.trust_let_go_asks, ["A trust kept is let go: the 1 endpoint enrolled may hold it, and"],
+             ["A trust kept is let go: the %d endpoints enrolled may hold it, and"])):
+        for part in one:
+            assert part in say(1), part
+        assert "1 endpoints" not in say(1)
+        for n in (0, 2, 21):
+            for part in more:
+                assert (part % n if "%d" in part else part) in say(n), (n, part)
+
+
+@pytest.mark.parametrize("count", (0, 1, 2))
+def test_the_page_of_the_installation_says_one_endpoint_as_one(url, tmp_path, clock, count):  # noqa: F811
+    s, _application, c = installed(url, tmp_path, clock, endpoints=count)
+    try:
+        text = page(c, "/installation")
+        said_ = "the 1 endpoint enrolled" if count == 1 else "the %d endpoints enrolled" % count
+        assert said_ + (" reaches it" if count == 1 else " reach it") in section(text, "address")
+        assert "1 endpoints" not in text and (said_ + " will not hear this console") in section(text, "pair")
     finally:
         s.close()

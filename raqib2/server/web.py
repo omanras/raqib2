@@ -702,6 +702,14 @@ def name_param(request, name):
     return value if name_problem(value) is None else None
 
 
+def place_asked(request, form):
+    """ADR-0029 AI-1: (the search, the place) the provider's page is read with - its address's, and on a POST those of
+    the act's own form, which the page it was sent from wrote there - each judged alike: None where it is no name."""
+    given = request.query_params if form is None else form
+    q, after = (value if isinstance(value, str) else "" for value in (given.get("q"), given.get("after")))
+    return tuple(value if name_problem(value) is None else None for value in (q.strip(), after))
+
+
 class Seat:
     """Who a request is, as bind() found it: the tenant it is bound to, the organisation's name, the account and
     its role, its session's value against forged posts, and its session's digest."""
@@ -4006,7 +4014,8 @@ class Console:
         adding a customer, making or withdrawing its code (A-6); a new operator's code, removing an operator or
         resetting its second factor (A-2); entering a customer and leaving it (A-1). Each act in a record.
         opened (ADR-0029 AG-2): (the act asked, the customer it named) - where the answer refuses it, its own closed
-        part stands open, a customer's act in that customer's part alone."""
+        part stands open, a customer's act in that customer's part alone. AI-1: an act's answer reads the page the act
+        was sent from, by the search and the place its form carries."""
         at = now()
         message, tone, status, made = None, "calm", 200, None
         if said is not None:
@@ -4026,15 +4035,15 @@ class Console:
             if store.TENANT_ID.match(customer):   # ADR-0023 F-5: by the row's state first, whatever this console holds
                 removed = self.store.customer(customer)
                 if removed is not None and removed["state"] in store.REMOVED:
-                    return self.provider_page(request, None, seat, opened=opened,
+                    return self.provider_page(request, form, seat, opened=opened,
                                               said=(words.CUSTOMER_REMOVED, "alarm", 409))
             try:
                 held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
             except store.NotServed:   # ADR-0023 decisions 4, 6: no act of a customer whose store is not served
-                return self.provider_page(request, None, seat, opened=opened,
+                return self.provider_page(request, form, seat, opened=opened,
                                           said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
             except store.Busy:   # decision 6: nor of one whose store is busy - refused in words
-                return self.provider_page(request, None, seat, opened=opened,
+                return self.provider_page(request, form, seat, opened=opened,
                                           said=(words.CUSTOMER_BUSY, "alarm", 503))
             if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
@@ -4186,9 +4195,8 @@ class Console:
         codes_skip = page_param(request, "codes")   # C-7: the codes are paged
         codes = [dict(c, state=operator_code_state(c, at), mark=c["digest"][:MARK])
                  for c in self.store.operator_codes(limit=PAGE + 1, skip=codes_skip)]
-        q = request.query_params.get("q", "").strip()
-        q = q if q and name_problem(q) is None else None
-        listed = self.store.directory(after=name_param(request, "after"), limit=PROVIDER_PAGE + 1, search=q)
+        q, place = place_asked(request, form)
+        listed = self.store.directory(after=place, limit=PROVIDER_PAGE + 1, search=q)
         more, listed = len(listed) > PROVIDER_PAGE, listed[:PROVIDER_PAGE]
         rows = []
 
@@ -4232,16 +4240,17 @@ class Console:
         except store.StoreError:
             destroyed, destroyed_said = [], words.DESTROYED_UNREAD
         seen = [r for r in rows if r["served"] is None]
+        operators = self.store.operators(limit=PAGE)
         refused_act, refused_of = opened if opened is not None and status != 200 else (None, None)
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
                          # ADR-0029 AG-2: counted over the rows read here alone; whole: they are all of them
                          tally={"listed": len(rows), "read": len(seen), "alarmed": sum(r["alarmed"] for r in seen),
                                 "silent": sum(r["silent"] > 0 for r in seen)},
-                         whole=name_param(request, "after") is None and q is None and not more,
+                         whole=place is None and q is None and not more, after_given=place or "",
                          sections=words.PROVIDER_SECTIONS, refused_act=refused_act, refused_of=refused_of,
                          owed=owed, findings=findings, destroyed=destroyed, destroyed_said=destroyed_said,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms
-                         operators=self.store.operators(limit=PAGE), message=message, tone=tone,
+                         operators=operators, operators_most=len(operators) >= PAGE, message=message, tone=tone,
                          codes=codes[:PAGE], codes_more="/provider?" + urllib.parse.urlencode(
                              {"codes": codes_skip + PAGE}) if len(codes) > PAGE else None)
 

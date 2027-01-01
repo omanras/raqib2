@@ -265,6 +265,7 @@ class Browser:
             elif kind == "select":
                 value = given.pop(name, f["chosen"])
                 assert value in f["options"], (form.mark, name, value, f["options"])
+                assert value or not f["required"], (form.mark, name, "none of its choices is made")
                 sent.append((name, value))
             else:
                 value = given.pop(name, f["value"])   # what a browser would refuse to send is not sent here
@@ -456,8 +457,8 @@ ACTS = {
     ("group.html", "remove"): Act(words.group_removed("lab anew"), reason=WHY),
     # the accounts, a person's own
     ("accounts.html", "end"): Act(words.SESSIONS_ENDED),
-    ("accounts.html", ""): Act(words.ACCOUNT_ADDED, name="alpha-new", password=NEW, again=NEW),
-    ("accounts.html", "provider"): Act(words.ACCOUNT_PROVIDER_ADDED, name="alpha-by-provider",
+    ("accounts.html", ""): Act(words.ACCOUNT_ADDED, name="alpha-new", role="administrator", password=NEW, again=NEW),
+    ("accounts.html", "provider"): Act(words.ACCOUNT_PROVIDER_ADDED, name="alpha-by-provider", role="administrator",
                                        provider_name="person@sign-in.example"),
     ("accounts.html", "unbind"): Act(words.ACCOUNT_UNBOUND, name="alpha-by-provider"),
     ("accounts.html", "way"): Act(words.BREAK_GLASS_DONE, name="alpha-second", glass=True),

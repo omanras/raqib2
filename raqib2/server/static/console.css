@@ -722,7 +722,8 @@ form.searched label { min-width: 0; max-width: 100%; }
 .own.history th:nth-child(2) { width: 17rem; }   /* a whole time in the table's own size */
 .own.history th:nth-child(4) { width: 8rem; }
 .own.accounts th:nth-child(2) { width: 9rem; }
-.own.accounts th:nth-child(4) { width: 11rem; }
+.own.accounts th:nth-child(4) { width: 9rem; }
+.own.accounts th:nth-child(5) { width: 11rem; }
 .own.read-tokens th:nth-child(2) { width: 11rem; }
 .own.read-tokens th:nth-child(4), .own.read-tokens th:nth-child(5) { width: 17rem; }   /* a whole time in the table's own size */
 /* AA-7: the trusts kept: two columns, which stand at every width, so it is a table at each and stands in no list */

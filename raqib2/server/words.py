@@ -549,6 +549,7 @@ OWN_PASSWORD_WRONG = "Your own password, or your code, is not right; nothing was
 ACCOUNTS_READ_ONLY = "Only an administrator adds an account; this role reads the page and changes nothing."
 ACCOUNT_ADDED = "The account was added, and the act is in the record."
 ACCOUNT_HELD = "An account of that name is held already; nothing was changed."
+ROLE_CHOOSE = "Choose a role"   # ADR-0029 AI-4
 ROLE_WRONG = "A role is one of administrator, analyst and auditor."
 NAME_WRONG = "A name of 1 to 200 characters, with no control character."
 PASSWORDS_DIFFER = "The two passwords are not the same."
@@ -896,6 +897,13 @@ FACTOR_INTRO = ("A second factor: a code of six digits that an authenticator mak
                 "(RFC 6238). With it on, signing in and every act that asks your own password ask the code too.")
 FACTOR_ON = "Your second factor is on."
 FACTOR_OFF = "Your second factor is off."
+
+
+def factor_held(on):
+    """ADR-0029 AI-2, AI-3: of an account or an operator in a list, under "Second factor": not said to the reader."""
+    return "On" if on else "Off"
+
+
 FACTOR_MUST = "A second factor is required of you before any other page of the console: turn it on here."
 FACTOR_BEGIN = "Make a key"
 FACTOR_KEY_SAYS = ("Your key is made, and shown this once. Give it to your authenticator, as text or as the address "
@@ -2126,12 +2134,14 @@ def pair_reached_not_named(name):
 
 
 def pair_silence(count, judged, dropped):
-    """Decision 6: the second confirmation's words - what follows where the trust handed out does not cover it."""
+    """Decision 6: the second confirmation's words - what follows where the trust handed out does not cover it.
+    ADR-0029 AI-5: in this and in the others that count endpoints, one is said as one."""
+    each = "it" if count == 1 else "each"
     lost = (" It no longer names %s, by which an endpoint may reach this console." % ", ".join(dropped)) if dropped else ""
-    return ("The trust handed to the endpoints does not cover this certificate (%s).%s The %d endpoints enrolled will "
-            "not hear this console until each is given the new trust - by the agent's own command on its machine "
-            "(raqib2 agent server --server URL --ca FILE) or by installing it again - and each will be shown silent. "
-            "Nothing was kept: confirm it below to go on." % (judged, lost, count))
+    return ("The trust handed to the endpoints does not cover this certificate (%s).%s The %s enrolled will "
+            "not hear this console until %s is given the new trust - by the agent's own command on its machine "
+            "(raqib2 agent server --server URL --ca FILE) or by installing it again - and %s will be shown silent. "
+            "Nothing was kept: confirm it below to go on." % (judged, lost, endpoints_said(count), each, each))
 
 
 def trust_now(way, derived):
@@ -2260,17 +2270,19 @@ def installation_fault(kind):
 
 def silence_before(count, judged):
     """Decision 6, before the act: what follows where the trust handed out does not cover the new certificate."""
-    return ("Where the trust handed to the endpoints does not cover the new certificate (%s), the %d endpoints enrolled "
-            "will not hear this console until each is given the new trust - by the agent's own command on its machine "
-            "(raqib2 agent server --server URL --ca FILE) or by installing it again - and each will be shown silent. "
-            "The console sends no trust to an endpoint." % (judged, count))
+    each = "it" if count == 1 else "each"
+    return ("Where the trust handed to the endpoints does not cover the new certificate (%s), the %s enrolled "
+            "will not hear this console until %s is given the new trust - by the agent's own command on its machine "
+            "(raqib2 agent server --server URL --ca FILE) or by installing it again - and %s will be shown silent. "
+            "The console sends no trust to an endpoint." % (judged, endpoints_said(count), each, each))
 
 
 def address_held(count):
     """Decision 7, before the act: every endpoint holds the console's address."""
-    return ("Every endpoint holds this console's address, as it was given when it was installed: the %d endpoints "
-            "enrolled reach it there and nowhere else. A new address leaves each of them silent until it is given the "
-            "new one on its own machine (raqib2 agent server --server URL) or installed again." % count)
+    return ("Every endpoint holds this console's address, as it was given when it was installed: the %s "
+            "enrolled %s it there and nowhere else. A new address leaves %s silent until it is given the "
+            "new one on its own machine (raqib2 agent server --server URL) or installed again." % (
+                endpoints_said(count), *(("reaches", "it") if count == 1 else ("reach", "each of them"))))
 
 
 LOG_START_UNSAID = "ALARM: what the start fell back from could not be written in the store (%s): the log above says it"
@@ -2341,15 +2353,17 @@ def settings_past_bound(most):
 
 
 def trust_change_asks(count, way):
-    return ("What new machines are given to trust this console by changes to %s. The %d endpoints enrolled keep what "
-            "they were given when each was installed; every certificate after is judged by that as well as by this. "
-            "Nothing was changed: confirm it below to go on." % (TRUST_WAYS[way] if way else TRUST_CLEAR, count))
+    return ("What new machines are given to trust this console by changes to %s. The %s enrolled %s "
+            "installed; every certificate after is judged by that as well as by this. "
+            "Nothing was changed: confirm it below to go on." % (
+                TRUST_WAYS[way] if way else TRUST_CLEAR, endpoints_said(count),
+                "keeps what it was given when it was" if count == 1 else "keep what they were given when each was"))
 
 
 def pair_silence_behind(count, proxy):
     """A-8: where the console serves no certificate now - behind its proxy, or on loopback alone."""
-    where = ("behind the organisation's proxy, which holds the certificate the %d endpoints and every browser are "
-             "served" % count) if proxy else "on loopback alone, with no certificate"
+    where = ("behind the organisation's proxy, which holds the certificate the %s and every browser are "
+             "served" % endpoints_said(count)) if proxy else "on loopback alone, with no certificate"
     return ("This console serves no certificate now: it stands %s. This certificate is kept and served only once that "
             "changes - then every endpoint must be given what it trusts this one by, on its own machine (raqib2 agent "
             "server --server URL --ca FILE) or by installing it again, and until then each will be shown silent. "
@@ -2605,10 +2619,10 @@ TRUST_IN_FORCE_MARK = "the trust handed to new machines now"
 
 def trust_let_go_asks(count):
     """I-7: letting a kept trust go asks the confirmation setting a trust asks, with the count of endpoints."""
-    return ("A trust kept is let go: the %d endpoints enrolled may hold it, and those enrolled under it are no longer "
+    return ("A trust kept is let go: the %s enrolled may hold it, and those enrolled under it are no longer "
             "counted when a new certificate is judged - a certificate it does not cover is no longer asked about for "
             "them, and they may not hear this console after it changes. Nothing was changed: confirm it below to go "
-            "on." % count)
+            "on." % endpoints_said(count))
 
 
 def move_unsaid_says(groups):
@@ -2955,8 +2969,11 @@ CASE_NOTE_WRONG = ("A note is a text of 1 to 4000 bytes, with no control charact
 CASE_NOTED = "The note was added."
 CASE_CLOSE = "Close the case"
 CASE_CLOSE_DO = "Close it"
-CASE_CLOSE_ASK = ("Closing cannot be undone: a closed case takes nothing more and is never opened again; a new case can "
-                  "be made from it. Close it again here to confirm.")
+CASE_CLOSE_SAYS = ("Closing cannot be undone: a closed case takes nothing more and is never opened again; a new case can "
+                   "be made from it.")
+# ADR-0029 AI-5: before the first asking, and after it
+CASE_CLOSE_TWICE = CASE_CLOSE_SAYS + " Closing is asked twice: the case is closed only when you confirm it."
+CASE_CLOSE_ASK = CASE_CLOSE_SAYS + " Close it again here to confirm."
 CASE_CLOSED_SAID = "The case is closed."
 CASE_ANEW = "Make a new case from it, with its items"
 CASE_ANEW_DO = "Make the new case"
@@ -2975,10 +2992,10 @@ CASE_EXPORTS_NONE = "None yet."
 CASE_EXPORT_NUMBER = "Export"
 CASE_ARCHIVE_BYTES = "Bytes"
 CASE_MANIFEST = "The manifest's SHA-256"
-CASE_MANIFEST_SAID = ("The manifest's SHA-256 of each export is shown here, written in the record and said in a finding "
-                      "of the server's own - which leaves by the output where it is on - so that it reaches a reader "
-                      "by a road other than the archive. A manifest proves nothing to one who did not receive its "
-                      "digest so.")
+CASE_MANIFEST_SAID = ("The manifest's SHA-256 of each export is shown in the case's acts, written in the record and said "
+                      "in a finding of the server's own - which leaves by the output where it is on - so that it "
+                      "reaches a reader by a road other than the archive. A manifest proves nothing to one who did "
+                      "not receive its digest so.")
 CASE_EXPORT_BUSY = "Two archives are being made now, the most at once: this one was refused; ask again in a moment."
 CASE_EXPORT_RACE = ("Another export of this case was made at the same moment; nothing of this one was given. Ask "
                     "again.")
@@ -5256,6 +5273,11 @@ def customers_among(count, read, listed, whole):
     return customers_counted(count, whole) if read == listed else (
         "%d of the %d read" % (count, read) if whole else
         "%d of the %d read on this page, which may not hold them all" % (count, read))
+
+
+def operators_most(count):
+    """AI-3: the list of operators holds as many as one page shows: whether there are more is not read, and is said."""
+    return "These are the first %d operators by name, the most this page shows: it may not hold them all." % count
 
 
 def customers_unread(count):
