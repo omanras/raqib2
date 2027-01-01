@@ -904,6 +904,9 @@ def factor_held(on):
     return "On" if on else "Off"
 
 
+# ADR-0029 AK-1: beside on or off, in the row of an account that signs in by the organisation's own provider
+FACTOR_PROVIDER = "(this console's; what the provider asks of this person is not known here)"
+
 FACTOR_MUST = "A second factor is required of you before any other page of the console: turn it on here."
 FACTOR_BEGIN = "Make a key"
 FACTOR_KEY_SAYS = ("Your key is made, and shown this once. Give it to your authenticator, as text or as the address "
@@ -1327,6 +1330,8 @@ OUTPUT_BEGINNING = ("From the beginning: send what the server kept before it is 
 OUTPUT_SAVE = "Set the output"
 OUTPUT_SET = "The output is set, and the act is in the record."
 OUTPUT_TOKEN_NEEDED = "An output is first set with its token."
+OUTPUT_TOKEN_NEEDED_NONE = ("A token is needed: this output holds none. Enter the token or the secret, and set the "
+                            "output again. Nothing was changed.")   # ADR-0029 AK-3
 OUTPUT_ADDRESS_WRONG = ("The address is not one the output takes: https, a host name or an address, and a port from 1 "
                         "to 65535 - no path, query, user or fragment.")
 OUTPUT_TOKEN_WRONG = "The token is not one the output takes: 8 to 128 printable characters, no space."
@@ -1341,6 +1346,7 @@ OUTPUT_TRIAL_NONE = "There is no output to try: set one first."
 OUTPUT_TIMED_OUT = "the collector did not answer within the time bound"
 OUTPUT_KEY_UNOPENED = ("the server's key does not open the output's token (a console started without its key, or with "
                        "another): set the token again")
+OUTPUT_TOKEN_UNHELD = "the output holds no token; one is to be set again"   # ADR-0029 AK-2
 OUTPUT_SENT_AT = "Last sent with success"
 OUTPUT_NEVER_SENT = "never"
 OUTPUT_FAILURES = "Failures in a row"
@@ -2182,6 +2188,7 @@ def record_start_alarm(said):
 
 
 SERVER_START = "the server's start"
+SERVER_TIMER = "the server's timer"   # ADR-0029 AK-5: who looked again at a key in trouble
 LOG_START_RULES = "the console's settings rule over the unit's arguments: %s"
 LOG_START_FELL = "ALARM: a start that fell back: %s"
 LOG_END_ASKED = "the service ends itself, asked on the page, for its unit to start it again (code %d)"
@@ -4617,6 +4624,11 @@ STARTED_OUTPUT_KEY = ("An output is set, but alerts are not sent on: its token c
 STARTED_OUTPUT_TOKEN = ("An output is set, but alerts are not sent on: its token cannot be opened by the key "
                         "this console has now.")   # H-1: the token was sealed by another key
 STARTED_OUTPUT_NO_TOKEN = "An output is set, but alerts are not sent on: it holds no token."   # AB-4
+# AK-4: none held, and no server's key to seal one with: the cause that stands in the way, and what follows from it
+STARTED_OUTPUT_KEYLESS_NONE = ("An output is set, but alerts are not sent on: the console was started without the "
+                               "server's key, so the output cannot be given the token it lacks. Whoever runs the "
+                               "server can give the key (raqib2 server run --factor-key FILE); then the output's "
+                               "token is to be set again.")
 STARTED_OUTPUT_TOKEN_DO = "Set its token again"
 STARTED_FACTOR_NO_KEY = ("A second factor cannot be turned on on this installation: the console was started "
                          "without the server's key. Whoever runs the server can give it (raqib2 server run "

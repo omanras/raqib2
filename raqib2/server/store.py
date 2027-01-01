@@ -1524,6 +1524,11 @@ class SecretNeeded(StoreError):
     was not entered for. Nothing was written."""
 
 
+class TokenNone(SecretNeeded):
+    """ADR-0029 AK-3: the output set with no token given, where the output holds none: it is never set, nor turned
+    on, with no token. Nothing was written."""
+
+
 class BreakGlass(StoreError):
     """ADR-0022 decision 11: single sign-on turned on with no break-glass administrator, or an act that would leave
     none while it is on (a mark taken away, a factor turned off or reset, a role lowered), or a fourth: nothing was
@@ -4649,6 +4654,8 @@ class Store:
             held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
             if given["token"] is None and held is None:
                 raise StoreError("token: an output is first set with its token")
+            if given["token"] is None and not held.token:   # ADR-0029 AK-3: none given, and none held
+                raise TokenNone("token: none was given, and the output holds none")
             form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
             if held is not None and form is None:
                 raise StoreError("the output's form is not kept: the store is moved forward by %s" % MOVE_COMMAND)

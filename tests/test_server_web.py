@@ -776,7 +776,7 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     assert set(may) <= set(store.INSTALLATION)
     alone = {   # ADR-0024 F-9 (T-6): the methods of store.Stores alone, each held to the functions that may call it
         "first_run_stood": {"first_run"}, "customer_held": {"provider_page"},   # E-1; F-3
-        "changes": {"served_said"}, "customer": {"key_said", "provider_page"}, "customer_key": {"key_read"},
+        "changes": {"served_said"}, "customer": {"key_said", "provider_page", "key_look"}, "customer_key": {"key_read"},   # ADR-0029 AK-5
         "customer_key_set": {"key_read"}, "destroyed_count": {"provider_page"}, "destroyed_rows": {"provider_page"},
         "finding": {"key_said"}, "finding_ended": {"key_said"},
         "installation_findings": {"own_findings", "provider_page"}, "owed": {"provider_page"},
