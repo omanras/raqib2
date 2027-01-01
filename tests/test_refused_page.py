@@ -237,8 +237,8 @@ def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_reads_the
     """AA-1: the review's own case, the entry itself run each time and nothing of it played: the first customer
     is left, and then the second one's own store refuses the line of the entry; or another entry of the same
     session is written at the very moment the first is left, and this one is refused for it. In both the first
-    was left in the act that was refused, and the operator is not in the second. What the words then say of
-    that is 0.28.0's (Z-4: a task of its own): held here is that they stand alone."""
+    was left in the act that was refused, and the operator is not in the second. The words say so, by name (AO-2,
+    AO-3: each state of it in test_between_customers.py), and they stand alone."""
     p = provider_installation(url, clock, capsys)
     s, op = p["store"], p["op"]
     try:
@@ -275,7 +275,8 @@ def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_reads_the
             answer = enter(beta)
         assert refusing == [beta] and lines(alpha) == (before[0], before[1] + 1)   # left, by this very act
         assert s.operator_session(digest)["tenant"] is None and lines(beta) == (0, 0)
-        told_alone(answer, words.ENTER_NOT_WRITTEN, 503, op.get("/provider"))
+        told_alone(answer, " ".join((words.ENTER_FAILED, words.session_left("Alpha organisation"),
+                                     words.SESSION_NOWHERE)), 503, op.get("/provider"))
         leaving, moved = store.Stores.operator_leave, []
 
         def left_and_moved(self, *given, **named):
@@ -289,6 +290,7 @@ def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_reads_the
             answer = enter(beta)
         assert moved == [True] and lines(alpha) == (before[0], before[1] + 1)
         assert s.operator_session(digest)["tenant"] == gamma and lines(beta) == (0, 0)
-        told_alone(answer, words.ENTER_MOVED, 409, op.get("/provider"))
+        told_alone(answer, " ".join((words.ENTER_MOVED, words.session_left("Alpha organisation"),
+                                     words.session_inside("Gamma organisation", "auditor"))), 409, op.get("/provider"))
     finally:
         s.close()

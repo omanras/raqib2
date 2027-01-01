@@ -638,7 +638,8 @@ def test_the_master_page_answers_409_for_a_customer_detached_after_its_read_engi
             clock.t += web.STEP
             monkeypatch.setattr(store.Stores, "tenant", real)
             assert armed == [b] and answer.status_code == 409, (let_go_, answer.status_code)
-            assert escaped(words.CUSTOMER_REMOVED) in answer.text
+            # ADR-0029 AO-4: a code's refusal is of its own words, for it can follow the line in the record
+            assert escaped(words.CODE_REMOVED if act_ == "code" else words.CUSTOMER_REMOVED) in answer.text
             assert own_lines(s, b) == before, (act_, let_go_)   # K-5 (T-3): nothing written in the detached store
             assert (b not in s._open) or not let_go_
     finally:

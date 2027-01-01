@@ -977,13 +977,18 @@ class Console:
         except store.StoreError:
             return None
         if operator:
-            return Seat(tenant, held["name"] if held else None, words.operator_who(row["operator"]), row["role"],
-                        row["form"], digest, operator=row["operator"], factor=row["factor"], required=True,
-                        suffix=held["suffix"] if held else None, made=row["made"])
+            return self.operator_seat(row, digest, held)
         by_provider = row["way"] == "provider"   # ADR-0022 decision 16: an administrator by the provider, always
         return Seat(tenant, held["name"], row["account"], row["role"], row["form"], digest, factor=row["factor"],
                     required=bool(held["factor"]) or (by_provider and row["role"] == "administrator"),
                     suffix=held["suffix"], provider=by_provider, made=row["made"])
+
+    @staticmethod
+    def operator_seat(row, digest, held):
+        """The seat of an operator's session (row, as the directory holds it): inside the customer held, or none."""
+        return Seat(row["tenant"], held["name"] if held else None, words.operator_who(row["operator"]), row["role"],
+                    row["form"], digest, operator=row["operator"], factor=row["factor"], required=True,
+                    suffix=held["suffix"] if held else None, made=row["made"])
 
     def leave(self, digest, operator, at, lapsed=False, end=False, still=True):
         """ADR-0008 C-2: an operator's session leaves the customer it is in - read as the binding is in one write of
@@ -4099,6 +4104,53 @@ class Console:
                 "trust": output.trust_judged(field(form, "trust", store.TRUST_MOST)),
                 "enabled": field(form, "enabled", 8) == "on", "beginning": field(form, "beginning", 8) == "on"}
 
+    def entry_refused(self, seat, today, instead):
+        """ADR-0029 AO-2, AO-3, AO-5, AO-6: an operator's entry that was refused - (its words, the seat of the session
+        as it is now, or None: it has ended). The store leaves the customer the session is in before it writes the
+        entry asked for, so the session is read again, and the names said with it: of the provider's own directory
+        alone, no customer's store. today: the words where nothing was left - it was inside no customer, or is inside
+        the same one still; instead: the words that are true beside a leaving (the same as today's: where it is now is
+        always said with them)."""
+        was = seat.tenant
+        try:
+            row = self.store.operator_session(seat.digest)
+            inside = row["tenant"] if row is not None else None
+            left = was is not None and inside != was
+            held = {one: self.store.customer(one) for one in ({was} if left else set()) | {inside} if one is not None}
+            if None in held.values():
+                raise store.Unknown("no row of that customer")
+        except store.StoreError:   # rule 4: not known is said, and no customer's frame is shown as if it were
+            return "%s %s" % ((today, words.SESSION_UNREAD) if was is None else (instead, words.SESSION_UNREAD_LEFT)), (
+                Seat(None, None, seat.account, None, seat.form, seat.digest, operator=seat.operator, factor=seat.factor,
+                     required=True, made=seat.made))
+        said = [instead if left else today]
+        if row is None:   # no page of the provider's is made for it, so no customer is named
+            return " ".join(said + [words.SESSION_ENDED]), None
+        if left:
+            said.append(words.SESSION_LEFT_DESTROYED if held[was]["state"] == store.DESTROYED else
+                        words.session_left(held[was]["name"]))
+        if left or today == instead:
+            said.append(words.SESSION_NOWHERE if inside is None else
+                        words.session_inside(held[inside]["name"], words.ROLES[row["role"]]))
+        return " ".join(said), self.operator_seat(row, seat.digest, held.get(inside))
+
+    def removal_refused(self, name, entries, left, exc):
+        """ADR-0029 AO-4: the words of an operator's removal that was refused. entries: those it held as the act read
+        them; left: whether one was left by the act, as the store answered - where it is not known from that, for the
+        store can fail after a leaving is made, they are read again in the directory. No customer is named (rule 11)."""
+        if not entries:
+            return not_known(exc, words.OPERATOR_NOT_REMOVED, words.OPERATOR_REMOVAL_NOT_KNOWN)
+        said = not_known(exc, words.OPERATOR_STAYS, words.OPERATOR_REMOVAL_NOT_KNOWN)
+        if not left:
+            try:
+                now_ = self.store.operator_entries(name)
+            except store.StoreError:
+                return "%s %s" % (said, words.OPERATOR_LEFT_UNREAD)
+            left = any(entry not in now_ for entry in entries)
+        if not left and exc.unsure:
+            return said
+        return "%s %s" % (said, words.OPERATOR_LEFT if left else words.OPERATOR_LEFT_NONE)
+
     def provider_page(self, request, form, seat, said=None, opened=None):
         """ADR-0008 decisions 4 and 5, the operators' alone: every customer - its name, its suffix, its endpoints,
         how many are silent, how many alarms it holds, its first administrator's code - read customer by customer
@@ -4166,13 +4218,17 @@ class Console:
                                                                                                kept or ""),
                                                             self.left_words(seat.operator))
                 except store.Removed:   # ADR-0023 F-5: detached or destroyed since the page was read
-                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
+                    today, instead, status = words.CUSTOMER_REMOVED, words.ENTER_REMOVED, 409
                 except store.StoreError as exc:   # ADR-0023 decision 5: its record cannot be written: refused
-                    message, tone, status = not_known(exc, words.ENTER_NOT_WRITTEN), "alarm", 503
+                    today, instead, status = not_known(exc, words.ENTER_NOT_WRITTEN), not_known(
+                        exc, words.ENTER_FAILED, words.ENTER_NOT_KNOWN), 503
                 else:
                     if entered:
                         return redirect(LANDING)   # ADR-0029 E-2
-                    message, tone, status = words.ENTER_MOVED, "alarm", 409
+                    today, instead, status = words.ENTER_MOVED, words.ENTER_MOVED, 409
+                (message, seat), tone = self.entry_refused(seat, today, instead), "alarm"   # AO-5: its seat as it is
+                if seat is None:
+                    return self.render("error.html", status, code=status, seat=None, said=message)
             elif act == "private":   # ADR-0011 A-4: a private network's address, allowed for this customer or not
                 allowed = field(form, "allowed", 8) == "on"
                 try:
@@ -4212,8 +4268,15 @@ class Console:
                         seat.operator)))
                 except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read, judged in the write
                     message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
-                except store.StoreError as exc:
-                    message, tone, status = not_known(exc, words.CODE_NOT_OPEN), "alarm", 400
+                except store.Unknown:   # no code of it is open, judged in the same write
+                    message, tone, status = words.CODE_NOT_OPEN, "alarm", 400
+                except store.StoreError as exc:   # ADR-0029 AO-4: it can fail after the code was voided: read again
+                    tone, status = "alarm", 400
+                    try:
+                        voided = not exc.unsure and (self.store.customer_code(customer) or {}).get("withdrawn") == at
+                        message = not_known(exc, words.CODE_VOIDED if voided else words.CODE_NOT_VOIDED)
+                    except store.StoreError:
+                        message = words.STORE_ACT_NOT_KNOWN
                 else:
                     self.store.installation_record_add(seat.account, words.record_customer_code(
                         held["suffix"], "withdrawn"), at)
@@ -4223,10 +4286,10 @@ class Console:
                 try:
                     self.store.customer_code_make(customer, store.digest_of(code), at, self.code_ends(at), (
                         seat.account, words.record_code_made(seat.operator)))
-                except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read, judged in the write
-                    message, tone, status = words.CUSTOMER_REMOVED, "alarm", 409
+                except store.Removed:   # ADR-0023 H-3 (S-3): detached since the page's read; AO-4: or after its line
+                    message, tone, status = words.CODE_REMOVED, "alarm", 409
                 except store.StoreError as exc:
-                    message, tone, status = not_known(exc, words.CODE_TAKEN), "alarm", 400
+                    message, tone, status = not_known(exc, words.CODE_NOT_MADE, words.CODE_NOT_KNOWN), "alarm", 400
                 else:
                     self.store.installation_record_add(seat.account, words.record_customer_code(held["suffix"],
                                                                                                 "made"), at)
@@ -4262,14 +4325,16 @@ class Console:
                 self.store.installation_record_add(seat.account, words.RECORD_OPERATOR_CODE, at)
                 made, message = code, words.OPERATOR_CODE_MADE
             elif act == "remove":     # A-2: its entries left, each leaving written; then it and its sessions removed
+                entries, left = [], False
                 try:
                     if name == seat.operator or self.store.operator(name) is None:
                         raise store.StoreError("not another operator")
-                    for entry in self.store.operator_entries(name):
-                        self.leave(entry["digest"], name, at)   # C-2: each read as it is in its own write
+                    entries = self.store.operator_entries(name)
+                    for entry in entries:   # C-2: each read as it is in its own write
+                        left = bool(self.leave(entry["digest"], name, at)) or left
                     self.store.operator_remove(name, seat.operator)
-                except store.StoreError as exc:
-                    message, tone, status = not_known(exc, words.OPERATOR_NOT_REMOVED), "alarm", 400
+                except store.StoreError as exc:   # ADR-0029 AO-4: its entries may have been left before it
+                    message, tone, status = self.removal_refused(name, entries, left, exc), "alarm", 400
                 else:
                     self.store.installation_record_add(seat.account, words.record_operator_removed(name), at)
                     message = words.OPERATOR_REMOVED
