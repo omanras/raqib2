@@ -99,3 +99,8 @@ Splunk takes.
 - No certificate of ours: each organisation's own, by settings (D-19).
 - Every setting on the administrator's console, the rules too - seen, switched, added there (D-20): Phase 2's
   policies and rules, with a settings page for the rest.
+
+## Found by the Table while the console was made anew (ADR-0029), each a task not yet ruled
+
+- An operator of the provider has no page to change its own password (ADR-0024 left it out; ADR-0029 AG-8).
+- One task with the store in its scope: ADR-0029 Z-4, N-1, AB-8, AC-2, AC-3, and what AE-7 and AF carry.
