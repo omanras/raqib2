@@ -1125,3 +1125,78 @@ commander's to overrule:
 - AF-4 (carried, as AE-7 says). Open cases before closed over the whole list; "Close it again here to confirm"
   before anyone has asked; links that open a page at its top; a page of cases that says it does not hold them
   all under a typed address.
+
+## Amendment AG - what P15.10 builds: the provider's page, and a person's own pages (2027-01-01)
+
+0.31.0 is on main. The Table looked, on 0.31.0 in a browser on the rig, as a provider's operator with a made-up
+account and second factor, at the pages not yet made anew. The pages before a session (the door, the three steps
+of signing in, the page of an error) are one card each and were found sound: they are not in this task. The
+provider's page is the one that is not sound: every act of it is open at once; each customer's row holds four
+forms inside the cells of a table, three of them with the whole "Confirm it is you" block, so that one
+customer's row is two screens tall at 1366 and the table runs sideways inside its box; the page of two customers
+is some five screens long. This task makes that page anew, and brings the provider's report and a person's own
+two pages to the same shape. Taken under D-17, the commander's to overrule.
+
+- AG-1 (one shape). As AD-1: the parts of parts.html; the head that says how things stand; each alarm the page
+  holds today in sight and in no closed part; a row of links to the sections; each act that changes something a
+  closed part with the fields it has today, opened by the answer that refuses it; what cannot be undone last and
+  apart.
+- AG-2 (the provider's page: customers). The head says what the page's read of today gives: how many customers,
+  and of them how many hold an alarm or a silent endpoint, where the read gives it - no more. The search by name
+  stays in sight, by GET, with its field's name of today. The customers are a list: a row says what a row says
+  today (name, suffix, endpoints, silent, alarms held, the first administrator's code) and holds no form with a
+  field in it. A customer's acts stand beneath its row as closed parts: entering as an administrator, and each
+  permission of an address of a private network, each with the fields and the "Confirm it is you" block it has
+  today; the answer that refuses one opens that customer's part and no other. Entering as an auditor asks for
+  nothing today: it stays one button, in the row. No table runs sideways at 1366; at 420 nothing runs past the
+  edge of the page.
+- AG-3 (the provider's page: the rest). Then, in this order: adding a customer, a closed part; the provider's
+  operators, the list first; the codes of new operators and making one; resetting another operator's second
+  factor; removing another operator, last and apart. A one-time code just made is shown as it is shown today,
+  once, at the head.
+- AG-4 (the provider's report). As AD-5 for Reports: the head says the zone and the week's first day; the form
+  that shows a report stays in sight, by GET; setting the provider's own time is a closed part after it; the
+  report beneath as today, and what its file holds does not change by a byte. AF-2 is done here: the test of
+  AE-1 is made whole, so that a rule cannot pass it by naming a page's own part only to exclude it, and so that
+  it reads every rule this task and P15.9 added wherever it stands.
+- AG-5 (a person's own pages). Your password: the form is the page's one purpose and stays in sight; the head
+  says what the page says today of how this account signs in. Second factor: the head says whether it is on; the
+  alarm that a second factor is required before any other page stays in sight; making a key and confirming it
+  stand in the order a person does them; the key and the spare codes are shown as today, once; turning it off is
+  a closed part, last and apart. No address, field or guard of either page changes.
+- AG-6 (nothing changes). As AD-7: no address, method, guard, right or name of a field; no read of the store
+  added, changed or reordered; every word a page showed in 0.31.0 stays on it or goes to "About this page", and
+  a sentence found untrue in a state is named in the builder's paper; X stands; no verdict of calm; a GET writes
+  nothing.
+- AG-7 (tests). The walk of every form stays green and still reaches each form of these pages, each customer's
+  among them. For the provider's page: no form with a field stands inside a table; the order of the sections; a
+  refused act of one customer opens that customer's part and leaves another's closed, with the refusal at the
+  head and nothing typed given back; the tables' widths as tests/test_endpoint_page.py holds them. For the
+  second factor: the alarm in sight and turning it off last.
+- AG-8 (not in this task, and written down). An operator has no page to change its own password: ADR-0024 left
+  it out, and it is a gap of the product, not of the layout; it goes to docs/ROADMAP.md's list by the Table. The
+  glossary and the pages before a session stay as they are.
+
+## Amendment AH - P15.10 reviewed NEXT; merged as 0.32.0; what is carried (2027-01-01)
+
+P15.10 (ad38aa6) built Amendment AG behind the gate green both ways (2930 tests on SQLite, 3930 with PostgreSQL
+in three parts). A fresh reviewer found no must at its first reading (docs/review/2027-01-01-P15.10.md); the
+Table sent forms in a browser as a made-up operator and found a refusal open one customer's part and no other.
+The provider's page and a person's own pages are merged as 0.32.0. Not made anew, and found sound as they are:
+the pages before a session; the glossary. Taken under D-17, the commander's to overrule:
+
+- AH-1 (q-1: a customer beyond the first page; first of what is carried). An act refused for a customer who is
+  not among the rows of the first page is answered with the first page: the refusal shows, that customer's part
+  is not there to open, and the refusal's words speak of a row that is not shown. It was so before this task,
+  when every act stood open in its row. To mend it the forms must carry where the page stood, which is a field
+  added to a form: a ruling of its own, in the task that next touches this page, and before any provider holds
+  more customers than one page shows.
+- AH-2 (findings 1 and 2: the stylesheet's test). The test of AE-1 is stricter than it was and still not whole:
+  a list inside brackets can be cut in two, and its own note of what a later task must do is not right. No rule
+  of the sheet passes it wrongly today. It is mended by the next task that adds a rule to the stylesheet, with
+  the note made true; until then a reviewer reads each new rule's reach, as two reviewers now have.
+- AH-3 (findings 3 and 4: carried). Tests that would hold what the paper says of Your password's names, of this
+  start's alarm on the provider's page, and of a refusal for a customer whose store is not served.
+- AH-4 (q-2 to q-4: carried, each 0.31.0's). "Your second factor is on." said of every operator; the operators'
+  list cut at its bound unsaid, and no way back from the older codes; a search that cannot be a name passed over
+  without a word. With the store's task or the one AH-1 names.

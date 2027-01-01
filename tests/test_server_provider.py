@@ -443,7 +443,8 @@ def test_a_new_operator_s_code_is_shown_open_taken_ended_and_withdrawn_and_a_ref
         assert plain.status_code == 303 and plain.headers["location"] == "/provider"
         s.operator_code_add(store.digest_of("an ended code"), "2026-01-01T00:00:00.000Z", "2026-01-08T00:00:00.000Z",
                             "op-one")
-        assert "<td>%s</td>" % words.CODE_STATES["ended"] in op.get("/provider").text   # C-7: ended, on the page
+        assert '<td data-label="%s">%s</td>' % (words.STATE, words.CODE_STATES["ended"]) in op.get(
+            "/provider").text   # C-7: ended, on the page
         form = form_of(op.get("/provider"))
         assert op.post("/provider", data={"form": form, "act": "enter", "role": "auditor", "tenant": alpha}).headers[
             "location"] == "/overview"

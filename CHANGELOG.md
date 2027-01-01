@@ -3,6 +3,45 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.32.0 - 2027-01-01
+
+What is new (ADR-0029 Amendments AG and AH; D-24):
+- The provider's page is made anew. Before, each customer's row held four forms inside the cells of a table,
+  three of them with the whole "Confirm it is you" block: a row was two screens tall, the table ran sideways,
+  and every act of the page stood open at once. Now the head counts the customers read, those holding an alarm
+  and those with a silent endpoint; the customers are a list, each with what its row said, one button to enter
+  as an auditor, and its other acts as closed parts beneath it - entering as an administrator, and each
+  permission of a private network's address - opened by the answer that refuses that customer's act and no
+  other. Then adding a customer, the operators, the codes of new operators, and resetting or removing an
+  operator, the removal last and apart.
+- The provider's report, Your password and Second factor stand in the same shape: the report's form in sight and
+  the provider's own time a closed part; turning the second factor off a closed part, last.
+- Nothing that any of these pages does is changed: no act, address, method, guard, right or field of a form, and
+  no read of the store.
+
+Not done, and said (ADR-0029 AH-1, AG-8):
+- An act refused for a customer who is beyond the provider's first page is answered with the first page, where
+  that customer's part is not there to open. It was so before; it is the first thing carried.
+- A provider's operator still has no page to change its own password.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (ad38aa6), both
+  ways: 2930 passed on SQLite; with PostgreSQL in three parts (T-3) 1535, 1119 and 1276 passed, 3930 in all; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts, and those of GitHub's machines on the branch's last commit.
+- One builder commit, read by a fresh reader that ran nothing: no must. It found rule 11 sound on the provider's
+  page - a refusal for one customer cannot open, fill or mark another's part - and every form as it was.
+- The Table ran a console with a provider on the rig and, in a browser, signed in as a made-up operator with a
+  second factor it had turned on there: the provider's page with two customers is one screen at 1366, where on
+  0.31.0 it was some five and its table ran sideways; no form stands in a table; nothing ran past the edge at
+  1366 or 420. It had an entry as administrator refused under a password that was not right - that customer's
+  part open and no other, nothing typed given back; added a customer; entered a customer as an auditor. It
+  looked at the pages before a session on 0.31.0 and found them sound.
+- NOT measured: a provider with more customers than one page shows (AH-1), a detached customer, and a customer
+  whose store is not served, in a browser; Your password on this tree in a browser; the pages in any browser but
+  the rig's Chromium, in dark colours, on paper or by a reader for the blind; any of it by a person who runs a
+  provider; an install of this number on a real machine.
+
 ## 0.31.0 - 2026-12-29
 
 What is new (ADR-0029 Amendments AD to AF; D-24):

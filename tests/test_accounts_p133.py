@@ -284,7 +284,7 @@ def test_an_ordinary_giving_writes_no_such_line_and_one_that_cannot_be_written_i
 
 def offered(page, suffix):
     """Whether the master page's row of that suffix offers to make another code."""
-    (row,) = [r for r in page.text.split("<tr>") if "<td><code>%s</code></td>" % suffix in r]
+    (row,) = [r for r in page.text.split('<li class="customer">')[1:] if "<dd><code>%s</code></dd>" % suffix in r]
     return 'name="act" value="code"' in row
 
 

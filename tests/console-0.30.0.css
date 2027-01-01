@@ -1,0 +1,765 @@
+/* Raqib 2 - the console's one stylesheet (ADR-0003 decision 8; ADR-0029 decision 10, Amendment A-7).
+   Nothing is loaded from elsewhere and there is no script: what opens and closes is the browser's own. Each colour
+   is named once, here, and used by its name. One accent, a deep green, for what is seen and for links; ochre for
+   what is not seen; red for an alarm that needs someone. Every state is said in a word: its mark - a full circle,
+   a half circle, a triangle - and its colour only stand beside the word. */
+
+:root {
+  color-scheme: light dark;
+  --ground: #f3f4f1;
+  --rail: #eceeea;
+  --surface: #ffffff;
+  --ink: #17211e;
+  --quiet: #5b6864;
+  --line: #d9ddd8;
+  --edge: #828e89;
+  --seen: #0b6e5b;
+  --seen-ground: #e3f1ec;
+  --seen-line: #bfdcd3;
+  --unseen: #8a5a00;
+  --unseen-ground: #fbf0d4;
+  --unseen-line: #ecd9a6;
+  --alarm: #b3261e;
+  --alarm-ground: #fbe9e7;
+  --alarm-line: #efc3bf;
+  --on-accent: #ffffff;
+  --shade: rgba(23, 33, 30, 0.12);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #101513;
+    --rail: #141a18;
+    --surface: #181f1c;
+    --ink: #e3e9e6;
+    --quiet: #9daaa5;
+    --line: #2b3531;
+    --edge: #6b7a74;
+    --seen: #5cc7ac;
+    --seen-ground: #13302a;
+    --seen-line: #245247;
+    --unseen: #e0b352;
+    --unseen-ground: #33290f;
+    --unseen-line: #5a4a1e;
+    --alarm: #ff9c92;
+    --alarm-ground: #3c1a17;
+    --alarm-line: #6b302b;
+    --on-accent: #0b1512;
+    --shade: rgba(0, 0, 0, 0.5);
+  }
+}
+
+*, *:before, *:after { box-sizing: border-box; }
+
+html { font-size: 15px; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+a { color: var(--seen); text-decoration: none; }
+a:hover { text-decoration: underline; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--seen);
+  outline-offset: 2px;
+}
+
+h1 { font-size: 1.6rem; line-height: 1.25; font-weight: 650; margin: 0; }
+h2 { font-size: 1.07rem; font-weight: 650; margin: 2rem 0 0.6rem; }
+h3 { font-size: 1rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
+
+/* the fixed-width face: names, paths and digests alone */
+code, pre, .mono { font-family: var(--mono); font-size: 0.9em; }
+.quiet { color: var(--quiet); }
+.label { color: var(--quiet); font-size: 0.9em; }
+.aside { color: var(--quiet); max-width: 80ch; margin: 0 0 1rem; }
+
+/* the three marks: seen, not seen, an alarm (A-7); beside a state's word the same three stand before it */
+
+.mark, .state:before {
+  display: inline-block;
+  flex: none;
+  width: 0.75em;
+  height: 0.75em;
+}
+.mark.seen,
+.state-active:before, .state-held:before, .state-whole:before, .state-watched:before, .state.active:before {
+  border-radius: 50%;
+  background: var(--seen);
+}
+.mark.unseen,
+.state-silent:before, .state-never:before, .state-break:before, .state-behind:before, .state-none:before,
+.state-lost:before, .state-unwatched:before, .state-unsaid:before, .state-jump:before, .state-absent:before {
+  border: 1.5px solid var(--unseen);
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--unseen) 50%, transparent 50%);
+}
+.mark.alarm,
+.state-alarm:before, .state-refused:before, .state-unprotected:before, .state.alarm:before {
+  background: var(--alarm);
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+@media (forced-colors: active) {
+  .mark, .state:before { forced-color-adjust: none; }
+}
+
+/* the frame: the places at the side, the page beside them */
+
+.frame { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); min-height: 100vh; }
+/* ADR-0029 Q-3: the side's own ground stands the page's whole height, however long the page: a cell beneath the list,
+   which itself stays in the window as the page is moved */
+.frame:before {
+  content: "";
+  grid-area: 1 / 1;
+  background: var(--rail);
+  border-inline-end: 1px solid var(--line);
+}
+.side { grid-area: 1 / 1; }
+.main { grid-area: 1 / 2; }
+
+.side {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--rail);
+  border-inline-end: 1px solid var(--line);
+  padding: 1.35rem 0.95rem 1.5rem;
+}
+.product { font-weight: 650; font-size: 1.13rem; }
+.side .product { padding: 0 0.65rem 0.4rem; }
+.group { margin-top: 1.1rem; }
+.group h2 { font-size: 0.85rem; font-weight: 600; color: var(--quiet); margin: 0 0.65rem 0.25rem; }
+
+.places { list-style: none; margin: 0; padding: 0; }
+.places a { display: block; padding: 0.35rem 0.65rem; border-radius: 6px; color: var(--ink); }
+.places a:hover { background: var(--surface); text-decoration: none; }
+.places a.here { background: var(--surface); box-shadow: inset 3px 0 0 var(--seen); font-weight: 600; }
+
+.main { min-width: 0; max-width: 104rem; padding: 1.35rem 2.1rem 2.75rem; }
+
+/* the head: whose console, which page, the time, the person */
+
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 1.1rem; }
+.head { flex: 1 1 16rem; min-width: 0; }
+.org { font-size: 0.9rem; overflow-wrap: anywhere; }
+.org .label { font-size: 1em; }
+.org strong { font-weight: 600; }
+.clock { font-size: 0.87rem; padding: 0.2rem 0; }
+.clock .label { font-size: 1em; }
+.zone {
+  font-size: 0.87rem;
+  color: var(--quiet);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.12rem 0.7rem;
+}
+.zone.unseen { color: var(--unseen); background: var(--unseen-ground); border-color: var(--unseen-line); }
+.role { color: var(--quiet); }
+
+.person { position: relative; }
+.person > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  list-style: none;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 0.2rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+.person > summary::-webkit-details-marker { display: none; }
+.person > summary strong { font-weight: 600; }
+.person > summary:after {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: -0.2rem 0 0 0.15rem;
+  border: solid var(--quiet);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.person[open] > summary:after { margin-top: 0.2rem; transform: rotate(225deg); }
+.menu {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  top: calc(100% + 0.35rem);
+  min-width: 13rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px var(--shade);
+  padding: 0.6rem;
+}
+.menu .label { display: block; padding: 0 0.65rem 0.25rem; }
+.menu .places a:hover, .menu .places a.here { background: var(--ground); }
+.menu .out { border-top: 1px solid var(--line); margin-top: 0.5rem; padding-top: 0.6rem; }
+.menu .out button { width: 100%; }
+
+/* the strip: the organisation's endpoints, whatever page is shown (rule 4) */
+
+.strip { display: flex; flex-wrap: wrap; gap: 0.65rem; margin: 1.1rem 0 0; }
+.item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.94rem;
+}
+.item.seen { background: var(--seen-ground); border-color: var(--seen-line); }
+.item.unseen { background: var(--unseen-ground); border-color: var(--unseen-line); }
+.item.alarm { background: var(--alarm-ground); border-color: var(--alarm-line); }
+.item.nought { background: var(--surface); border-color: var(--line); color: var(--quiet); }
+
+main { margin-top: 1.5rem; }
+main > h2:first-child { margin-top: 0; }
+
+/* "About this page": closed at the page's foot, whole and one step away */
+
+.about-page { margin-top: 2.5rem; padding-top: 0.9rem; border-top: 1px solid var(--line); color: var(--quiet); }
+.about-page > summary { cursor: pointer; width: fit-content; }
+.about-page[open] > summary { margin-bottom: 0.9rem; }
+.about-page p { max-width: 80ch; margin: 0 0 0.8rem; }
+.about-page dt { font-weight: 600; }
+.about-page dd { margin: 0 0 0.6rem; }
+
+/* notices: a word first, then what it means */
+
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  max-width: 104ch;
+}
+.notice.alarm { background: var(--alarm-ground); border-color: var(--alarm-line); }
+.notice.unseen { background: var(--unseen-ground); border-color: var(--unseen-line); }
+/* what is said of something not seen stands in its own colour: red is for an alarm */
+.notice.alarm:has(> .state-silent, > .state-never, > .state-break, > .state-unwatched) {
+  background: var(--unseen-ground);
+  border-color: var(--unseen-line);
+}
+.notice ul { margin: 0.4rem 0 0; padding-inline-start: 1.25rem; }
+.notice .state { margin-inline-end: 0.35rem; }
+.entered { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; }
+.entered .out { margin-inline-start: auto; }
+.notice.beneath { margin: 1rem 0 0; }
+
+/* states: always a word, its mark before it */
+
+.state { display: inline-flex; align-items: center; gap: 0.4em; font-size: 0.9em; font-weight: 600; white-space: nowrap; }
+.state-active:before, .state-held:before, .state-whole:before, .state-watched:before, .state.active:before,
+.state-silent:before, .state-never:before, .state-break:before, .state-behind:before, .state-none:before,
+.state-lost:before, .state-unwatched:before, .state-unsaid:before, .state-jump:before, .state-absent:before,
+.state-alarm:before, .state-refused:before, .state-unprotected:before, .state.alarm:before { content: ""; }
+.state-active, .state-held, .state-whole, .state-watched, .state.active { color: var(--seen); }
+.state-silent, .state-never, .state-break, .state-behind, .state-none, .state-lost, .state-unwatched, .state-unsaid,
+.state-jump, .state-absent { color: var(--unseen); }
+.state-alarm, .state-refused, .state-unprotected, .state.alarm { color: var(--alarm); }
+/* a case's state is neither seen nor not seen: its word alone */
+.state-open { color: var(--ink); }
+.state-closed { color: var(--quiet); }
+
+.sev { font-weight: 600; }
+.sev-high { color: var(--alarm); }
+.sev-medium { color: var(--ink); }
+.sev-low, .sev-info, .sev-other { color: var(--quiet); }
+.sev-hole { color: var(--unseen); }
+
+/* tables: clear rows, one line between them */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.94rem;
+}
+main table { display: block; max-width: 100%; overflow-x: auto; }
+main table { width: fit-content; min-width: min(100%, 30rem); }
+main > table { margin-bottom: 1.25rem; }
+thead th {
+  text-align: start;
+  font-weight: 600;
+  font-size: 0.87rem;
+  color: var(--quiet);
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.8rem;
+  vertical-align: bottom;
+}
+tbody th { text-align: start; font-weight: 600; }
+tbody th, tbody td { padding: 0.5rem 0.8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+tbody tr:last-child > * { border-bottom: 0; }
+tbody tr:hover { background: var(--ground); }
+tbody tr.row-silent > :first-child, tbody tr.row-never > :first-child, tbody tr.row-break > :first-child {
+  box-shadow: inset 3px 0 0 var(--unseen);
+}
+tbody tr.row-alarm > :first-child { box-shadow: inset 3px 0 0 var(--alarm); }
+
+td.num { text-align: end; white-space: nowrap; }
+td.time { white-space: nowrap; }
+td.text { overflow-wrap: anywhere; max-width: 60ch; min-width: 16rem; }
+td .why { color: var(--quiet); font-size: 0.94em; }
+pre.text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25rem 0 0.75rem; }
+.raw { margin-top: 0.25rem; }
+.raw code { overflow-wrap: anywhere; color: var(--quiet); }
+.glossary th[scope="row"] { white-space: nowrap; }
+.glossary td { max-width: 70ch; }
+
+/* cards and facts */
+
+/* ADR-0004 A-12: a card is never narrower than its values need, nor wider than the page; facts stand in two columns
+   where the card is wide enough and one above the other where it is not; a long value wraps whole, at a space
+   where it has one, and is broken inside a word only where that word is longer than the whole line. */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.25rem; margin-bottom: 1.25rem; }
+.card {
+  min-width: 0;
+  container-type: inline-size;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.1rem 1.25rem;
+}
+.card > h2:first-child { margin-top: 0; }
+.card.narrow { max-width: 34rem; margin-top: 1.5rem; }
+.card table { border-width: 1px 0; border-radius: 0; }
+.facts, dl.about { display: grid; grid-template-columns: minmax(0, 12rem) minmax(0, 1fr); gap: 0.35rem 1rem; margin: 0; }
+main > .facts, dl.about { margin-bottom: 1.25rem; }
+.facts dt, dl.about dt { color: var(--quiet); overflow-wrap: break-word; }
+.facts dd { margin: 0; min-width: 0; overflow-wrap: break-word; word-break: normal; }
+dl.about dd { margin: 0; min-width: 0; overflow-wrap: break-word; }
+@container (max-width: 30rem) {
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+  .facts dd { margin-bottom: 0.5rem; }
+}
+.blind { margin: 0; padding-inline-start: 1.2rem; }
+.engine-said, .hints { margin: 0; padding-inline-start: 1.2rem; }
+pre.document, pre.script {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+}
+
+.pager { margin: 0.9rem 0; display: flex; gap: 1rem; }
+
+/* the Overview: what needs a person now, first; two columns, and one on a narrow screen (ADR-0029 D-9) */
+
+.overview { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.column { display: grid; gap: 1.25rem; min-width: 0; }
+.overview p { margin: 0; }
+.overview .card > h2 { margin-bottom: 0.75rem; }
+.overview .after { margin-top: 0.75rem; color: var(--quiet); font-size: 0.94em; }
+.beneath-rows { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+.beneath-rows li { padding: 0.12rem 0; }
+.links { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines > li { padding: 0.65rem 0; border-top: 1px solid var(--line); }
+.lines > li:first-child { border-top: 0; padding-top: 0.2rem; }
+.need { display: grid; grid-template-columns: 9.2rem minmax(0, 1fr) auto; gap: 0.2rem 0.9rem; align-items: center; }
+.level { display: inline-flex; align-items: center; gap: 0.5em; font-size: 0.94em; font-weight: 600; }
+.tone-high, .tone-alarm { color: var(--alarm); }
+.tone-hole { color: var(--unseen); }
+.tone-low, .tone-info { color: var(--quiet); }
+.what { display: block; font-weight: 500; overflow-wrap: break-word; }
+.sub { color: var(--quiet); font-size: 0.92em; overflow-wrap: break-word; }
+.what + .sub { display: block; }
+.subject { display: block; }
+.open {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 0.2rem 0.8rem;
+  font-size: 0.94em;
+}
+.open:hover { border-color: var(--ink); text-decoration: none; }
+.unseen-part .lines > li, .started .lines > li, .calm-line, .unread-part { display: flex; align-items: baseline; gap: 0.6rem; }
+.unseen-part .lines > li { padding: 0.45rem 0; }
+.what-not { min-width: 0; overflow-wrap: break-word; }
+.calm-line, .unread-part { padding: 0.2rem 0; }
+.numbers { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin-bottom: 0.9rem; }
+.number { color: var(--ink); }
+.number:hover { text-decoration: none; }
+.number:hover strong { color: var(--seen); }
+.number strong { display: block; font-size: 2.1rem; font-weight: 650; line-height: 1.15; }
+.number > span { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--quiet); }
+.policies { color: var(--quiet); }
+.latest .lines > li { padding: 0.55rem 0; }
+.started .done { color: var(--quiet); }
+.started .next { display: block; }
+.step { flex: none; width: 1rem; text-align: center; }
+.done .step:before { content: "\2713"; color: var(--seen); font-weight: 700; }
+.to-do .step:before { content: "\25CB"; color: var(--quiet); }
+
+/* a sequence of steps, numbered, and what opens beside or beneath them (ADR-0029 Amendment I): no box but the
+   command's own, which one press selects whole */
+
+.stages { list-style: none; margin: 0 0 1.25rem; padding: 0; }
+.stage { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+.stage:first-child { border-top: 0; padding-top: 0; }
+.stage > h2 { display: flex; align-items: baseline; gap: 0.6rem; margin: 0 0 0.6rem; }
+.nth { color: var(--seen); }
+.stage p, .opens > p { max-width: 80ch; margin: 0 0 0.75rem; }
+.stage .links { margin: 0; }
+.stage pre.script, .door-box pre.script { margin: 0 0 0.75rem; -webkit-user-select: all; user-select: all; }
+.stage pre.windows { max-height: 24rem; overflow-y: auto; }
+.stage form { margin: 0 0 0.75rem; }
+.opens > summary { cursor: pointer; width: fit-content; padding: 0.3rem 0; font-weight: 600; }
+.opens[open] > summary { margin-bottom: 0.5rem; }
+.opens > .stack { max-width: 34rem; margin-bottom: 1.25rem; }
+.by-hand { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.enrolled { margin-bottom: 0.75rem; }
+.enrolled > li { display: flex; align-items: baseline; gap: 0.6rem; }
+.enrolled > li > span { min-width: 0; overflow-wrap: break-word; }
+
+/* forms */
+
+.stack { display: flex; flex-direction: column; align-items: stretch; gap: 0.9rem; }
+.stack > button { align-self: flex-start; }
+/* ADR-0029 U-2, U-3: the end of every guarded act's form: the block that asks who it is, a line above it and no box;
+   then what the act changes, and its button */
+.confirm-you { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem 1rem; min-width: 0; border: 0; border-radius: 0; padding: 0; }
+.confirm-you > legend { width: 100%; padding: 0.9rem 0 0.35rem; border-top: 1px solid var(--line); font-weight: 650; }
+.confirm-you > p { flex: 1 1 100%; margin: 0; color: var(--quiet); font-size: 0.94em; }
+.confirm-you > label { flex: 1 1 13rem; min-width: 0; margin: 0; }
+.does { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+.does > p { margin: 0; max-width: 60ch; }
+form.making > .confirm-you, form.making > .does { flex: 1 1 100%; max-width: 34rem; }
+form:not(.stack):not(.making) > .confirm-you, form:not(.stack):not(.making) > .does { max-width: 34rem; margin-bottom: 0.75rem; }
+td .confirm-you > legend { padding-top: 0.6rem; }
+td .does > p, td .confirm-you > p { min-width: 12rem; }
+/* what an act did, or why it did nothing: at the page's head, its mark before its words */
+.answer:before { content: ""; display: inline-block; width: 0.75em; height: 0.75em; margin-inline-end: 0.5rem; }
+.answer.calm:before { border-radius: 50%; background: var(--seen); }
+.answer.alarm:before { background: var(--alarm); clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+.answer.calm { background: var(--seen-ground); border-color: var(--seen-line); }
+@media (forced-colors: active) { .answer:before { forced-color-adjust: none; } }
+/* U-6: a text an endpoint sent that holds a mark of direction, or letters read from the right: a line of its own */
+.sent { display: inline-block; max-width: 100%; vertical-align: top; }
+form.search, form.searched, form.span, form.making { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin: 0 0 1.25rem; }
+form.making h2 { flex-basis: 100%; margin-bottom: 0; }
+form.search > a { padding: 0.45rem 0; }
+label { display: flex; flex-direction: column; gap: 0.3rem; font-weight: 600; font-size: 0.94rem; }
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 400; }
+form:not(.stack):not(.search):not(.searched):not(.span):not(.making) > label { margin-bottom: 0.75rem; max-width: 34rem; }
+input, select, textarea {
+  font: inherit;
+  font-weight: 400;
+  max-width: 100%;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+}
+input[type="checkbox"], input[type="radio"] { flex: none; accent-color: var(--seen); }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 0.6rem 0.9rem; }
+button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--on-accent);
+  background: var(--seen);
+  border: 1px solid var(--seen);
+  border-radius: 6px;
+  padding: 0.42rem 1rem;
+}
+button:hover { filter: brightness(1.08); }
+/* an act beside a row, and one that leaves: quieter than the page's own act */
+td button, .out button, .pager button, .withdrawing button {
+  color: var(--ink);
+  background: var(--surface);
+  border-color: var(--edge);
+  font-weight: 500;
+  padding: 0.25rem 0.8rem;
+}
+td button:hover, .out button:hover, .pager button:hover, .withdrawing button:hover { filter: none; border-color: var(--ink); }
+
+/* the Endpoints list (ADR-0029 Amendment L): what is said of all, the filters in one row, then the table: six things
+   in a row, the rest beneath the name in its "More" */
+
+.of-all { margin: 0 0 1.25rem; }
+.of-all p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.7rem; margin: 0 0 0.25rem; max-width: 104ch; }
+.of-all p > span:last-child { flex: 1 1 24rem; min-width: 0; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.5rem; margin: 0 0 1.25rem; }
+.filters nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1.35rem; }
+.filters nav > a, .choose > summary { padding: 0.3rem 0; }
+.filters a.here, .choose > summary.here { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--seen); }
+.choose { position: relative; }
+.choose > summary { cursor: pointer; color: var(--seen); overflow-wrap: anywhere; }
+.choose > ul {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: 0;
+  top: calc(100% + 0.35rem);
+  width: max-content;
+  max-width: 18rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px var(--shade);
+}
+.choose li { padding: 0.2rem 0; overflow-wrap: anywhere; }
+.filters form.search { flex: 0 1 auto; min-width: 0; align-items: center; gap: 0.6rem; margin: 0; }
+.filters input { flex: 0 1 15rem; min-width: 0; }
+.filters form.search > p { flex: 1 1 100%; max-width: 60ch; margin: 0; }
+.list-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.25rem; margin: 0 0 0.6rem; }
+.list-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.list-head p { margin: 0; }
+.shown { color: var(--quiet); }
+.shown a { margin-inline-start: 0.75rem; }
+
+.fleet-list { container-type: inline-size; margin: 0 0 1.25rem; }
+main .fleet-list table { display: table; table-layout: fixed; width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; }
+.fleet th:nth-child(1) { width: 7.6rem; }
+.fleet th:nth-child(3) { width: 15.2rem; }
+.fleet th:nth-child(4), .fleet th:nth-child(5) { width: 9.6rem; }
+.fleet th:nth-child(6) { width: 9.6rem; }
+.fleet td { overflow-wrap: anywhere; }
+.fleet .state { white-space: normal; }
+.fleet td:nth-child(2) > a { font-weight: 600; }
+.exact { display: block; color: var(--quiet); font-size: 0.92em; }
+.also { display: block; }
+.also .state { align-items: baseline; }
+.row-more > summary { cursor: pointer; width: fit-content; color: var(--quiet); font-size: 0.92em; }
+/* M-8: opened, it lies across its own column and the next, beneath the two lines the next one holds, so that a time
+   or an address stands whole on its line */
+.row-more dl { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: 0.2rem 0.8rem; width: calc(100% + 15.2rem); margin: 0.4rem 0 0.3rem; font-size: 0.94em; }
+.row-more time { display: inline-block; }   /* it goes to the next line whole */
+.row-more .whole { white-space: nowrap; }
+.row-more dt { color: var(--quiet); overflow-wrap: break-word; }
+.row-more dd { margin: 0; min-width: 0; }
+.fleet .none p { margin: 0.2rem 0; padding: 0; border: 0; background: none; }
+/* L-6: where the list is too narrow for six columns a row is a small block, each thing beneath the other with its
+   label. The list's own width is asked, not the window's: below a window of 800 it is always a block, and it is one
+   up to a window of about 1240, where the places at the side leave the name less room than it needs */
+@container (max-width: 63rem) {
+  .fleet-list .fleet, .fleet tbody, .fleet tr, .fleet td { display: block; }
+  .fleet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fleet tbody tr { padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+  .fleet tbody tr:last-child { border-bottom: 0; }
+  .fleet tbody td { position: relative; border: 0; padding: 0.15rem 0.9rem; padding-inline-start: 8rem; }
+  .fleet tbody td:before { content: attr(data-label); position: absolute; inset-inline-start: 0.9rem; color: var(--quiet); }
+  .fleet tbody td.none { padding-inline-start: 0.9rem; }
+  .fleet tbody td.none:before { content: none; }
+  .fleet tbody tr > :first-child { box-shadow: none; }
+  .fleet tbody tr.row-silent { box-shadow: inset 3px 0 0 var(--unseen); }
+  .row-more dl { width: auto; }
+}
+@container (max-width: 34rem) {   /* a label above its value, which has the line to itself */
+  .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .row-more dd { margin-bottom: 0.35rem; }
+  .row-more .whole { white-space: normal; }
+}
+/* M-8: where the filters take more than one line the groups open in the page's own flow, never past its edge */
+@media (max-width: 1099px) {
+  .choose { flex: 1 1 100%; min-width: 0; }
+  .choose > summary { width: fit-content; }
+  .choose > ul { position: static; width: auto; max-width: none; margin-top: 0.35rem; box-shadow: none; }
+}
+
+/* the Alerts page's two lists (ADR-0029 Amendment O): the same table, its own columns. Every row is an alarm or was
+   found by the server, so no bar stands at a row's side but that of a line that breaks its record (P-2): its
+   marks and their words say what it is */
+.from-endpoints th:nth-child(1) { width: 11rem; }
+.from-endpoints th:nth-child(3) { width: 13rem; }
+.from-endpoints th:nth-child(4) { width: 15.2rem; }
+.from-endpoints th:nth-child(5) { width: 6rem; }
+.from-server th:nth-child(1) { width: 14rem; }
+.from-server th:nth-child(2) { width: 13rem; }
+.from-server th:nth-child(4) { width: auto; }
+.alerts tbody tr:not(.row-break) > :first-child { box-shadow: none; }
+.alerts td > .sev { display: block; }
+.alerts .open { display: inline-block; }
+.alerts .row-more dl { width: auto; }
+.alerts .place { margin-top: 0.4rem; font-size: 0.94em; }
+.alerts .across { grid-column: 1 / -1; }   /* a path or an address has the row's whole width */
+.alerts .as-came { white-space: pre-wrap; }   /* R-1: a severity's own spaces, as many as it holds */
+/* O-8: where the table stands and is too narrow for a label beside a whole time, each label is above its value */
+@container (min-width: 63.01rem) and (max-width: 69rem) {
+  .alerts .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .alerts .row-more dd { margin-bottom: 0.35rem; }
+}
+@container (max-width: 34rem) {   /* and on a phone each head too: its value has the line to itself */
+  .alerts tbody td { padding-inline-start: 0.9rem; }
+  .alerts tbody td[data-label]:before { position: static; display: block; font-size: 0.92em; }
+}
+@container (max-width: 63rem) {   /* P-2: where a row is a block the bar is the block's */
+  .alerts tbody tr.row-break > :first-child { box-shadow: none; }
+  .alerts tbody tr.row-break { box-shadow: inset 3px 0 0 var(--unseen); }
+}
+
+/* the pages before a session, and the error page: the same colours and faces */
+
+body.door { display: flex; align-items: flex-start; justify-content: center; padding: 12vh 1rem 2rem; }
+.door-box {
+  width: 100%;
+  max-width: 27rem;
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.75rem 2rem;
+}
+.door-box .product { color: var(--quiet); font-size: 1rem; margin-bottom: 0.4rem; }
+.door-box h1 { margin-bottom: 1.1rem; }
+.door-box .stack { margin-bottom: 1.25rem; }
+.door-box > :last-child { margin-bottom: 0; }
+.door-box.wide { max-width: 42rem; }
+.door-box h2 { margin: 1.5rem 0 0.4rem; }
+.door-box p { margin: 0 0 0.75rem; }
+.quoted { margin-inline-start: 1rem; overflow-wrap: anywhere; }
+.hint { color: var(--quiet); font-weight: 400; }
+.code { font-size: 2.5rem; font-weight: 650; line-height: 1.2; margin: 0.25rem 0; }
+
+/* an endpoint's page (ADR-0029 Amendment R): one head - what it is, how it stands, the alarms that stand for it and its
+   acts, closed - then a row of links to the page's sections, and the sections, each beneath a line and in no box. Its
+   tables are the lists' own: the same block where their columns cannot stand */
+
+.at-once .list-head h2 { font-size: 1.3rem; }
+.glance-row { display: flex; flex-wrap: wrap; gap: 0.75rem 2.75rem; margin: 0 0 1rem; }
+.glance-row dt { color: var(--quiet); font-size: 0.92em; }
+.glance-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.glance-row time { display: inline-block; }
+.standing { list-style: none; margin: 0 0 1rem; padding: 0; }
+.standing li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.12rem 0; }
+.standing a { color: var(--alarm); min-width: 0; overflow-wrap: anywhere; }
+.standing a.tone-hole { color: var(--unseen); }   /* U-5: a silence is not seen, and is no red */
+.acts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 2rem; margin: 0 0 1rem; }
+.acts > .opens[open] { flex: 1 1 100%; }
+.acts.listed { display: block; }   /* U-5: a section's acts, one beneath the other */
+.acts.apart { margin-top: 1.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }   /* AA-2: what cannot be undone */
+.opens > .stack { padding-top: 0.25rem; }
+.opens > .fleet-list { margin-top: 0.5rem; }
+.part > .opens { margin-bottom: 0.6rem; }
+.part.apart { margin-top: 1.5rem; }   /* what cannot be undone, after a space of its own */
+.asked { padding: 0 0 1.25rem; }   /* the confirmation an act asks: the one thing to do, before all else */
+.asked > h2 { margin: 0 0 0.5rem; }
+.asked > .stack { max-width: 34rem; }
+.at-once + .links { margin: 0 0 1.5rem; padding: 0.6rem 0; border-top: 1px solid var(--line); }
+.part { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+.part > h2 { margin-top: 0; }
+.part p { max-width: 104ch; margin: 0 0 0.75rem; }
+.part .fleet-list { margin-bottom: 0.9rem; }
+.part .pair { margin-bottom: 0.5rem; }
+.part .pair > div, .held { container-type: inline-size; min-width: 0; }
+.part .pair h3 { margin-top: 0.75rem; }
+.part .facts { grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); }
+.part time { display: inline-block; }   /* it goes to the next line whole */
+.part .whole { white-space: nowrap; }          /* an address is never broken */
+.held { max-width: 60rem; margin-bottom: 0.9rem; }
+.own th:nth-child(n) { width: auto; }
+.own.from-server th:nth-child(1) { width: 14rem; }
+.own.from-server th:nth-child(2), .own.from-endpoints th:nth-child(3) { width: 15.2rem; }
+.own.runs th:nth-child(2) { width: 17rem; }   /* a whole time in the table's own size */
+.own.from-endpoints th:nth-child(1) { width: 11rem; }
+.own.interfaces th:nth-child(1), .own.interfaces th:nth-child(2) { width: 8rem; }
+.own.interfaces th:nth-child(3), .own.interfaces th:nth-child(4) { width: 11rem; }
+.own.places-said th:nth-child(2) { width: 11rem; }
+.own.groups th:nth-child(2) { width: 7rem; }
+.own.groups th:nth-child(3), .own.groups th:nth-child(4) { width: 15.2rem; }
+.own.places th:nth-child(2) { width: 8rem; }
+.own.places th:nth-child(4), .own.added th:nth-child(2) { width: 12rem; }
+.own.added th:nth-child(3) { width: 7rem; }
+.own.catalog th:nth-child(2) { width: 9rem; }
+.own.catalog th:nth-child(3), .own.catalog th:nth-child(4) { width: 7rem; }
+.own.history th:nth-child(1), .own.history th:nth-child(5) { width: 10rem; }
+.own.history th:nth-child(2) { width: 17rem; }   /* a whole time in the table's own size */
+.own.history th:nth-child(4) { width: 8rem; }
+.own.accounts th:nth-child(2) { width: 9rem; }
+.own.accounts th:nth-child(4) { width: 11rem; }
+.own.read-tokens th:nth-child(2) { width: 11rem; }
+.own.read-tokens th:nth-child(4), .own.read-tokens th:nth-child(5) { width: 17rem; }   /* a whole time in the table's own size */
+/* AA-7: the trusts kept: two columns, which stand at every width, so it is a table at each and stands in no list */
+.own.kept { display: table; width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; margin-bottom: 0.9rem; }
+.own.record th:nth-child(1) { width: 15.2rem; }
+.own.record th:nth-child(2) { width: 14rem; }
+.own .row-more dl { width: auto; }
+/* AA-4: as in the Endpoints list (M-8), across its column and the next, which holds one line; each label above its value */
+.own.read-tokens .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; width: calc(100% + 11rem); }
+.own.read-tokens .row-more dd { margin-bottom: 0.35rem; }
+@container (max-width: 63rem) {   /* a block, as in the lists; its longer labels each stand above their value */
+  .own:not(.alerts) tbody td { padding-inline-start: 0.9rem; }
+  .own:not(.alerts) tbody td[data-label]:before { position: static; display: block; font: 0.92em var(--sans); }
+  .own:not(.alerts) tbody td:empty { display: none; }
+  .own.read-tokens .row-more dl { width: auto; }
+}
+@container (max-width: 33.5rem) {   /* too narrow for a label beside a whole address */
+  .part .facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+  .part .facts dd { margin-bottom: 0.5rem; }
+}
+
+@media (max-width: 799px) {
+  .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .frame:before { content: none; }
+  .main { grid-area: 2 / 1; }
+  .side {
+    position: static;
+    height: auto;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0.9rem 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+  }
+  .side .product { flex-basis: 100%; padding-bottom: 0; }
+  .group { margin-top: 0; }
+  .main { padding: 1.1rem 1rem 2rem; }
+  .person { flex-basis: 100%; }
+  .person > summary { width: fit-content; }
+  .menu { inset-inline: 0 auto; }
+  /* one column, in the order of the Overview's own parts */
+  .overview { grid-template-columns: minmax(0, 1fr); }
+  .column { display: contents; }
+  .needs { order: 1; }
+  .glance { order: 2; }
+  .latest { order: 3; }
+  .unseen-part { order: 4; }
+  .started { order: 5; }
+  .need { grid-template-columns: minmax(0, 1fr) auto; }
+  .need > div { grid-column: 1; }
+  .need > .open { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+/* on paper: who was signed in, and "About this page" open (ADR-0029 C-3) */
+@media print {
+  .side, .menu, .out { display: none; }
+  .frame { display: block; }
+  .frame:before { content: none; }
+  body { background: white; color: black; }
+  .person > summary { border: 0; padding: 0; }
+  .person > summary:after { content: none; }
+  .about-page::details-content { display: block; content-visibility: visible; block-size: auto; }
+}
