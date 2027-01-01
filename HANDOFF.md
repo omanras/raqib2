@@ -1,30 +1,29 @@
-# HANDOFF - P16.3  (an operator between two customers is told what was done; ADR-0029 AO; 2027-01-02)
+# HANDOFF - P16.3b  (a refusal says what may be so, where it cannot read what is; ADR-0029 AP; 2027-01-02)
 
-Task: build ADR-0029 Amendment AO, AO-1 to AO-7: the refusals of an operator's entry into a customer, and
-of the provider's other acts that write before they can be refused, say what was done before the refusal.
+Task: build ADR-0029 Amendment AP, AP-1 to AP-4. It mends what the review found; it adds nothing else.
 
-Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment AO; Z-4, Y-1 and X for where it
-comes from); raqib2/server/store.py `operator_enter_one` and `operator_leave` of the store that holds
-each customer apart (read only); raqib2/server/web.py `provider_page`, its `enter` and `remove` acts;
-tests/test_refused_page.py (the operator between two customers).
+Read first: docs/specs/ADR-0029-the-console-designed-anew.md (Amendment AP; AO for what it amends; Z-1);
+docs/review/2027-01-02-P16.3.md (findings 1 to 5).
 
 Scope: raqib2/server/web.py  raqib2/server/words.py  raqib2/server/templates/
-       tests/  docs/review/2027-01-02-P16.3-questions.md
+       tests/  docs/review/2027-01-02-P16.3b-questions.md
 
 In order:
-1. Your paper's list (AO-4): each act of the provider's page, each refusal of it, and what can have
-   been written before that refusal. Write it first; the Table reads it with the code.
-2. AO-2 and AO-3: the entry's refusals. AO-5 and AO-6: the page that answers, and what it reads.
-3. AO-4: the other acts of the list. AO-7: the tests, each shown red against what it holds.
+1. AP-1: every refusal of an entry after the store was asked - no "nothing was changed", no "the record
+   shows"; what was read of this session; then the two things that may be so, in every state.
+2. AP-2: the session found bound elsewhere says the same of the entry's line.
+3. AP-3: a leaving kept, and when it is written; each sentence of this task that held the old clause.
+4. AP-4: the tests, each shown red against what it holds (say how in your paper). Your paper's table of
+   sentences and states is made again, every row true, and says no more of the tests than they hold.
 
 Rules: no script; nothing fetched from outside; the order of the store's writes does not change and
-raqib2/server/store.py and api.py are not touched; no address, method, guard, right or field's name
-changes; a GET writes nothing; nothing sent or exported changes by a byte; rule 11; rule 4; X (nothing a
-request sent is written into a page); no verdict of calm. No existing test weakened or removed (one that
-held words AO changes is changed and named in your paper). No design answered locally. No real name,
-host or address; no path of this machine. No exploit code or attack steps. Stop only programs you
-started, by their id. Not pushed.
+raqib2/server/store.py and api.py are not touched; no read added; no address, method, guard, right,
+status or field's name changes; a GET writes nothing; rule 11 (no customer named but to the operator
+who was inside it, on the provider's page); rule 4; X; no verdict of calm. No existing test weakened
+or removed (one that held words AP changes is changed and named in your paper). No design answered
+locally. No real name, host or address; no path of this machine. No exploit code or attack steps.
+Stop only programs you started, by their id. Not pushed.
 
 Exit: write your paper first, with no count in it; then tools/gate.sh green both ways, PostgreSQL in
 three parts (T-3), on the committed tree; the gate's results in the commit's body alone; T-2 for the
-tests it names. ONE commit `landed: P16.3 ...` or `STOP: P16.3 ...`, the tree clean.
+tests it names. ONE commit `landed: P16.3b ...` or `STOP: P16.3b ...`, the tree clean.
