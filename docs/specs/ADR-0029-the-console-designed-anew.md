@@ -1323,3 +1323,42 @@ their own after it. Taken under D-17, the commander's to overrule.
   second look writes nothing; a key still in trouble in the same way writes nothing; a changed kind is said
   once; a key found not opening what is held, then mended, is found well without a restart; and between looks a
   page read still writes nothing. AK-1: a row of each kind.
+
+## Amendment AL - P16.2 reviewed REDO: a look only looks; an output is turned off with no token (2027-01-01)
+
+P16.2 (6236d13) built Amendment AK behind the gate green both ways (2983 tests on SQLite, 4021 with PostgreSQL
+in three parts). The Table ran it on the rig: a key put aside and put back was found well by the clock within
+two minutes, its alarm ended with one line, and nothing was written while it stayed as it was. A fresh reviewer
+found one must and three things for the Table's word (docs/review/2027-01-01-P16.2.md). Two of them come of what
+the look does beyond looking, and one of AK-3's own letter, which was the Table's and said more than it meant.
+Taken under D-17, the commander's to overrule:
+
+- AL-1 (MUST 1 and finding 2: a look takes nothing out of the console's memory). A look reads, judges and says.
+  Where it finds trouble it leaves the key the console holds in memory as it was: what that key opened before
+  the look it opens after it, as in 0.33.0 - no person's code refused, no single sign-on refused, no output
+  stopped, by a look. Where it finds the key well, the key it judged is the one the console holds. So a key
+  found at the start not to open what is held, whose file is then moved and put back, is judged again by the
+  next look with what it does not open counted, and its alarm stands: no road says it well that did not count.
+- AL-2 (finding 3 and q-2: AK-3 said more than it meant). The store refuses to leave an output on with no token
+  given where none is held. Turning it off, or keeping it off, with no token is taken as 0.33.0 took it, and
+  changes what the form says; so an output that is on and holds no token is turned off by the form with its box
+  unticked and its token's field empty, whatever state the organisation's key is in. The refusal's words say
+  that an output is not turned on with no token.
+- AL-3 (finding 6: a look keeps no identifier). A look keeps no identifier of a key's file: it judges as the
+  page's read judges (AB-2), and what is kept is kept, as before, by a start or by an act that seals or opens.
+- AL-4 (finding 4 and q-9: the look is of the timer's family). In raqib2/server/apart.py the look's kind is
+  listed with the timer's own, so that looks that run late count with the timer's work and never with a page's
+  reads, and a page's late reads never stop a look; a look that is late, cut or crowded out is logged as the
+  timer's other steps log theirs. apart.py enters the scope for that alone. If the reviewer's account of
+  apart.py is not what the builder finds, the builder says so and changes nothing there.
+- AL-5 (tests). The state of MUST 1, step by step, with a sign-in's opening between the two looks: the alarm
+  stands. While a look holds a key as in trouble: a code of that organisation's person is still taken where it
+  was taken before the look. A look at a key that cannot be read. A real look with the output on, the pass and
+  the look on the same clock. AL-2: the form and the store, on and off, with and without a token held, and with
+  the organisation's key in trouble. AL-3: a wrong file put where none was, looked at, then the right one: it is
+  not called another's.
+- AL-6 (carried, each written down). Finding 5: the line of a key well again is lost where the finding's end is
+  written and the line is not - two writes, as an act's were before. Finding 7 and q-3: the line of an alarm
+  ended by an act or by the output's pass still says "the server's start". q-6: the words that tell a changed
+  destination where the earlier token was empty. q-8: the notice that the server's key opens none of the second
+  factors' keys is judged at a start alone. q-4, q-5, q-7 as built.
