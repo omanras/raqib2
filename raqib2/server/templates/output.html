@@ -21,7 +21,8 @@
 </section>
 <section class="part" id="output" aria-labelledby="output-head">
 {{ head(sections, "output") }}
-{% if not sealed %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
+{# ADR-0029 AK-4: where the output holds no token, the notice beneath says the key, once, and what follows from it #}
+{% if not sealed and (not row or row.holds) %}<p class="notice alarm" role="alert">{{ w.OUTPUT_NO_KEY }}</p>{% endif %}
 {% if token_trouble %}<p class="notice alarm" role="alert">{{ token_trouble }}</p>{% endif %}
 {% if row %}
 <div class="held">

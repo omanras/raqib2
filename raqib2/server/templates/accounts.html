@@ -29,7 +29,7 @@
 {{ field(w.MADE) }}<dd>{{ r.made|when }}</dd>
 {{ field(w.MAKER) }}<dd>{{ r.maker }}</dd>
 </dl>
-</details></td><td data-label="{{ w.ROLE }}">{{ w.ROLES[r.role] }}</td><td data-label="{{ w.ACCOUNT_WAY }}">{{ w.way_said(r.way, r.provider_name, r.bound) }}</td><td data-label="{{ w.FACTOR_NAV }}">{{ w.factor_held(r.factor) }}</td>{% if may %}<td data-label="{{ w.ACCOUNT_SESSIONS }}"><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
+</details></td><td data-label="{{ w.ROLE }}">{{ w.ROLES[r.role] }}</td><td data-label="{{ w.ACCOUNT_WAY }}">{{ w.way_said(r.way, r.provider_name, r.bound) }}</td><td data-label="{{ w.FACTOR_NAV }}">{{ w.factor_held(r.factor) }}{% if r.way == "provider" %} <span class="quiet">{{ w.FACTOR_PROVIDER }}</span>{% endif %}</td>{% if may %}<td data-label="{{ w.ACCOUNT_SESSIONS }}"><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
 {% endfor %}
 </tbody>
 </table>

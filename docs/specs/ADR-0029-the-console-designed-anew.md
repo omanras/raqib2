@@ -1275,3 +1275,149 @@ overrule:
 - AJ-4 (q-2 to q-4: as built, and carried). A posted form's own address is not read for the search and place;
   withdrawing a code from an older page of codes answers with the newest; adding an account with no role spends
   a code, as it did.
+
+## Amendment AK - what P16.2 builds: an output with no token; a key that is well again (2027-01-01)
+
+0.33.0 is on main. This task takes AJ-2, AC-2 and AC-3: what the console says, and does, where an organisation's
+output holds no token, and where an organisation's key that was in trouble is well again. It changes what the
+server does in two places, each named here; nothing else changes. The Table read each place before ruling on it
+(AC-1, AE-6); where it names no function, the builder's paper names the one it found. Z-4 and N-1 are tasks of
+their own after it. Taken under D-17, the commander's to overrule.
+
+- AK-1 (AJ-2: whose second factor the Accounts page says). The column says the second factor this console asks.
+  In the row of an account that signs in by the organisation's own provider it says, beside on or off, that what
+  the provider asks of that person is not known here. No read changes.
+- AK-2 (AC-2: an output that holds no token says so). Today the pass that sends, and a trial, ask for the token
+  to be opened and, given none, keep and answer "the server's key does not open the output's token" whether a
+  token is held that no key opens or no token is held at all. Where the output holds no token, the failure kept
+  and the trial's answer say that it holds none and is to be set again; where one is held and is not opened, the
+  words of today.
+- AK-3 (AC-2: no output is set, or turned on, with no token). Today the page refuses an empty token only where
+  no output was ever set; where one is set and holds no token, the form is taken with the field empty and the
+  output can be turned on. Setting the output with no token given, where none is held, is refused and changes
+  nothing - in the store's own judgement, so that no road past the page can do it - with an answer that says a
+  token is needed because none is held. The refusal of a changed address with no token says "the one held" only
+  where one is held.
+- AK-4 (AC-2: one cause, once). Where the output holds no token and the console was started without the server's
+  key, the page and the Overview's step say the cause that stands in the way - the key - and what follows from
+  it, in one notice, and do not join two sentences that give different causes.
+- AK-5 (AC-3: the console looks again at a key it holds as in trouble). Today the alarm of an organisation's key
+  ends only when something seals or opens with it, or at the next start; where the start found a key that does
+  not open what is held, only at a start. The console looks again, on a clock it already runs and no oftener
+  than once a minute, at each organisation whose key it holds as in trouble - those alone - as its start looks
+  at that one organisation: the key's file read and judged, what it does not open counted. What it finds it says
+  by the road that says it today: the alarm ended with its line where the key is well; a changed kind of trouble
+  said as changed. A look that finds what was found before writes nothing: no finding, no line, no log line each
+  minute. The line says who by words true of a look on the clock, not of a start. A detached or destroyed
+  customer is not looked at, as at a start.
+- AK-6 (what does not change). A GET writes nothing (AB-2 stands: the pages do not look, the clock does). No
+  address, method, guard, right or name of a field; nothing of what is sent or exported; no key, token or secret
+  in a page, a line, a finding or a log. Rule 11: a look reads one organisation's key and says it in that
+  organisation's finding and the installation's record, as a start does. raqib2/server/store.py changes in the
+  judgement of setting an output alone; api.py is not touched. Rule 5 and rule 6: nothing here acts on an
+  endpoint or calls the network.
+- AK-7 (tests). AK-2: each of the two states, for the pass and for a trial. AK-3: the form as a browser sends
+  it, and the store called past the page, with no token where none is held - refused, nothing changed, no line;
+  with one held, as today. AK-4: the notice in that state holds one cause. AK-5: a key in trouble at the start
+  and put back - after a look the finding is ended, the record holds one line more, the frame's alarm is gone; a
+  second look writes nothing; a key still in trouble in the same way writes nothing; a changed kind is said
+  once; a key found not opening what is held, then mended, is found well without a restart; and between looks a
+  page read still writes nothing. AK-1: a row of each kind.
+
+## Amendment AL - P16.2 reviewed REDO: a look only looks; an output is turned off with no token (2027-01-01)
+
+P16.2 (6236d13) built Amendment AK behind the gate green both ways (2983 tests on SQLite, 4021 with PostgreSQL
+in three parts). The Table ran it on the rig: a key put aside and put back was found well by the clock within
+two minutes, its alarm ended with one line, and nothing was written while it stayed as it was. A fresh reviewer
+found one must and three things for the Table's word (docs/review/2027-01-01-P16.2.md). Two of them come of what
+the look does beyond looking, and one of AK-3's own letter, which was the Table's and said more than it meant.
+Taken under D-17, the commander's to overrule:
+
+- AL-1 (MUST 1 and finding 2: a look takes nothing out of the console's memory). A look reads, judges and says.
+  Where it finds trouble it leaves the key the console holds in memory as it was: what that key opened before
+  the look it opens after it, as in 0.33.0 - no person's code refused, no single sign-on refused, no output
+  stopped, by a look. Where it finds the key well, the key it judged is the one the console holds. So a key
+  found at the start not to open what is held, whose file is then moved and put back, is judged again by the
+  next look with what it does not open counted, and its alarm stands: no road says it well that did not count.
+- AL-2 (finding 3 and q-2: AK-3 said more than it meant). The store refuses to leave an output on with no token
+  given where none is held. Turning it off, or keeping it off, with no token is taken as 0.33.0 took it, and
+  changes what the form says; so an output that is on and holds no token is turned off by the form with its box
+  unticked and its token's field empty, whatever state the organisation's key is in. The refusal's words say
+  that an output is not turned on with no token.
+- AL-3 (finding 6: a look keeps no identifier). A look keeps no identifier of a key's file: it judges as the
+  page's read judges (AB-2), and what is kept is kept, as before, by a start or by an act that seals or opens.
+- AL-4 (finding 4 and q-9: the look is of the timer's family). In raqib2/server/apart.py the look's kind is
+  listed with the timer's own, so that looks that run late count with the timer's work and never with a page's
+  reads, and a page's late reads never stop a look; a look that is late, cut or crowded out is logged as the
+  timer's other steps log theirs. apart.py enters the scope for that alone. If the reviewer's account of
+  apart.py is not what the builder finds, the builder says so and changes nothing there.
+- AL-5 (tests). The state of MUST 1, step by step, with a sign-in's opening between the two looks: the alarm
+  stands. While a look holds a key as in trouble: a code of that organisation's person is still taken where it
+  was taken before the look. A look at a key that cannot be read. A real look with the output on, the pass and
+  the look on the same clock. AL-2: the form and the store, on and off, with and without a token held, and with
+  the organisation's key in trouble. AL-3: a wrong file put where none was, looked at, then the right one: it is
+  not called another's.
+- AL-6 (carried, each written down). Finding 5: the line of a key well again is lost where the finding's end is
+  written and the line is not - two writes, as an act's were before. Finding 7 and q-3: the line of an alarm
+  ended by an act or by the output's pass still says "the server's start". q-6: the words that tell a changed
+  destination where the earlier token was empty. q-8: the notice that the server's key opens none of the second
+  factors' keys is judged at a start alone. q-4, q-5, q-7 as built.
+
+## Amendment AM - P16.2b reviewed: AL-4 was wrong; a look's late reads are a family of their own (2027-01-01)
+
+P16.2b (af702dc) built Amendment AL behind the gate green both ways (3000 tests on SQLite, 4054 with PostgreSQL
+in three parts). A fresh reviewer found no fault against AL's letter, and that one of AL's own rulings was wrong
+(docs/review/2027-01-01-P16.2b.md): AL-4 put the look among the timer's own work, so that eight looks hung on a
+key folder that does not answer stop every customer's pass - no silence judged, no output sent - where before
+AL-4 the same hang cost the provider's page alone. The Table ruled AL-4 from a reviewer's account of a file it
+had not read: AE-6 was four days old. The builder built it and said its price; it is not merged so. Taken under
+D-17, the commander's to overrule:
+
+- AM-1 (finding 1: AL-4 withdrawn; a family of its own). The Table read raqib2/server/apart.py: what runs past
+  its deadline is counted in two families, the timer's own and everything else, and beyond eight late of one
+  family none of that family is begun. A look at a key is a third family: its late reads are counted by
+  themselves, so that they keep no pass of the timer and no page's read from beginning, and neither keeps a look
+  from beginning. Nothing else of apart.py changes. The look's own note in the code says what is so. A test
+  holds it: with eight looks late, a customer's pass is begun and a page's read is begun; with eight of either
+  late, a look is begun.
+- AM-2 (finding 3: the organisation's notice in the new state). Since a look may say a key's file is missing,
+  unreadable or another's while the console still works with the key it read at its start, the notice to that
+  organisation's people says so there: the console still holds the key it read at its start and works with it;
+  what is sealed until the file is back will not be read after the next start. It does not say that nothing can
+  be set. Where the console holds no key, the words of 0.33.0. The page reads the console's memory alone for it;
+  no read of the store is added and a GET writes nothing.
+- AM-3 (finding 6 and q-6: the act AL-2 allows writes a true line). Where an output is changed or turned off and
+  the destination it had held no token, what the pass says of that earlier destination is that it held no token
+  - not that the server's key does not open one.
+- AM-4 (as built, and ruled). The count an act makes before it says a key well (the builder's q-2) is what
+  AL-1's last clause asks and stands: once for each loading of a key held as in trouble, and where it fails the
+  person is served and nothing is said.
+- AM-5 (carried, each written down). Finding 2: a finding open in the directory that this console does not hold
+  as in trouble - after a start whose store did not answer, or an organisation attached while the console runs -
+  is ended by the next opening without a count, and no look follows it. Finding 4: the one count can be caused
+  by a single sign-on's return before anyone is vouched for. Finding 5: an act's "well" is not checked against a
+  newer word of a look. The line and the log that say "the others were passed on time" where none was. q-4 and
+  q-7: an act keeps the identifier of a wrong file; a key held in memory that is not the file's seals what the
+  file will not open. AL-6's.
+
+## Amendment AN - P16.2c reviewed NEXT; merged as 0.34.0; what is carried (2027-01-01)
+
+P16.2c (b843531) built Amendment AM behind the gate green both ways (3011 tests on SQLite, 4074 with PostgreSQL
+in three parts). A fresh reviewer found nothing against AM's letter (docs/review/2027-01-01-P16.2c.md). Three
+builder commits and three reviews made this task, two of the rounds because of the Table's own rulings (AK-3's
+letter, AL-4). It is merged as 0.34.0. Taken under D-17, the commander's to overrule:
+
+- AN-1 (finding 4 and q-5: said). AM-3 changes one sentence inside a finding that an output sends: where an
+  earlier destination held no token, the finding says so. It is the one thing of this number that changes in
+  what is sent, and the HANDOFF's "nothing sent changes by a byte" did not say the exception.
+- AN-2 (findings 1 and 2, q-1 and q-2: the words of a key in trouble while a key is held; carried as one task).
+  Where a look says a key's file is in trouble while the console works with a key held in memory, the
+  organisation's notice now says so; the installation's own finding beside it, the provider's page, the
+  command's list, the record and the log still say "its sealed fields read as not set"; the notice of a key that
+  does not open all that is held still says nothing can be set; and the new notice can be read as if only new
+  fields were at risk at the next start. These states are rare - a key found wanting at a start, and its file
+  then moved - and each of these words is older than the look but one. One task takes them together, with the
+  reviewer's account as its list.
+- AN-3 (finding 3: carried). The log line of looks not made says they are tried at the next tick; a look that
+  ran late is tried a minute later.
+- AN-4 (carried on, unchanged). AM-5's; AL-6's.

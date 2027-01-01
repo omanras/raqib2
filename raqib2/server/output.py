@@ -720,7 +720,7 @@ class Outputs:
                 break
             token = self.opener(tenant, row["token"])
             if token is None:
-                self.store.output_failed(tenant, words.OUTPUT_KEY_UNOPENED, self.clock())
+                self.store.output_failed(tenant, unopened_said(row), self.clock())
                 break
             sender = self.sender(tenant, row, token)
             marks, settings = (row["events_mark"], row["findings_mark"], row["record_mark"]), row["settings"]
@@ -822,7 +822,7 @@ class Outputs:
         and said in the record (A-5: what happened - sent and answered what, or not sent and why)."""
         token = self.opener(tenant, row["token"])
         if token is None:
-            kind, said = "failure", words.OUTPUT_KEY_UNOPENED
+            kind, said = "failure", unopened_said(row)
             what = words.record_trial(False, said)
         else:
             at = self.clock()
@@ -840,8 +840,8 @@ class Outputs:
         before, seq = row["told"], row["told_seq"]
         token = self.opener(tenant, before["token"])
         lines = self.store.output_record(tenant, after=seq - 1, limit=1, upto=seq)
-        if token is None:
-            kind, said = "failure", words.OUTPUT_KEY_UNOPENED
+        if token is None:   # ADR-0029 AM-3: by what was kept of that destination - none held, or one not opened
+            kind, said = "failure", words.OUTPUT_KEY_UNOPENED if before["token"] else words.OUTPUT_TOLD_UNHELD
         elif not lines:
             kind, said = "failure", words.OUTPUT_TOLD_GONE
         else:
@@ -856,6 +856,12 @@ class Outputs:
 
 
 ASIDE_WHAT = {0: "alarm line", 1: "finding", 2: "record line"}   # A-1, ADR-0019: what an event set aside was
+
+
+def unopened_said(row):
+    """ADR-0029 AK-2: why the opener gave no token of an output's row, by the row itself: none is held, or the one
+    held is not opened."""
+    return words.OUTPUT_KEY_UNOPENED if row["token"] else words.OUTPUT_TOKEN_UNHELD
 
 
 def summed(counts):

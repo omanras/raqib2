@@ -22,8 +22,16 @@ CUT, CUT_BEGUN = "cut", "cut begun"   # K-8 q-1: the whole bound fell before its
 RUNNING, CROWDED = "running", "crowded"   # C-6: a read of that kind of that customer runs already; too many run late
 LATE_MOST = 8   # C-6: the reads past their deadline the installation lets run, of one family; beyond, none is begun
 TIMER_KINDS = ("timer", "lapse", "recheck", "retry", "owed", "code")   # F-10 (T-2): the timer's own family, counted
-#                                     apart, so that the provider's late reads never keep its passes from beginning
+#                              apart, so that the provider's late reads never keep its passes from beginning
+LOOK_KINDS = ("key",)   # ADR-0029 AM-1: a look at a customer's key held as in trouble, a third family: its late reads
+#                              keep no pass of the timer's and no page's read from beginning, and neither keeps a look
 _LOCAL = threading.local()   # the deadline of the read the current thread runs (C-1)
+
+
+def family_of(kind):
+    """F-10 (T-2), ADR-0029 AM-1: the family a read of this kind is counted in where it runs late - the timer's own,
+    the looks', or the third, every other kind (the pages' and the report's)."""
+    return "timer" if kind in TIMER_KINDS else "look" if kind in LOOK_KINDS else "page"
 
 
 def in_time():
@@ -92,8 +100,8 @@ class Apart:
                         if (kind, tenant) in self._running:
                             results[tenant] = (RUNNING, None)
                             continue
-                        family = kind in TIMER_KINDS   # F-10 (T-2): counted within its own family
-                        if sum(1 for k, _t in self._late if (k in TIMER_KINDS) == family) >= LATE_MOST:
+                        family = family_of(kind)   # F-10 (T-2), AM-1: counted within its own family
+                        if sum(1 for k, _t in self._late if family_of(k) == family) >= LATE_MOST:
                             results[tenant] = (CROWDED, None)
                             continue
                         self._running.add((kind, tenant))

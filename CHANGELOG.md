@@ -3,6 +3,53 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.34.0 - 2027-01-01
+
+What is new (ADR-0029 Amendments AK to AN):
+- The alarm of an organisation's key ends when the key is well. Before, it ended only when something sealed or
+  opened with the key, or at the next start; where a start had found a key that did not open what is held, only
+  at a start. Now the console looks again, on the server's timer and at most once a minute, at each organisation
+  whose key it holds as in trouble, as its start looks at it. A key found well ends its alarm with one line, by
+  "the server's timer"; a changed kind of trouble is said once; a look that finds what was found before writes
+  nothing. A look takes no key out of the console's memory and keeps no identifier; what runs late of the looks
+  is counted by itself and stops neither the timer's passes nor a page. Reading a page still looks at nothing.
+- An output that holds no token says so - in the failure its pass keeps, in a trial's answer and in what is said
+  of a destination it had - where it said that the server's key does not open the token. The store refuses to
+  leave an output on with no token given and none held; it is turned off, or kept off, with none.
+- The Accounts page says that the second factor it shows is this console's, and in the row of an account that
+  comes by the organisation's provider that what the provider asks is not known here.
+- Where a look says a key's file is in trouble while the console still works with the key it holds, the
+  organisation's notice says that, and that what the key seals will not be read after the next start if the file
+  is not back.
+
+Changed in what is sent: one sentence of one finding, where an earlier destination held no token (AN-1).
+
+Not done, and said (ADR-0029 AN-2, AM-5):
+- In the rare state of a key's file in trouble while a key is held, older words beside the new notice still say
+  that sealed fields read as not set. A finding open for an organisation that this console does not hold as in
+  trouble is still ended by the next opening without a count.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (b843531), both
+  ways: 3011 passed on SQLite; with PostgreSQL in three parts (T-3) 1426, 1279 and 1369 passed, 4074 in all; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts, and those of GitHub's machines on the branch's last commit.
+- Three builder commits, each read by a fresh reader that ran nothing. The first review found that a look which
+  found trouble dropped the key the console held, so that one alarm could be lost and people's codes refused,
+  and that an output on with no token could not be turned off. The second found that the Table's own mend of
+  where a look is counted would let eight hung looks stop every customer's pass. The third found nothing against
+  the ruling's letter.
+- The Table ran a console of one organisation on the rig, three times, once on each commit: its made-up key file
+  put aside before the start - the alarm opened, in the frame of the Overview and of Outputs, and through more
+  than a minute nothing more was written; the file put back while the console ran - within 100 seconds the
+  finding was ended with one line of the installation's record and the alarm was gone from the pages; through
+  more than a minute after, nothing was written; the server's log held no error.
+- NOT measured: a key that does not open what is held, and a key held in memory whose file is then moved - the
+  states the reviews turned on - on a running console (the tests hold them); looks that really hang on a disk
+  that does not answer (the tests make them hang); an output that is on, and one that holds no token, on a
+  running console; how long a look or an act's count takes at an organisation of very many accounts; Windows as
+  a server; any of it on a real installation.
+
 ## 0.33.0 - 2027-01-01
 
 What is new (ADR-0029 Amendments AI and AJ): six things the reviews of the new pages had carried.

@@ -190,7 +190,7 @@ def test_the_stylesheet_holds_the_five_tables_and_what_stands_apart():
     text = css()
     for rule in (r"\.acts\.apart \{ margin-top", r"\.own\.kept \{ display: table; width: 100%; min-width: 0",
                  r"\.own\.accounts th:nth-child\(2\) \{ width: 9rem",
-                 r"\.own\.accounts th:nth-child\(4\) \{ width: 9rem",
+                 r"\.own\.accounts th:nth-child\(4\) \{ width: 14rem",
                  r"\.own\.accounts th:nth-child\(5\) \{ width: 11rem",
                  r"\.own\.record th:nth-child\(1\) \{ width: 15\.2rem",
                  r"\.own\.read-tokens th:nth-child\(4\), \.own\.read-tokens th:nth-child\(5\) \{ width: 17rem"):
@@ -236,7 +236,7 @@ def test_an_account_is_a_row_and_each_act_a_closed_part_with_the_fields_it_had(a
         ["alpha-admin More Made (server's clock) %s Made by alpha-admin" % EXACT, "administrator",
          "by password", "Off", "End its sessions"],
         ["by-provider More Made (server's clock) %s Made by alpha-admin" % EXACT, "analyst",
-         "by the provider as person@sign-in.example (not yet bound)", "Off", "End its sessions"]]
+         "by the provider as person@sign-in.example (not yet bound)", "Off " + words.FACTOR_PROVIDER, "End its sessions"]]
     assert acts(section(text, "accounts")) == []   # the row's own button alone
     assert acts(section(text, "add")) == [
         ("add", False, "Add an account that signs in by password",
@@ -308,6 +308,47 @@ def test_an_account_s_row_says_its_own_second_factor_to_each_role_that_reads_it(
         assert words.FACTOR_ON not in text and words.FACTOR_OFF not in text and fx.SEALED_KEY not in text
     s.factor_off(tenant, "b-with", now(), WHO)
     assert rows_of(page(c, "/accounts"), "accounts")["b-with"]["Second factor"] == "Off"
+
+
+def test_the_row_of_an_account_that_comes_by_the_provider_says_whose_second_factor_is_known(
+        alpha, url):  # noqa: F811
+    """AK-1: a row of each kind - by password, kept to break the glass, by the provider, not bound and bound - with
+    the factor off and on, to each role that reads the page. The words stand beside on or off in the provider's
+    rows alone, and are not said again elsewhere on the page."""
+    s, tenant, c, now = alpha["store"], alpha["tenant"], alpha["client"], alpha["clock"]
+    kinds = {"local": False, "glass": False, "waiting": True, "bound": True}   # whether it comes by the provider
+    for kind, by_provider in kinds.items():
+        for on in (False, True):
+            name = "%s-%s" % (kind, "on" if on else "off")
+            if by_provider:
+                s.account_add_provider(tenant, name, "analyst", name + "@sign-in.example", "k", "0f" * 16,
+                                       "ab" * 32, now(), WHO)
+            else:
+                add_account(s, tenant, name, "analyst")
+            if on:
+                s.factor_begin(tenant, name, fx.SEALED_KEY, now())
+                s.factor_confirm(tenant, name, 1, ["%064x" % n for n in range(store.SPARE_CODES)], now(), WHO)
+            key = store.name_key(name)
+            if kind == "glass":   # the rows of its way as the page reads them, made at the database
+                fx.tamper(url, lambda st, key=key: st.insert(st.ACCOUNT_WAYS).values(
+                    tenant=tenant, account_key=key, way="break-glass"))
+            elif kind == "bound":
+                fx.tamper(url, lambda st, key=key: st.update(st.ACCOUNT_WAYS).where(
+                    st.ACCOUNT_WAYS.c.tenant == tenant, st.ACCOUNT_WAYS.c.account_key == key).values(
+                        iss="https://sign-in.example", sub=key, subject_key=key, bound=now()))
+    for who in (c, reader(alpha)):
+        text = page(who, "/accounts")
+        rows = rows_of(text, "accounts")
+        for kind, by_provider in kinds.items():
+            for on, said_ in ((False, "Off"), (True, "On")):
+                row = rows["%s-%s" % (kind, "on" if on else "off")]
+                assert row["Second factor"] == said_ + (
+                    " (this console's; what the provider asks of this person is not known here)" if by_provider
+                    else ""), (kind, on)
+        assert "(not yet bound)" in rows["waiting-on"]["Signs in"] and "(not yet" not in rows["bound-on"]["Signs in"]
+        assert rows["glass-on"]["Signs in"] == words.WAYS_SAID["break-glass"] and rows["alpha-admin"][
+            "Second factor"] == "Off"
+        assert text.count(escaped(words.FACTOR_PROVIDER)) == 4
 
 
 def test_a_new_account_s_role_opens_on_none_and_none_chosen_makes_no_account(alpha):  # noqa: F811
@@ -668,16 +709,17 @@ def test_a_read_of_the_overview_or_of_outputs_writes_nothing_and_says_what_is_so
 
 def test_where_the_output_holds_no_token_it_says_so_and_never_that_one_cannot_be_opened(own, url):
     """AB-4: at the head, in the section, beside the field and in the Overview's step; and what else must be
-    mended before one can be set stands with it, with no link then (E-7, G-3)."""
+    mended before one can be set stands with it, with no link then (E-7, G-3). AK-4: where no server's key was
+    given, one notice says the one cause, the key, and what follows from it."""
     s, tenant, start, path = own
     none = words.STARTED_OUTPUT_NO_TOKEN
 
-    def shown(got, step, *others):
+    def shown(got, step, *others, why=none):
         for role, c in got[1].items():
             text = page(c, "/output")
             assert standing(text) == [(line, "#output") for line in others + (words.OUTPUT_STANDING_NO_TOKEN,)]
             part = section(text, "output")
-            assert '<dt>Token</dt><dd>%s</dd>' % escaped(words.OUTPUT_TOKEN_NONE) in part and escaped(none) in part
+            assert '<dt>Token</dt><dd>%s</dd>' % escaped(words.OUTPUT_TOKEN_NONE) in part and escaped(why) in part
             assert "token cannot be opened" not in text and "A token is set" not in text, role
             assert escaped(words.OUTPUT_TOKEN_KEEP) not in text, role
         first = got[1]["administrator"].get("/overview").text
@@ -689,7 +731,17 @@ def test_where_the_output_holds_no_token_it_says_so_and_never_that_one_cannot_be
     c = shown(start(), ("to-do", "%s %s" % (none, words.STARTED_OUTPUT_TOKEN_DO), ["/output"]))
     (act,) = [fields for act, _open, _head, fields in acts(page(c, "/output")) if act == "set"]
     assert "token" in act and escaped(words.OUTPUT_SECRET) in page(c, "/output")
-    shown(start(None), ("not-here", "%s %s" % (none, words.STARTED_OUTPUT_NO_KEY), []), words.OUTPUT_STANDING_KEY)
+    one = words.STARTED_OUTPUT_KEYLESS_NONE
+    got = start(None)
+    shown(got, ("not-here", one, []), words.OUTPUT_STANDING_KEY, why=one)
+    for role, c in got[1].items():
+        text = page(c, "/output")
+        assert re.findall(r'<p class="notice alarm" role="alert">([^<]*)</p>', section(text, "output")) == [
+            escaped(one)], role
+        for where in (text, c.get("/overview").text):   # the key's cause, and no sentence of another
+            assert not [w for w in (none, words.STARTED_OUTPUT_NO_KEY, words.OUTPUT_NO_KEY,
+                                    words.STARTED_OUTPUT_KEYLESS) if escaped(w) in where], role
+    assert "started without the server's key" in one and "the token it lacks" in one and "--factor-key FILE" in one
     os.rename(path, path + ".aside")
     shown(start(), ("not-here", "%s %s" % (none, words.key_missing(store.WHY["key missing"])), []))
     os.rename(path + ".aside", path)
