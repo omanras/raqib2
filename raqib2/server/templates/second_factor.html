@@ -1,7 +1,8 @@
 {% extends "base.html" %}
-{% from "parts.html" import guard, does %}
+{% from "parts.html" import guard, does, opens %}
 {% block body %}
 {% if must %}<p class="notice alarm">{{ w.FACTOR_MUST }}</p>{% endif %}
+<section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
 <p>{% if on %}{{ w.FACTOR_ON }}{% else %}{{ w.FACTOR_OFF }}{% endif %}</p>
 {% if spare %}
 <ul class="spare">
@@ -9,41 +10,47 @@
 </ul>
 {% endif %}
 {% if key %}
+<div class="held">
 <dl class="facts">
 <dt>{{ w.FACTOR_KEY }}</dt><dd><code class="made">{{ key }}</code></dd>
 <dt>{{ w.FACTOR_ADDRESS }}</dt><dd><code class="made">{{ address }}</code></dd>
 </dl>
+</div>
 {% endif %}
+{% if not on and not sealed %}<p class="notice alarm">{{ w.FACTOR_NO_KEY }}</p>{% endif %}
+</section>
 {% if on %}
-<section class="card narrow">
-<h2>{{ w.FACTOR_TURN_OFF }}</h2>
+<section class="part apart" id="off" aria-labelledby="off-head">
+<h2 id="off-head">{{ w.FACTOR_TURN_OFF }}</h2>
+{{ opens("off", refused_act == "off") }}
+<summary>{{ w.FACTOR_TURN_OFF }}</summary>
 <form method="post" action="/second-factor" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="off">
 {{ guard(w, not seat.provider, true, code=w.FACTOR_CODE, provider=seat.provider) }}
 {{ does(w.DOES["second-factor.off"], w.FACTOR_TURN_OFF) }}
 </form>
+</details>
 </section>
-{% elif not sealed %}
-<p class="notice alarm">{{ w.FACTOR_NO_KEY }}</p>
-{% else %}
-<section class="card narrow">
-{% if key %}
-<h2>{{ w.FACTOR_CONFIRM }}</h2>
-<form method="post" action="/second-factor" class="stack">
+{% elif key %}
+<section class="part" id="confirm" aria-labelledby="confirm-head">
+<h2 id="confirm-head">{{ w.FACTOR_CONFIRM }}</h2>
+<form method="post" action="/second-factor" class="stack own-form">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="confirm">
 <label>{{ w.FACTOR_CODE }}<input name="code" required autocomplete="one-time-code" spellcheck="false"></label>
 <button type="submit">{{ w.FACTOR_CONFIRM }}</button>
 </form>
-{% else %}
-<form method="post" action="/second-factor" class="stack">
+</section>
+{% elif sealed %}
+<section class="part" id="make" aria-labelledby="make-head">
+<h2 id="make-head">{{ w.FACTOR_BEGIN }}</h2>
+<form method="post" action="/second-factor" class="stack own-form">
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="act" value="begin">
 {{ guard(w, not seat.provider, code=false, provider=seat.provider) }}
 {{ does(w.DOES["second-factor.begin"], w.FACTOR_BEGIN) }}
 </form>
-{% endif %}
 </section>
 {% endif %}
 {% endblock %}

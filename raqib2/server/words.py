@@ -5231,3 +5231,36 @@ TIMELINE_NO_ROW = ("The server holds no row of this endpoint in this span; read 
 
 def timeline_sections(adding):
     return (("held", TIMELINE_HELD),) + ((("add", CASE_ADD),) if adding else ())
+
+
+# --- the provider's page, and a person's own (ADR-0029 Amendment AG) ------------------------------------------------
+# AG-2, AG-3: the provider's page: its head, its sections, and what a customer's row says of a private network
+CUSTOMERS = "Customers"
+CUSTOMERS_ALARMED = "Holding an alarm"
+CUSTOMERS_SILENT = "With a silent endpoint"
+CUSTOMERS_UNREAD = "Not read"
+PROVIDER_SECTIONS = (("customers", CUSTOMERS), ("add", ADD_CUSTOMER), ("operators", OPERATORS),
+                     ("codes", OPERATOR_CODES), ("change", "Change an operator"))
+# AG-4: the provider's report
+PROVIDER_TIME_ACT = "Set the provider's own time"
+
+
+def customers_counted(count, whole):
+    """AG-2: how many customers; whole: whether the page lists every one - else its own alone are counted, and it
+    says so (rule 4): after a search, and on a page that others stand before or behind."""
+    return "%d" % count if whole else "%d on this page, which may not hold them all" % count
+
+
+def customers_among(count, read, listed, whole):
+    """AG-2: how many of the customers read are so: one not read is in no count, and it says so (rule 4)."""
+    return customers_counted(count, whole) if read == listed else (
+        "%d of the %d read" % (count, read) if whole else
+        "%d of the %d read on this page, which may not hold them all" % (count, read))
+
+
+def customers_unread(count):
+    return "1, and its row says why" if count == 1 else "%d, and the row of each says why" % count
+
+
+def private_state(allowed):
+    return "allowed" if allowed else "not allowed"

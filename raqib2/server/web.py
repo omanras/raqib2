@@ -2396,7 +2396,7 @@ class Console:
         minutes; then ten spare codes, shown once and kept as digests - and off again, by the password and a code
         or a spare code. Each act in a record: the tenant's, or the installation's for an operator."""
         me = self.own(seat)
-        message, tone, status, key, address, spare = None, "calm", 200, None, None, None
+        act, message, tone, status, key, address, spare = None, None, "calm", 200, None, None, None
         if request.method == "POST":
             self.check_post(request, form, seat.form)
             act = field(form, "act", store.WORD)
@@ -2456,7 +2456,8 @@ class Console:
         on = me is not None and me["factor_key"] is not None
         return self.page("second_factor.html", seat, "second-factor", status, on=on, must=seat.required and not on,
                          key=key, address=address, spare=spare, message=message, tone=tone,
-                         sealed=self.sealer is not None)
+                         sealed=self.sealer is not None,
+                         refused_act=act if status != 200 else None)   # ADR-0029 AG-5: its closed part, open
 
     # the pages of a session: every store call passes seat.tenant
 
@@ -3357,7 +3358,7 @@ class Console:
         held = self.store.provider_time()
         return {"spans": report.PROVIDER_SPANS, "span": field(params, "span", store.WORD) or "week",
                 "on": field(params, "on", 12), "first": field(params, "first", 12), "last": field(params, "last", 12),
-                "time": held, "got": None, "weekdays": store.WEEKDAYS}
+                "time": held, "got": None, "weekdays": store.WEEKDAYS, "refused_act": None}
 
     def provider_reports(self, request, form, seat):
         """Decision 6, the operators' alone: the provider's report across customers, counts alone; and the provider's
@@ -3376,7 +3377,7 @@ class Console:
                 self.store.provider_time_set(zone, index, now(), seat.account,
                                              lambda before: words.record_provider_time(before, zone, index))
                 message = words.PROVIDER_TIME_SET
-            values = self.provider_report_values({})
+            values = dict(self.provider_report_values({}), refused_act="time" if problem else None)   # ADR-0029 AG-4
             return self.page("provider_reports.html", seat, "provider-reports", status, message=message, tone=tone,
                              **values)
         values = self.provider_report_values(request.query_params)
@@ -3998,12 +3999,14 @@ class Console:
                 "trust": output.trust_judged(field(form, "trust", store.TRUST_MOST)),
                 "enabled": field(form, "enabled", 8) == "on", "beginning": field(form, "beginning", 8) == "on"}
 
-    def provider_page(self, request, form, seat, said=None):
+    def provider_page(self, request, form, seat, said=None, opened=None):
         """ADR-0008 decisions 4 and 5, the operators' alone: every customer - its name, its suffix, its endpoints,
         how many are silent, how many alarms it holds, its first administrator's code - read customer by customer
         through each one's own calls, never by a query across them (D-10), a page at a time, searched by name;
         adding a customer, making or withdrawing its code (A-6); a new operator's code, removing an operator or
-        resetting its second factor (A-2); entering a customer and leaving it (A-1). Each act in a record."""
+        resetting its second factor (A-2); entering a customer and leaving it (A-1). Each act in a record.
+        opened (ADR-0029 AG-2): (the act asked, the customer it named) - where the answer refuses it, its own closed
+        part stands open, a customer's act in that customer's part alone."""
         at = now()
         message, tone, status, made = None, "calm", 200, None
         if said is not None:
@@ -4018,16 +4021,21 @@ class Console:
                            "reset", "private", "sso_private"):
                 raise HTTPException(400)
             customer = field(form, "tenant", 32)
+            # ADR-0029 AG-2: entering as an auditor is one button, with no part to open
+            opened = None if act == "enter" and field(form, "role", store.WORD) != "administrator" else (act, customer)
             if store.TENANT_ID.match(customer):   # ADR-0023 F-5: by the row's state first, whatever this console holds
                 removed = self.store.customer(customer)
                 if removed is not None and removed["state"] in store.REMOVED:
-                    return self.provider_page(request, None, seat, said=(words.CUSTOMER_REMOVED, "alarm", 409))
+                    return self.provider_page(request, None, seat, opened=opened,
+                                              said=(words.CUSTOMER_REMOVED, "alarm", 409))
             try:
                 held = self.store.tenant(customer) if store.TENANT_ID.match(customer) else None
             except store.NotServed:   # ADR-0023 decisions 4, 6: no act of a customer whose store is not served
-                return self.provider_page(request, None, seat, said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
+                return self.provider_page(request, None, seat, opened=opened,
+                                          said=(words.CUSTOMER_NOT_SERVED, "alarm", 503))
             except store.Busy:   # decision 6: nor of one whose store is busy - refused in words
-                return self.provider_page(request, None, seat, said=(words.CUSTOMER_BUSY, "alarm", 503))
+                return self.provider_page(request, None, seat, opened=opened,
+                                          said=(words.CUSTOMER_BUSY, "alarm", 503))
             if act in ("enter", "code", "withdraw", "private", "sso_private") and held is None:
                 raise HTTPException(400)
             name = field(form, "name", store.NAME)
@@ -4203,6 +4211,7 @@ class Console:
             rows.append({"tenant": customer, "name": entry["name"], "suffix": entry["suffix"], "served": None,
                          "endpoints": counts["endpoints"], "silent": counts["silent"],
                          "alarms": words.customer_alarms(alarms["events"], alarms["findings"]),
+                         "alarmed": alarms["events"] + alarms["findings"] > 0,
                          "code": code_state(code, at), "open": code_state(code, at) == "open",
                          "another": not holds and code_state(code, at) not in ("taken", "closed"),   # ADR-0024 F-3
                          "private": private, "sso_private": sso_private})   # ADR-0022 decision 7
@@ -4222,7 +4231,14 @@ class Console:
                 destroyed_said = words.destroyed_beyond(beyond)
         except store.StoreError:
             destroyed, destroyed_said = [], words.DESTROYED_UNREAD
+        seen = [r for r in rows if r["served"] is None]
+        refused_act, refused_of = opened if opened is not None and status != 200 else (None, None)
         return self.page("provider.html", seat, "provider", status, rows=rows, more=after, q=q or "", made=made,
+                         # ADR-0029 AG-2: counted over the rows read here alone; whole: they are all of them
+                         tally={"listed": len(rows), "read": len(seen), "alarmed": sum(r["alarmed"] for r in seen),
+                                "silent": sum(r["silent"] > 0 for r in seen)},
+                         whole=name_param(request, "after") is None and q is None and not more,
+                         sections=words.PROVIDER_SECTIONS, refused_act=refused_act, refused_of=refused_of,
                          owed=owed, findings=findings, destroyed=destroyed, destroyed_said=destroyed_said,
                          fell=self.started.fell if self.started else [],   # ADR-0013: this start's alarms
                          operators=self.store.operators(limit=PAGE), message=message, tone=tone,

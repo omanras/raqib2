@@ -691,6 +691,18 @@ form.searched label { min-width: 0; max-width: 100%; }
 .collection > .notice { padding-inline-start: 2rem; }
 .note { margin-bottom: 0.75rem; }
 #report > .report { margin-bottom: 0.9rem; }
+/* the provider's page and a person's own (ADR-0029 Amendment AG): a customer's row, its one button at its end and
+   its acts beneath; a form that is its page's one purpose. AE-1: each names a part that these pages alone give */
+.customer-list { list-style: none; margin: 0 0 0.9rem; padding: 0; }
+.customer { padding: 0.9rem 0 0.15rem; border-top: 1px solid var(--line); }
+.customer-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.3rem 1rem; margin-bottom: 0.35rem; }
+.customer-row > h3 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.customer > .glance-row { margin-bottom: 0.5rem; }
+.customer > .acts { margin-bottom: 0.6rem; }
+.customer-row button, .customer > .glance-row button { color: var(--ink); background: var(--surface); border-color: var(--edge); font-weight: 500; padding: 0.25rem 0.8rem; }
+.customer-row button:hover, .customer > .glance-row button:hover { filter: none; border-color: var(--ink); }
+.own-form { max-width: 34rem; }
+#across-customers > .report { margin-bottom: 0.9rem; }
 .own th:nth-child(n) { width: auto; }
 .own.from-server th:nth-child(1) { width: 14rem; }
 .own.from-server th:nth-child(2), .own.from-endpoints th:nth-child(3) { width: 15.2rem; }
@@ -730,6 +742,10 @@ form.searched label { min-width: 0; max-width: 100%; }
 .own.collected th:nth-child(1) { width: 5rem; }
 .own.collected th:nth-child(2) { width: 12rem; }
 .own.collected th:nth-child(3), .own.collected th:nth-child(4) { width: 8rem; }
+.own.operators th:nth-child(2) { width: 17rem; }   /* a whole time in the table's own size */
+.own.operators th:nth-child(4) { width: 13rem; }
+.own.operator-codes th:nth-child(1) { width: 9rem; }
+.own.operator-codes th:nth-child(2), .own.operator-codes th:nth-child(3) { width: 17rem; }
 .own .row-more dl { width: auto; }
 /* AA-4: as in the Endpoints list (M-8), across its column and the next, which holds one line; each label above its value */
 .own.read-tokens .row-more dl { grid-template-columns: minmax(0, 1fr); gap: 0; width: calc(100% + 11rem); }

@@ -657,19 +657,72 @@ def named_by():
     return given
 
 
+KEPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "console-0.30.0.css")   # 0.30.0's stylesheet, whole
+PERSON = {"provider.html", "provider_reports.html", "password.html", "second_factor.html"}   # AG: the pages of P15.10
+
+
+def rules(text, within=""):
+    """Every rule of a stylesheet, wherever it stands, one for each selector: [(what it stands within, the selector,
+    what it gives)]."""
+    text, found, at = re.sub(r"/\*.*?\*/", " ", text, flags=re.S), [], 0
+    while "{" in text[at:]:
+        opens = text.index("{", at)
+        head, end, depth = " ".join(text[at:opens].split()), opens + 1, 1
+        assert ";" not in head, head   # a rule within a rule, or a word of the sheet's own: read by no one here
+        while depth:
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            end += 1
+        inner = text[opens + 1:end - 1]
+        found += rules(inner, (within + " " + head).strip()) if "{" in inner else [
+            (within, one.strip(), " ".join(inner.split())) for one in re.split(r",(?![^()]*\))", head)]
+        at = end
+    return found
+
+
+def named(selector):
+    """The classes and marks a part must have for the selector to reach it or what stands by it: what is named only
+    within a :not(), a :has(), an :is() or an attribute's brackets is no such name (AF-2)."""
+    selector, whole = re.sub(r"\[[^\]]*\]", "", selector), None
+    while selector != whole:
+        whole, selector = selector, re.sub(r":[a-z-]+\([^()]*\)", "", selector)
+    return set(re.findall(r"[.#][A-Za-z][\w-]*", selector))
+
+
+def strays(sheet, given):
+    """AE-1, AG-4: of every rule that 0.30.0's stylesheet did not hold word for word, each that names no part which
+    the pages of one task alone give. A task that makes more pages anew adds its own; one that changes a rule
+    all pages share puts the sheet it changed in the kept one's place."""
+    with open(KEPT, encoding="ascii") as f:
+        kept = set(rules(f.read()))
+    own = [{name for name, by in given.items() if by <= pages} for pages in (FIVE, PERSON)]
+    return [(within, one) for within, one, gives in rules(sheet) if (within, one, gives) not in kept and not any(
+        named(one) & names for names in own)]
+
+
 def test_no_rule_made_for_these_pages_reaches_a_part_that_another_page_gives():
     """AE-1: a rule made for a closed part of Search was named as a report's row of the others is, which then was no
-    row of its table. Each rule made for these pages names a part that no template but theirs gives."""
-    given = named_by()
-    own = {name for name, by in given.items() if by <= FIVE}
-    text = re.sub(r"/\*.*?\*/", lambda found: found.group(0) if "of Investigate" in found.group(0) else "", css(),
-                  flags=re.S)
-    made = between(text, "/* the pages of Investigate (ADR-0029 Amendment AD)", "\n.own th:nth-child(n)").split("*/")[1]
-    made += "\n".join(re.findall(r"^\.own\.(?:cases|case-runs|case-acts|collected)\b.*$", text, re.M))
-    selectors = [one.strip() for rule in re.findall(r"([^{}]+)\{[^{}]*\}", made) for one in rule.split(",")]
-    assert {".searched > .opens", ".more-filters", "form.searched label", ".own.collected th:nth-child(1)"} <= set(
-        selectors)
-    for one in selectors:
-        assert set(re.findall(r"[.#][a-z][a-z-]*", one)) & own, one
+    row of its table. Each rule made for these pages, or for those of AG, names a part that no template but theirs
+    gives - wherever in the stylesheet it stands, and not by leaving that part out (AG-4)."""
+    given, text = named_by(), css()
+    with open(KEPT, encoding="ascii") as f:
+        made = {one for within, one, gives in set(rules(text)) - set(rules(f.read()))}
+    assert {".searched > .opens", ".more-filters", "form.searched label", ".own.collected th:nth-child(1)",
+            ".customer-row", ".own-form", ".own.operator-codes th:nth-child(1)"} <= made
+    assert strays(text, given) == []
     assert given[".others"] == {"report_tables.html"} and ".others" not in text   # a row of its table, as in 0.30.0
     assert given[".more-filters"] == {"search.html"} and "form.span label" not in text
+
+
+@pytest.mark.parametrize("rule,found", [
+    (".others { display: flex; }", [("", ".others")]),                       # the fault itself
+    (".opens:not(.more-filters) { display: flex; }", [("", ".opens:not(.more-filters)")]),   # AF-2: to leave it out
+    (".part:not(:has(> .customer-list)) { padding: 0; }", [("", ".part:not(:has(> .customer-list))")]),
+    (":is(.customer, .part) p { margin: 0; }", [("", ":is(.customer, .part) p")]),   # one of them reaches every page
+    (".note, .part p { margin: 0; }", [("", ".part p")]),                    # a list: each of it for itself
+    ("@media (max-width: 799px) { .card { padding: 0; } }", [("@media (max-width: 799px)", ".card")]),
+    (".card.narrow { max-width: 99rem; margin-top: 1.5rem; }", [("", ".card.narrow")]),   # a shared one, changed
+    (".customer > .acts:not(.listed) { margin: 0; }", []), (".customer-list ~ p { margin: 0; }", [])])
+def test_a_rule_is_found_wherever_it_stands_and_whatever_it_leaves_out(rule, found):
+    for sheet in (css() + "\n" + rule + "\n", rule + "\n" + css(), css().replace(
+            "\n/* the frame: ", "\n" + rule + "\n/* the frame: ", 1)):
+        assert rule in sheet and strays(sheet, named_by()) == found
