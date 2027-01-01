@@ -21,8 +21,9 @@ DONE, LATE, FAULT = "done", "late", "fault"
 CUT, CUT_BEGUN = "cut", "cut begun"   # K-8 q-1: the whole bound fell before its read began / before its read ended
 RUNNING, CROWDED = "running", "crowded"   # C-6: a read of that kind of that customer runs already; too many run late
 LATE_MOST = 8   # C-6: the reads past their deadline the installation lets run, of one family; beyond, none is begun
-TIMER_KINDS = ("timer", "lapse", "recheck", "retry", "owed", "code")   # F-10 (T-2): the timer's own family, counted
-#                                     apart, so that the provider's late reads never keep its passes from beginning
+TIMER_KINDS = ("timer", "lapse", "recheck", "retry", "owed", "code", "key")   # F-10 (T-2): the timer's own family,
+#                              counted apart, so that the provider's late reads never keep its passes from beginning;
+#                              "key", a look at a customer's key held as in trouble (ADR-0029 AL-4)
 _LOCAL = threading.local()   # the deadline of the read the current thread runs (C-1)
 
 

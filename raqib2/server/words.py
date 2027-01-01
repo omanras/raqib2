@@ -1330,8 +1330,10 @@ OUTPUT_BEGINNING = ("From the beginning: send what the server kept before it is 
 OUTPUT_SAVE = "Set the output"
 OUTPUT_SET = "The output is set, and the act is in the record."
 OUTPUT_TOKEN_NEEDED = "An output is first set with its token."
-OUTPUT_TOKEN_NEEDED_NONE = ("A token is needed: this output holds none. Enter the token or the secret, and set the "
-                            "output again. Nothing was changed.")   # ADR-0029 AK-3
+# ADR-0029 AK-3, AL-2: said where the output would be left on, and where its destination or trust would change
+OUTPUT_TOKEN_NEEDED_NONE = ("A token is needed: this output holds none. An output is not turned on, or left on, with "
+                            "no token, and its address, its kind of destination and its trust are not changed with "
+                            "none. Enter the token or the secret, and set the output again. Nothing was changed.")
 OUTPUT_ADDRESS_WRONG = ("The address is not one the output takes: https, a host name or an address, and a port from 1 "
                         "to 65535 - no path, query, user or fragment.")
 OUTPUT_TOKEN_WRONG = "The token is not one the output takes: 8 to 128 printable characters, no space."

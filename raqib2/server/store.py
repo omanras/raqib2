@@ -1525,8 +1525,8 @@ class SecretNeeded(StoreError):
 
 
 class TokenNone(SecretNeeded):
-    """ADR-0029 AK-3: the output set with no token given, where the output holds none: it is never set, nor turned
-    on, with no token. Nothing was written."""
+    """ADR-0029 AK-3, AL-2: no token given where the output holds none, and the output would be left on - or its
+    destination or trust changed, which asks for its secret whether it is left on or off. Nothing was written."""
 
 
 class BreakGlass(StoreError):
@@ -4654,7 +4654,8 @@ class Store:
             held = c.execute(select(OUTPUTS).where(OUTPUTS.c.tenant == tenant)).first()
             if given["token"] is None and held is None:
                 raise StoreError("token: an output is first set with its token")
-            if given["token"] is None and not held.token:   # ADR-0029 AK-3: none given, and none held
+            none = given["token"] is None and not held.token   # ADR-0029 AK-3: none given, and none held
+            if none and given["enabled"]:   # AL-2: never left on so; turned off, or kept off, it may be
                 raise TokenNone("token: none was given, and the output holds none")
             form = c.execute(select(OUTPUT_FORM).where(OUTPUT_FORM.c.tenant == tenant)).first()
             if held is not None and form is None:
@@ -4662,7 +4663,8 @@ class Store:
             if held is not None and given["token"] is None and (   # ADR-0019 A-4: the secret entered again
                     given["address"], given["kind"], given["path"], given["trust"]) != (
                     held.address, form.kind, form.path, held.trust):
-                raise SecretNeeded("a change of the address, the kind of destination or the trust, with no secret")
+                raise (TokenNone if none else SecretNeeded)(
+                    "a change of the address, the kind of destination or the trust, with no secret")
             told = _told(held, form, given)   # ADR-0019 decision 6: the destination before, where it is to be told
             if told is not None and form.told is not None:
                 raise Waits("a change of the output's destination waits to be told to the destination before")

@@ -1047,7 +1047,8 @@ class Console:
         customer's partition), made at its first sealing; None where no folder was given, where the owner is no
         customer, or (make False) where its key is not made yet. A-9: its identifier kept in the directory from its
         making; a key missing, unreadable or of another identifier is never made anew - KeyMissing, and a finding of
-        the installation with an alarm."""
+        the installation with an alarm. ADR-0029 AL-1: one held as in trouble and read here from its file is said well
+        only where it opens what is held; where that could not be counted nothing is said, and a look judges it."""
         if self.keys is None or self.sealer is None or not isinstance(tenant, str) or not store.TENANT_ID.match(tenant):
             return None
         with self.keys_lock:
@@ -1065,7 +1066,12 @@ class Console:
             if len(self.customer_keys) >= CUSTOMER_KEYS_KEPT:
                 self.customer_keys.clear()
             self.customer_keys[tenant] = held
-        self.key_said(tenant, None)
+            counted = tenant in self.keys_said
+        try:
+            why = self.key_left(tenant, held) if counted else None
+        except store.StoreError:
+            return held
+        self.key_said(tenant, why)
         return held
 
     def key_seen(self, tenant):
@@ -1167,34 +1173,38 @@ class Console:
 
     def key_judged(self, customer, who, seen=None):
         """A-9, C-14: one customer's key looked at, by the console's start and (ADR-0029 AK-5) by its clock alike: its
-        file read and judged, and what it does not open counted - never the key this console holds in memory, which
-        from here on is the one read now, or none where it is in trouble. What is found is said (key_said; who and
-        seen are its own). Returns the word of the trouble, or None; StoreError where it could not be judged, and
-        then nothing is said."""
+        file read and judged, and what it does not open counted - never the key this console holds in memory. AL-1:
+        a look takes no key out of that memory - the one it finds well is the one held from here on, and where it
+        finds trouble what is held stays; a start holds each key that reads, as before. AL-3: a look (seen given)
+        keeps no identifier. What is found is said (key_said; who and seen are its own). Returns the word of the
+        trouble, or None; StoreError where it could not be judged, and then nothing is said."""
+        look = seen is not None
         try:
-            mine, why = self.key_read(customer, False), None
+            mine = self.key_read(customer, False, keep=not look)
+            why = self.key_left(customer, mine)
         except KeyMissing as exc:
             mine, why = None, exc.args[0]
-        else:   # C-14 (Q-2, Q-4): sealed fields with no key, or that its key does not open - a key finding
-            left = self.sealed_kinds(customer, mine)
-            if left:
-                why = words.counted_why("key unopened" if mine is not None else "sealed no key", left)
-        with self.keys_lock:
-            if seen is None or self.keys_said.get(customer) == seen:
-                if mine is not None:
+        if mine is not None and (why is None or not look):
+            with self.keys_lock:
+                if not look or self.keys_said.get(customer) == seen:
                     self.customer_keys[customer] = mine
-                else:
-                    self.customer_keys.pop(customer, None)
         self.key_said(customer, why, who, seen)   # C-7: none - an open one ended, read from the directory
         return why
+
+    def key_left(self, customer, sealer):
+        """C-14 (Q-2, Q-4): the word of a customer's sealed fields that its key does not open, or that are held with no
+        key (sealer None) - a key finding, each kind counted; None where there is none."""
+        left = self.sealed_kinds(customer, sealer)
+        return words.counted_why("key unopened" if sealer is not None else "sealed no key", left) if left else None
 
     def keys_look(self, at):
         """ADR-0029 AK-5, the server's timer's (served_said): each customer whose key this console holds as in trouble
         looked at again as its start looks - those alone, each no oftener than once in KEY_LOOK seconds by the
         timer's own time (at), the one that waited longest first. Each apart, by the timer's deadline, and the whole
         within one such deadline, so that a slow store keeps no silence from being judged; one not reached is looked
-        at by a later tick. Nothing is written where what is found is what was found before. Returns how many were
-        begun."""
+        at by a later tick. Nothing is written where what is found is what was found before. AL-4: of the timer's own
+        family (apart.TIMER_KINDS); those late, cut or not begun are logged as its other steps log theirs
+        (Timer.apart_run). Returns how many were begun."""
         if self.keys is None or self.sealer is None:
             return 0
         moment, never = seconds(at), float("-inf")
@@ -1208,9 +1218,14 @@ class Console:
             return 0
         got = self.apart.each("key", due, lambda t: self.key_look(t, said[t], moment), apart.TIMER_SECONDS,
                               whole=apart.TIMER_SECONDS)
+        skipped = 0
         for kind, value in got.values():
             if kind == apart.FAULT:
                 LOG.error(words.LOG_TIMER, type(value).__name__)
+            elif kind != apart.DONE:
+                skipped += 1
+        if skipped:
+            LOG.error(words.LOG_TIMER_SKIPPED, "key", skipped)
         return sum(1 for kind, _value in got.values() if kind not in (apart.CUT, apart.RUNNING, apart.CROWDED))
 
     def key_look(self, customer, seen, moment):
@@ -4036,7 +4051,7 @@ class Console:
                             message = words.OUTPUT_SET
                         except store.Waits:   # ADR-0019 decision 6: one change of the destination told at a time
                             message, tone, status = words.OUTPUT_WAITS_TOLD, "alarm", 409
-                        except store.TokenNone:   # ADR-0029 AK-3: none given and none held: never "the one held"
+                        except store.TokenNone:   # ADR-0029 AK-3, AL-2: none given, none held: never "the one held"
                             message, tone, status = words.OUTPUT_TOKEN_NEEDED_NONE, "alarm", 400
                         except store.SecretNeeded:   # ADR-0019 A-4: a secret goes only where it was entered for
                             message, tone, status = words.OUTPUT_SECRET_AGAIN, "alarm", 400
