@@ -1059,6 +1059,15 @@ def key_missing(why):
             "be set until the key is put back from the installation's backup of its key folder (ADR-0023 A-9)." % why)
 
 
+def key_missing_held(why):
+    """ADR-0029 AM-2: the same notice where the key's file is in trouble and the console works with the key it read."""
+    return ("This organisation's key, which seals its second factors, its output's token and its single sign-on "
+            "secret, is in trouble: %s. It is never made anew. This console still holds the key it read before, at its "
+            "start or since, and works with it: what that key opens is read, and those fields can still be set. "
+            "What is sealed until the key's file is back will not be read after this console's next start, if the file "
+            "is not put back before it from the installation's backup of its key folder (ADR-0023 A-9)." % why)
+
+
 def record_key_trouble(suffix, why):
     return "the customer %s: %s; its sealed fields read as not set (ADR-0023 A-9)" % (suffix, why)
 
@@ -1486,6 +1495,7 @@ OUTPUT_TOLD_WAITING = "A change waits to be told to the destination before (the 
 OUTPUT_TOLD_LAST = "The last change told to the destination before"
 OUTPUT_TOLD_TAKEN = "taken by the destination before"
 OUTPUT_TOLD_GONE = "the change's line of the record was not found"
+OUTPUT_TOLD_UNHELD = "it held no token, so nothing could be sent to it"   # ADR-0029 AM-3
 OUTPUT_COUNTED = "Counted in what was sent"
 OUTPUT_COUNTS_NOT_FAILURE = ("What was not read, cut or replaced is counted, never a failure: the line still leaves, "
                              "and the console holds it whole.")

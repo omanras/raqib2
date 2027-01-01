@@ -840,8 +840,8 @@ class Outputs:
         before, seq = row["told"], row["told_seq"]
         token = self.opener(tenant, before["token"])
         lines = self.store.output_record(tenant, after=seq - 1, limit=1, upto=seq)
-        if token is None:
-            kind, said = "failure", words.OUTPUT_KEY_UNOPENED
+        if token is None:   # ADR-0029 AM-3: by what was kept of that destination - none held, or one not opened
+            kind, said = "failure", words.OUTPUT_KEY_UNOPENED if before["token"] else words.OUTPUT_TOLD_UNHELD
         elif not lines:
             kind, said = "failure", words.OUTPUT_TOLD_GONE
         else:

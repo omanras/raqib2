@@ -573,6 +573,7 @@ COUNTS_KEY = "sign-in-counts.key"   # ADR-0023 (ruled, D): the key of the sign-i
 KEY_SUFFIX = ".key"                 # ADR-0023 (ruled, A): a customer's key is <tenant id>.key in the key folder
 CUSTOMER_KEYS_KEPT = 1000           # the customers' keys a console keeps read at once
 KEY_LOOK = 60                       # ADR-0029 AK-5: the seconds, at least, between two looks at a key in trouble
+KEY_FILE_WHY = ("key missing", "key unreadable", "key another")   # ADR-0029 AM-2: the trouble of a key's file itself
 KEY_PLACES = ("accounts", "second-factor", "output", "settings")   # A-9: the pages of sealed fields, which say a key missing
 
 
@@ -1201,10 +1202,12 @@ class Console:
         """ADR-0029 AK-5, the server's timer's (served_said): each customer whose key this console holds as in trouble
         looked at again as its start looks - those alone, each no oftener than once in KEY_LOOK seconds by the
         timer's own time (at), the one that waited longest first. Each apart, by the timer's deadline, and the whole
-        within one such deadline, so that a slow store keeps no silence from being judged; one not reached is looked
-        at by a later tick. Nothing is written where what is found is what was found before. AL-4: of the timer's own
-        family (apart.TIMER_KINDS); those late, cut or not begun are logged as its other steps log theirs
-        (Timer.apart_run). Returns how many were begun."""
+        within one such deadline: the customers' passes of this tick wait for the looks that long at most. AM-1: a
+        family of their own (apart.LOOK_KINDS) - looks that run late, on a store or a key folder that does not
+        answer, keep other looks from beginning (beyond apart.LATE_MOST), and never a customer's pass or a page's
+        read; and neither of those, late, keeps a look. One not reached is looked at by a later tick. Nothing is
+        written where what is found is what was found before. Those late, cut or not begun are logged as the timer's
+        other steps log theirs (AL-4; Timer.apart_run). Returns how many were begun."""
         if self.keys is None or self.sealer is None:
             return 0
         moment, never = seconds(at), float("-inf")
@@ -1286,12 +1289,20 @@ class Console:
                 for f in found if f["tenant"] == seat.tenant]
 
     def key_missing(self, seat):
-        """A-9: the words a customer's page says while its key is in trouble, or None."""
+        """A-9: the words a customer's page says while its key is in trouble, or None. ADR-0029 AM-2: where the
+        trouble is its file's (missing, unreadable, another's) and this console holds a key of that customer in
+        memory, that it works with that one still, and what is lost if the file is not back. Read from this console's
+        memory alone: no store, no file."""
         if seat is None or seat.tenant is None:
             return None
         with self.keys_lock:
-            why = self.keys_said.get(seat.tenant)
-        return words.key_missing(words.finding_why(why, store.WHY)) if why else None
+            why, held = self.keys_said.get(seat.tenant), seat.tenant in self.customer_keys
+        if not why:
+            return None
+        its_file = "key missing" if why.startswith("sealed no key ") else why   # no file, and no identifier kept
+        if held and its_file in KEY_FILE_WHY:
+            return words.key_missing_held(words.finding_why(its_file, store.WHY))
+        return words.key_missing(words.finding_why(why, store.WHY))
 
     def token_unopened(self, tenant, sealed):
         """ADR-0029 F-3, G-3, H-1, AB-2: whether the token of a customer's output opens now - by the key the timer

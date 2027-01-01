@@ -5,11 +5,15 @@ what a look says, once; what it does not write; whose key it reads; and how ofte
 no test waits for a minute: each sets the one clock the console reads. AK-1 and AK-4 are held in
 tests/test_administration_pages.py. Amendment AL (P16.2b): AL-1, a look takes no key out of the console's memory, and
 no road says a key well that did not count what it does not open; AL-2, an output is turned off with no token; AL-3, a
-look keeps no identifier; AL-4, a look is of the timer's family. On SQLite and on each database that
-RAQIB2_TEST_DATABASES names."""
+look keeps no identifier. Amendment AM (P16.2c): AM-1, a look's late reads are a family of their own; AM-2, the notice
+to an organisation's people where its key's file is in trouble and the console works with the key it holds; AM-3, what
+is said of an earlier destination that held no token. On SQLite and on each database that RAQIB2_TEST_DATABASES
+names."""
 
 import logging
 import os
+import threading
+import types
 
 import pytest
 
@@ -54,6 +58,32 @@ def test_the_pass_and_a_trial_say_whether_none_is_held_or_the_one_held_is_not_op
         assert words.record_output([words.record_trial(False, why)]) in lines
         assert other not in " ".join(lines + [row["failure"], row["trial_answer"]]) and stand.calls == []
     assert "holds no token" in words.OUTPUT_TOKEN_UNHELD and "key" not in words.OUTPUT_TOKEN_UNHELD
+
+
+@pytest.mark.parametrize("given", ({"enabled": False}, {"address": OTHER, "token": fx.SEALED_OTHER}),
+                         ids=("turned-off", "another-address"))
+@pytest.mark.parametrize("token, why", ((fx.SEALED_KEY, words.OUTPUT_KEY_UNOPENED), ("", words.OUTPUT_TOLD_UNHELD)),
+                         ids=("held-not-opened", "none-held"))
+def test_the_destination_before_a_change_is_said_to_have_held_no_token_only_where_it_held_none(
+        url, tmp_path, token, why, given):  # noqa: F811
+    """AM-3: by what was kept of it at the change - in the answer the page shows and in the alarm of a change not
+    taken; and nothing is sent to it."""
+    with store.open(url) as s:
+        a = filled(s, tmp_path)
+        tenant, stand = a["tenant"], Stand()
+        held_token(url, tenant, token)
+        row = s.output_set(tenant, fx.output_settings(**dict({"token": None}, **given)), fx.at(52),
+                           (a["who"], "the output changed"))
+        assert row["told"]["token"] == token and row["token"] == given.get("token", token)
+        sender = outputs(s, stand, {(tenant, fx.SEALED_OTHER): TOKEN})   # no key opens the one before
+        assert sender.offer(tenant, fx.at(53)) is True
+        row = s.output(tenant)
+        assert row["told"] is None and row["told_answer"] == words.output_told_not(why)
+        (finding,) = [f["detail"] for f in s.findings(tenant) if f["kind"] == store.OUTPUT_UNTOLD]
+        other = {words.OUTPUT_KEY_UNOPENED, words.OUTPUT_TOLD_UNHELD} - {why}
+        assert why in finding and not [w for w in other if w in finding + row["told_answer"]]
+        assert {call["host"] for call in stand.calls} == ({"other.example"} if "address" in given else set())
+    assert "held no token" in words.OUTPUT_TOLD_UNHELD and "key" not in words.OUTPUT_TOLD_UNHELD
 
 
 # --- AK-3: no output is set, or turned on, with no token ---
@@ -527,6 +557,75 @@ def test_a_key_in_memory_whose_file_is_gone_is_held_still_after_a_look(looks, ur
     assert look.made.output_token(tenant, s.output(tenant)["token"]) == TOKEN
 
 
+# --- AM-2: the notice, where the key's file is in trouble and the console works with the key it holds ---
+
+NOTHING_SET = "nothing of them can be set"
+KEY_PAGES = ("/output", "/accounts", "/settings", "/second-factor")   # where the notice stands
+
+
+@pytest.mark.parametrize("trouble", ("key missing", "key unreadable", "key another", "sealed no key f1,o1"))
+def test_the_notice_says_the_console_works_with_the_key_it_holds_and_what_is_lost_if_the_file_is_not_back(
+        looks, url, trouble):  # noqa: F811
+    """AM-2, by the console's memory alone. A look says the file in trouble while a key is held: no page says that
+    nothing can be set, and what the notice says instead is so. Where the memory holds none, 0.33.0's words."""
+    s, tenant, started, path = looks
+    factors(url, s, tenant, 1)
+    look, seats = started()
+    counted = "key unopened f1"
+    cause = store.WHY["key missing" if trouble.startswith("sealed") else trouble]
+
+    def shown(wanted, *others):
+        """The one notice on each page that has it, by each role; no other of a key in trouble on any; nothing
+        written, and no key's file read for it."""
+        kept_ = look.kept(), s.record(tenant), dict(look.made.customer_keys)
+        for role, c in seats.items():
+            for where in PAGES:
+                text = c.get(where).text
+                assert text.count(escaped(wanted)) == (where in KEY_PAGES) if wanted else True, (role, where)
+                assert not [w for w in others if escaped(w) in text], (role, where)
+                assert (NOTHING_SET in text) is (where in KEY_PAGES and NOTHING_SET in (wanted or "")), (role, where)
+        assert (look.kept(), s.record(tenant), dict(look.made.customer_keys)) == kept_
+    shown(words.key_missing(words.finding_why(counted, store.WHY)))   # what the start counted: AM-2 changes no word
+    in_trouble(path, trouble)
+    if trouble.startswith("sealed"):
+        without_identifier(url, tenant)
+    assert look.after(60) == [tenant] and look.made.keys_said == {tenant: trouble}
+    held, before = words.key_missing_held(cause), words.key_missing(words.finding_why(trouble, store.WHY))
+    shown(held, before, words.key_missing(cause))
+    assert test_overview.steps(seats["administrator"].get("/overview").text)[1][1] == words.STARTED_OUTPUT_OFF
+    sealed = look.made.seal_as([tenant, web.output.OWNER], "a-token-set-meanwhile")   # it can be set, and is read
+    assert look.made.output_token(tenant, sealed) == "a-token-set-meanwhile"
+    token = s.output(tenant)["token"]
+    held_token(url, tenant, "")   # on, and no token held: the page and the Overview's step say that one can be set
+    fx.tamper(url, lambda st: st.update(st.OUTPUTS).where(st.OUTPUTS.c.tenant == tenant).values(enabled=1))
+    shown(held, before)
+    assert test_overview.steps(seats["administrator"].get("/overview").text)[1] == (
+        "to-do", "%s %s" % (words.STARTED_OUTPUT_NO_TOKEN, words.STARTED_OUTPUT_TOKEN_DO), ["/output"])
+    held_token(url, tenant, token), off(url, tenant)
+
+    class Nothing:
+        """A store none of whose reads is there."""
+    real, seat = look.made.store, types.SimpleNamespace(tenant=tenant)
+    look.made.store, look.made.keys = Nothing(), None
+    assert look.made.key_missing(seat) == held
+    look.made.store, look.made.keys = real, os.path.dirname(path)
+    kept_ = dict(look.made.customer_keys)
+    look.made.customer_keys.clear()   # a memory emptied: no key is held
+    shown(before, held)
+    look.made.customer_keys.update(kept_)
+    put_back(path)
+    mended(url, tenant)
+    assert look.after(60) == [tenant] and look.made.keys_said == {}
+    shown(None, held, before)
+    os.rename(path, path + ".aside")   # and started again with no file: what was sealed meanwhile is not read
+    look, seats = started()
+    assert look.made.customer_keys == {} and look.made.output_token(tenant, sealed) is None
+    shown(words.key_missing(words.finding_why(look.made.keys_said[tenant], store.WHY)), held)
+    assert NOTHING_SET in before and NOTHING_SET not in held and "read as not set" not in held
+    assert "still holds the key it read before, at its start or since, and works with it" in held
+    assert "What is sealed until the key's file is back will not be read after this console's next start" in held
+
+
 # --- AL-5: the look and the output's pass on the one clock ---
 
 def test_with_the_output_on_a_look_says_the_key_well_and_the_pass_of_the_same_tick_sends(
@@ -698,22 +797,76 @@ def test_the_looks_are_apart_and_bounded_and_the_one_that_waited_longest_is_firs
     assert made.keys_look(web.written(first - 3600)) == 3 and made.keys_look(web.written(first - 3570)) == 0
 
 
-def test_a_late_look_counts_with_the_timer_s_work_and_a_page_s_late_reads_never_stop_a_look(
-        monkeypatch):
-    """AL-4 (F-10, T-2): each family by its own count."""
-    monkeypatch.setattr(apart, "LATE_MOST", 1)
-    clock_, gates = fx.own_clock(monkeypatch), []
-    for kind, same, other in (("key", ("timer", "recheck", "key"), ("page", "report")),
-                              ("page", ("page", "report"), ("key", "timer"))):
-        reads, gate = apart.Apart(), fx.Gate()
-        gates.append(gate)
-        assert reads.each(kind, ["a" * 32], lambda t: clock_.moved(0.2) or gate.wait(), 0.1)["a" * 32][0] == apart.LATE
-        for one in same:
-            assert reads.each(one, ["b" * 32], lambda t: t, 1)["b" * 32][0] == apart.CROWDED, (kind, one)
-        for one in other:
-            assert reads.each(one, ["b" * 32], lambda t: t, 1)["b" * 32][0] == apart.DONE, (kind, one)
-    for gate in gates:
+FAMILIES = {"look": ("key",), "timer": ("timer", "lapse", "recheck", "retry", "owed", "code"),
+            "page": ("page", "report")}
+
+
+@pytest.mark.parametrize("family", sorted(FAMILIES))
+def test_eight_late_reads_of_one_family_keep_no_read_of_another_from_beginning(monkeypatch, family):
+    """AM-1 (F-10, T-2): the looks at a key are a family of their own. With eight looks late a customer's pass is begun
+    and a page's read is begun; with eight late of either, a look is begun; and of its own none more is."""
+    clock_, gate, reads = fx.own_clock(monkeypatch), fx.Gate(), apart.Apart()
+    kinds = FAMILIES[family]
+    try:
+        for n in range(8):
+            one = "%032x" % n
+            assert reads.each(kinds[n % len(kinds)], [one], lambda t: clock_.moved(11) or gate.wait(),
+                              apart.TIMER_SECONDS) == {one: (apart.LATE, None)}
+        assert len(reads.running_late()) == 8
+        for other, those in FAMILIES.items():
+            for kind in those:
+                assert reads.each(kind, ["b" * 32], lambda t: "read", apart.TIMER_SECONDS) == {
+                    "b" * 32: (apart.CROWDED, None) if other == family else (apart.DONE, "read")}, (family, kind)
+    finally:
         gate.set()
+
+
+def test_looks_that_hang_keep_no_customer_s_pass_from_beginning_and_are_logged(
+        looks, monkeypatch, caplog):  # noqa: F811
+    """AM-1, finding 1 of the review, on the server's timer: nine customers' keys held as in trouble, and each look
+    hangs. Four run late in the first tick and four in the next, and the ninth is not begun; at every tick the
+    customer is passed, and no finding says otherwise. Each tick's looks late, cut or not begun are one line of the
+    log (AL-4). The looks let go, the ninth is looked at."""
+    s, tenant, started, _path = looks
+    look, _seats = started()
+    made, names = look.made, ["%032x" % n for n in range(1, 10)]
+    made.apart = look.timer.apart = apart.Apart()
+    clock_, gate, looked, passed = fx.own_clock(monkeypatch), fx.Gate(), [], []
+    one_at_a_time = threading.Lock()
+
+    def hung(customer, seen, moment):   # the fourth of a tick, once it runs, moves the clock to their deadline
+        with one_at_a_time:
+            made.keys_looked[customer] = moment
+            looked.append(customer)
+            if not gate.is_set() and len(looked) % apart.AT_ONCE == 0:
+                clock_.moved(apart.TIMER_SECONDS)
+        gate.wait()
+    real = look.timer.tenant_pass
+    monkeypatch.setattr(made, "key_look", hung)
+    monkeypatch.setattr(look.timer, "tenant_pass", lambda t, at, before: passed.append(t) or real(t, at, before))
+    made.keys_said.update(dict.fromkeys(names, "key missing"))
+
+    def tick(skipped, late):
+        caplog.clear()
+        del passed[:]
+        look.after(30)
+        assert passed == [tenant] and s.passed(tenant) == look.at()
+        assert [f for f in s.installation_findings(open_only=False) if f["kind"] == store.PASS_KIND] == []
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == (
+            [words.LOG_TIMER_SKIPPED % ("key", skipped)] if skipped else [])
+        assert len(made.apart.running_late("key")) == late == len(made.apart.running_late())
+        assert made.apart.each("page", [tenant], lambda t: "read", apart.PAGE_SECONDS) == {tenant: (apart.DONE, "read")}
+    try:
+        tick(9, 4)   # four late, five cut
+        tick(5, 8)   # of the five due: four late, one cut
+        assert sorted(looked) == names[:8]
+        tick(5, 8)   # four run still, and the ninth is not begun
+        assert sorted(looked) == names[:8]
+    finally:
+        gate.set()
+    fx.until(lambda: not made.apart.running_late(), "the end of the late looks")
+    tick(0, 0)
+    assert names[8] in looked
 
 
 def test_looks_late_cut_or_not_begun_are_counted_in_one_line_of_the_log_as_the_timer_s_other_steps(
