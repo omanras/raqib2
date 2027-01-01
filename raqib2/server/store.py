@@ -8330,14 +8330,16 @@ class Store:
 
     @_guarded
     def accounts(self, tenant, after=None, limit=BATCH):
-        """The tenant's accounts by name, {name, role, made, maker}, after the name given, at most limit: no salt
-        and no digest."""
+        """The tenant's accounts by name, {name, role, made, maker, factor}, after the name given, at most limit: no
+        salt, no digest and no key - factor, whether a second factor is on (ADR-0029 AI-2), as operators gives it."""
         _tenant(tenant), _limit(limit)
         where = _by_name(ACCOUNTS, [ACCOUNTS.c.tenant == tenant], after)
         with self._read() as c:
-            rows = c.execute(select(ACCOUNTS.c.name, ACCOUNTS.c.role, ACCOUNTS.c.made, ACCOUNTS.c.maker)
+            rows = c.execute(select(ACCOUNTS.c.name, ACCOUNTS.c.role, ACCOUNTS.c.made, ACCOUNTS.c.maker,
+                                    ACCOUNTS.c.factor_key)
                              .where(*where).order_by(ACCOUNTS.c.name, ACCOUNTS.c.key).limit(limit))
-            return [dict(row._mapping) for row in rows]
+            return [{"name": r.name, "role": r.role, "made": r.made, "maker": r.maker,
+                     "factor": r.factor_key is not None} for r in rows]
 
     # sessions (ADR-0003 decision 4 and B-10): rows, named by the digest of a cookie's random value
 

@@ -212,7 +212,7 @@
 {% if may and case.state == "open" %}
 <section class="part apart" id="close" aria-labelledby="close-head">
 {{ head(sections, "close") }}
-<p>{{ w.CASE_CLOSE_ASK }}</p>
+<p>{% if confirm %}{{ w.CASE_CLOSE_ASK }}{% else %}{{ w.CASE_CLOSE_TWICE }}{% endif %}</p>
 {{ opens("close", refused_act == "close") }}
 <summary>{{ w.CASE_CLOSE }}</summary>
 <form method="post" action="/case" class="stack">

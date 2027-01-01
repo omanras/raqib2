@@ -9,6 +9,7 @@ RAQIB2_TEST_DATABASES names. How the pages look is judged by no test."""
 import html
 import os
 import re
+import urllib.parse
 
 import jinja2.meta
 import jinja2.nodes
@@ -17,7 +18,7 @@ import pytest
 import server_fixtures as fx
 import sso_stand as stand
 from raqib2.server import store, web, words
-from test_administration_pages import Closed, at_once, glance, section, sections
+from test_administration_pages import Closed, at_once, glance, rows_of, section, sections
 from test_console_frame import about, body, css
 from test_endpoint_page import alpha, url  # noqa: F401
 from test_overview import VERDICT, said
@@ -444,3 +445,157 @@ def test_the_stylesheet_keeps_a_customer_s_row_within_the_page_and_the_two_table
                  r"\n\.own-form \{ max-width: 34rem; \}", r"\.own\.operators th:nth-child\(2\) \{ width: 17rem",
                  r"\.own\.operator-codes th:nth-child\(2\), \.own\.operator-codes th:nth-child\(3\) \{ width: 17rem"):
         assert re.search(rule, text), rule
+
+
+# --- AI-1: an act's answer reads the page the act was sent from ---
+
+PLACED = re.compile(r'<input type="hidden" name="(q|after)" value="([^"]*)">')
+
+
+def still(text):
+    """What a page says, without what a refusal adds to it and without the server's time."""
+    return [line for line in bare(text) if '<span class="clock">' not in line]
+
+
+def sends(p, at, text, act_, customer=None, right=False, **typed):
+    """The form of that act on that page, as a browser sends it: its hidden fields as they stand, and what is typed."""
+    found = []
+    for form in re.findall(r'<form method="post" action="/provider".*?</form>', text, re.S):
+        hidden = {name: html.unescape(value) for name, value in re.findall(
+            r'<input type="hidden" name="([a-z]+)" value="([^"]*)">', form)}
+        if hidden["act"] == act_ and hidden.get("tenant") == customer and (
+                act_ != "enter" or hidden["role"] == "administrator"):
+            found.append(hidden)
+    (hidden,) = found
+    mine = {"mine": PASSWORD, "code": code_now(p["key"])} if right else {"mine": "not the password", "code": "000000"}
+    got = p["op"].post("/provider", data=dict(hidden, **typed, **mine))
+    at.t += web.STEP
+    return got
+
+
+def open_parts(text):
+    """The open parts of the page: [the customer's name or None, the act]."""
+    of = [(name, act_) for name, part in customers(text).items() for act_, is_open, *_rest in acts(part) if is_open]
+    alone = re.sub(r'<ul class="customer-list">.*?\n</ul>', "", text, flags=re.S)
+    return of + [(None, act_) for act_, is_open, *_rest in acts(alone) if is_open]
+
+
+@pytest.mark.parametrize("address,name", [
+    ("/provider?after=Beta+organisation", "gamma"), ("/provider?q=organisation&after=Alpha+organisation", "beta"),
+    ("/provider?q=gamma", "gamma")])
+def test_a_refused_act_is_answered_with_the_page_it_was_sent_from_and_that_customer_s_part_open(
+        provided, clock, monkeypatch, address, name):  # noqa: F811
+    """With more customers than one page shows: the customer stands on no first page."""
+    p, whole = provided, name.capitalize() + " organisation"
+    monkeypatch.setattr(web, "PROVIDER_PAGE", 1)
+    assert list(customers(p["op"].get("/provider").text)) == ["Alpha organisation"]
+    before = held(p["op"].get(address).text)
+    assert list(customers(before)) == [whole]
+    for asked, sent in (("enter", {"reason": "a reason of the tests"}), ("code", {}), ("private", {"allowed": "on"}),
+                        ("sso_private", {"allowed": "on"})):
+        got = sends(p, clock, before, asked, p[name], **sent)
+        text = held(got.text)
+        assert got.status_code == 403 and open_parts(text) == [(whole, asked)], asked
+        assert still(text) == still(before)   # the same search, the same rows, the same counts, the same links onward
+    for asked, sent in (("customer", {"name": "Delta", "suffix": "delta"}), ("remove", {"name": "op-two"})):
+        text = held(sends(p, clock, before, asked, **sent).text)   # the provider's own acts as well
+        assert open_parts(text) == [(None, asked)] and still(text) == still(before)
+    done = sends(p, clock, before, "private", p[name], True, allowed="on")
+    assert done.status_code == 200 and escaped(words.PRIVATE_SET) in done.text and open_parts(done.text) == []
+    assert list(customers(held(done.text))) == [whole] and p["store"].output_private(p[name])
+
+
+@pytest.mark.parametrize("error,status,said_", [
+    (store.NotServed, 503, words.CUSTOMER_NOT_SERVED), (store.Busy, 503, words.CUSTOMER_BUSY),
+    (None, 409, words.CUSTOMER_REMOVED)])
+def test_a_customer_not_served_busy_or_gone_is_answered_with_its_own_page_too(
+        provided, clock, monkeypatch, error, status, said_):  # noqa: F811
+    """"Its row says why": the row is on the page that says so."""
+    p, read = provided, type(provided["store"]).tenant
+    monkeypatch.setattr(web, "PROVIDER_PAGE", 2)
+    before = p["op"].get("/provider?after=Beta+organisation").text
+
+    def tenant(self, asked):   # as the act begins; read again as the page is made
+        if asked == p["gamma"]:
+            raise error("its store gives nothing")
+        return read(self, asked)
+    with monkeypatch.context() as other:
+        if error is None:
+            p["store"].detach(p["gamma"], clock())
+        else:
+            other.setattr(type(p["store"]), "tenant", tenant)
+        got = sends(p, clock, before, "private", p["gamma"], True, allowed="on")
+    assert got.status_code == status and escaped(said_) in got.text
+    assert list(customers(held(got.text))) == ["Gamma organisation"]
+    assert open_parts(got.text) == ([] if error is None else [("Gamma organisation", "private")])
+
+
+def test_each_form_of_an_act_carries_the_search_and_the_place_and_nothing_else_of_the_page_does(provided, clock):
+    p, sought = provided, '"><b>organisation'
+    post(p, clock, True, act="operator")   # a code to withdraw: every form of the page stands
+    asked = set()
+    for query, q, after in (("", "", ""), ("?q=organisation&after=Alpha+organisation", "organisation",
+                                           "Alpha organisation"),
+                            ("?q=" + urllib.parse.quote(sought), sought, "")):
+        text = held(p["op"].get("/provider" + query).text)
+        forms = re.findall(r'<form method="post" action="/provider".*?</form>', body(text), re.S)
+        assert len(forms) == body(text).count('action="/provider"') - 1   # all but the search's own
+        for form in forms:
+            asked |= set(re.findall(r'name="act" value="([a-z_-]+)"', form))
+            assert [(name, html.unescape(value)) for name, value in PLACED.findall(form)] == [
+                ("q", q), ("after", after)], form
+        search = re.search(r'<form method="get" action="/provider" class="search">.*?</form>', text, re.S).group(0)
+        assert PLACED.findall(search) == [] and 'name="q" value="%s"' % escaped(q) in search
+        assert "<b>organisation" not in text
+        beside = PLACED.sub("", text.replace(search, ""))
+        assert sought not in beside and escaped(sought) not in beside
+    assert asked == {"enter", "code", "private", "sso_private", "withdraw", "customer", "operator", "operator-withdraw",
+                     "reset", "remove"}
+
+
+@pytest.mark.parametrize("unfit", ["typed" * 50, "typed\x07by", "typed\x7fby", "   "])
+def test_a_search_or_a_place_that_does_not_pass_is_as_one_not_given_and_is_not_printed(
+        provided, clock, monkeypatch, unfit):  # noqa: F811
+    p = provided
+    monkeypatch.setattr(web, "PROVIDER_PAGE", 2)
+    first = p["op"].get("/provider").text
+    for more in ({"q": unfit}, {"q": unfit, "after": unfit if unfit.strip() else ""}):
+        got = post(p, clock, act="private", tenant=p["beta"], allowed="on", **more)
+        text = held(got.text)
+        assert got.status_code == 403 and open_parts(text) == [("Beta organisation", "private")]
+        assert still(text) == still(first) and "typed" not in text
+        read = p["op"].get("/provider?" + urllib.parse.urlencode(more)).text   # as its address's is judged
+        assert still(read) == still(first) and "typed" not in read
+    spaced = post(p, clock, act="private", tenant=p["beta"], allowed="on", q=" " * 300 + "beta ")
+    assert still(spaced.text) == still(p["op"].get("/provider?q=beta").text)   # the spaces about it, as the address's
+
+
+def test_a_customer_s_part_on_a_later_page_holds_beside_the_provider_s_own_place_its_own_values_alone(
+        provided, monkeypatch):
+    """Rule 11, AI-7."""
+    p = provided
+    monkeypatch.setattr(web, "PROVIDER_PAGE", 1)
+    (part,) = customers(p["op"].get("/provider?after=Beta+organisation").text).values()
+    assert set(re.findall(ID, part)) == {p["gamma"]} and len(PLACED.findall(part)) == 2 * part.count("<form")
+    kept = re.sub(r'name="form" value="[^"]*"', "", PLACED.sub("", part)).lower()
+    assert "gamma" in kept and "alpha" not in kept and "beta" not in kept
+
+
+# --- AI-3: the operators' list ---
+
+def test_each_operator_s_row_says_its_own_second_factor_and_a_list_that_may_not_hold_them_all_says_so(
+        provided, clock, monkeypatch):  # noqa: F811
+    p, s = provided, provided["store"]
+    s.operator_add("op-two", fx.KDF, fx.SALT, fx.SECRET, clock(), "op-one")
+    text = held(p["op"].get("/provider").text)
+    assert {name: row["Second factor"] for name, row in rows_of(text, "operators").items()} == {
+        "op-one": "On", "op-two": "Off"}
+    assert words.FACTOR_ON not in text and words.FACTOR_OFF not in text
+    assert "it may not hold them all" not in text
+    for most, names, told in ((3, ["op-one", "op-two"], False), (2, ["op-one", "op-two"], True), (1, ["op-one"], True)):
+        monkeypatch.setattr(web, "PAGE", most)
+        text = held(p["op"].get("/provider").text)
+        part = section(text, "operators")
+        assert list(rows_of(text, "operators")) == names
+        assert ("These are the first %d operators by name, the most this page shows: it may not hold them all." % most
+                in part) is told

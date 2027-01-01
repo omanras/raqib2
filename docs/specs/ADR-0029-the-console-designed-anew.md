@@ -1200,3 +1200,78 @@ the pages before a session; the glossary. Taken under D-17, the commander's to o
 - AH-4 (q-2 to q-4: carried, each 0.31.0's). "Your second factor is on." said of every operator; the operators'
   list cut at its bound unsaid, and no way back from the older codes; a search that cannot be a name passed over
   without a word. With the store's task or the one AH-1 names.
+
+## Amendment AI - what P16.1 builds: the first of what the new console carries (2027-01-01)
+
+0.32.0 is on main and the pages ruled under D-24 are made. What the reviews carried is now taken in two tasks.
+This one holds the carried things that stay in the console's own code, with one read of the store widened; the
+task after it holds those that change what the store or the output does (AC-2, AC-3, Z-4, N-1). Unlike the tasks
+before it, this one changes what some forms send and what some rows say: each change is named here and nothing
+else changes. The Table read each place before ruling on it (AC-1, AE-6). Taken under D-17, the commander's to
+overrule.
+
+- AI-1 (AH-1: the provider's page answers an act where the page stood). Today the page reads a search (`q`) and
+  a place (`after`) from its address, and every form of an act is posted to the page with neither: an act's
+  answer is the first page. Each form of an act on the provider's page now carries the `q` and the `after` the
+  page was read with, as hidden fields, and the answer to the act reads that same page - each judged on the way
+  in exactly as the address's are judged today, a value that does not pass treated as not given. So a refusal
+  for a customer opens that customer's part wherever its row stood. The search's own form and the links between
+  pages do not change.
+- AI-2 (AB-8: an account's row says its second factor). The store's read of the accounts gives, beside what it
+  gives today, whether the account holds a second factor - a yes or a no, as the read of the operators already
+  gives it, and no key, salt or digest. The Accounts page says it in each row.
+- AI-3 (the operators' list says each operator's own). On the provider's page the list of operators says "Your
+  second factor is on." in every operator's row. Each row says whether that operator's second factor is on or
+  off, in words that are not said to the reader; and where the list holds as many operators as one page shows,
+  it says that it may not hold them all (today it is cut unsaid).
+- AI-4 (a new account's role is chosen, not given). The role's field of adding an account opens on no role,
+  where today it opens on administrator. A form sent with no role makes no account and is answered as a refused
+  act is. The builder's paper says what 0.32.0 did with a role that is not of the list. The field of changing an
+  account's role is not touched.
+- AI-5 (three sentences). "the 1 endpoints enrolled" says one endpoint as one, wherever a count of endpoints is
+  put into a sentence of the installation's page. The sentence that each export's SHA-256 "is shown here" says
+  where it is shown: in the case's acts. "Close it again here to confirm" stands on every open case before
+  anyone has asked to close it: the words are made true of both moments - before the first asking they say that
+  closing is asked twice, and "again" is said only in the answer to the first - if the page can tell the two
+  apart with what it reads today; if it cannot, one sentence true of both, and the builder's paper says which.
+  No other word of these three places changes.
+- AI-6 (AH-2: the stylesheet's test made whole). The test reads a selector's list inside brackets as one thing
+  however deep, reads what follows a nested rule, and does not count a rule repeated further down as kept. Its
+  note of what a later task must do is made true, or the kept sheet is replaced by a way that needs none: the
+  builder chooses and the paper says why.
+- AI-7 (what does not change). No other address, method, guard, right or name of a field; no other read of the
+  store; nothing kept, chained, sent or exported; rule 11 - the two hidden fields of AI-1 are the provider's own
+  search and place and hold nothing of a customer; X - `q` is shown where the search's own field shows it today
+  and in the hidden fields, escaped, and nowhere else; a GET writes nothing; no verdict of calm.
+  raqib2/server/store.py changes in the accounts' read alone; api.py is not touched.
+- AI-8 (tests). For AI-1: with more customers than one page shows, an act refused for a customer of the second
+  page is answered with the second page and that customer's part open; a `q` or an `after` that does not pass is
+  treated as not given and is not printed. For AI-2 and AI-3: each row says its own, for an account and an
+  operator with and without a second factor. For AI-4: the form as a browser sends it with no role chosen makes
+  no account. For AI-5: each sentence in each of its states. The walk of forms stays green.
+- AI-9 (carried further, unchanged). AC-2, AC-3, Z-4 and N-1, to the next task. AF-3 (an unread line's text on
+  Search and the timeline), AE-7's other three, AH-3, AH-4's search that cannot be a name, N-4.
+
+## Amendment AJ - P16.1 reviewed NEXT; merged as 0.33.0; AI-7 corrected (2027-01-01)
+
+P16.1 (61c9a1c) built Amendment AI behind the gate green both ways (2965 tests on SQLite, 3985 with PostgreSQL
+in three parts). A fresh reviewer found no must in the code, and one disagreement between two of the Table's own
+rulings (docs/review/2027-01-01-P16.1.md). It is merged as 0.33.0. Taken under D-17, the commander's to
+overrule:
+
+- AJ-1 (finding 1 and q-1: AI-7 corrected; the Table's error). AI-7 said the two hidden fields "hold nothing of
+  a customer" and that `q` stands "nowhere else". Neither is so, and the builder was right to build AI-1: the
+  place is the name of the last customer of the page before, out of the provider's own directory, and the search
+  stands in the link onward as it did. Rule 11 is not touched by it: the page is served to the provider's
+  operator alone, who reads every customer's name on it, and the same name stood in the page's address before.
+  AI-7 reads: the two fields hold the provider's own search and place, which are what the page's address holds.
+- AJ-2 (finding 3: first of what the next task takes). An account that comes by the organisation's own provider
+  reads "Off" in the Accounts page's column. It is true of this console's second factor and says nothing of the
+  provider's; a reader may take it for none at all. The next task gives that row words that say whose factor the
+  console knows.
+- AJ-3 (finding 2: carried). Where one endpoint is enrolled, one of the six sentences still says "those" and
+  "them" of it; and "will not hear this console until it is given the new trust" can be read two ways. With the
+  next task that touches the installation's words.
+- AJ-4 (q-2 to q-4: as built, and carried). A posted form's own address is not read for the search and place;
+  withdrawing a code from an older page of codes answers with the newest; adding an account with no role spends
+  a code, as it did.

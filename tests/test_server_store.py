@@ -872,7 +872,7 @@ def test_the_first_run_is_kept_beside_the_first_tenant_and_taken_once(url):
         with pytest.raises(store.StoreError, match="no first run is open with that code"):
             take("11" * 32)
         assert s.accounts(tenant) == [{"name": "first-admin", "role": "administrator", "made": fx.at(2),
-                                       "maker": "first-admin"}]
+                                       "maker": "first-admin", "factor": False}]
         assert [r["what"] for r in s.record(tenant)] == ["the first run"] and s.record_check(tenant) == []
     with pytest.raises(store.StoreError, match="not empty"):
         store.make(url)
@@ -919,8 +919,15 @@ def test_an_account_keeps_a_digest_and_one_role_and_its_making_is_recorded_with_
         assert s.account(tenant, "one") == {"tenant": tenant, "name": "one", "role": "analyst", "kdf": fx.KDF,
                                             "salt": fx.SALT, "digest": fx.SECRET, "made": fx.at(1), "maker": "maker",
                                             "factor_key": None, "factor_pending": None, "factor_pending_at": None}
-        assert set(s.accounts(tenant)[0]) == {"name", "role", "made", "maker"}
-        assert [r["what"] for r in s.record(tenant)] == ["made one"]
+        read = {"name": "one", "role": "analyst", "made": fx.at(1), "maker": "maker"}
+        assert s.accounts(tenant) == [dict(read, factor=False)]
+        s.factor_begin(tenant, "one", fx.SEALED_KEY, fx.at(2))   # ADR-0029 AI-2: a key made and not confirmed is none
+        assert s.accounts(tenant) == [dict(read, factor=False)]
+        s.factor_confirm(tenant, "one", 1, ["%064x" % n for n in range(store.SPARE_CODES)], fx.at(3), ("one", "on"))
+        assert s.accounts(tenant) == [dict(read, factor=True)]   # a yes, and no key, salt, digest or spare code
+        s.factor_off(tenant, "one", fx.at(4), ("one", "off"))
+        assert s.accounts(tenant) == [dict(read, factor=False)]
+        assert [r["what"] for r in s.record(tenant)] == ["made one", "on", "off"]
         assert store.ROLES == ("administrator", "analyst", "auditor")
 
 

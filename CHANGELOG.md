@@ -3,6 +3,47 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.33.0 - 2027-01-01
+
+What is new (ADR-0029 Amendments AI and AJ): six things the reviews of the new pages had carried.
+- A new account's role is chosen, not given. The field opened on administrator, so an account added without
+  touching it was an administrator; it now opens on no role, and a form sent with none makes no account.
+- The Accounts page says in each account's row whether its second factor is on. The provider's page says each
+  operator's own, where every row said "Your second factor is on."; and a list of operators as long as a page
+  says that it may not hold them all.
+- An act on the provider's page is answered where the page stood: its forms carry the search and the place the
+  page was read with, so a refusal for a customer of a later page, or found by a search, opens that customer's
+  part.
+- Three sentences made true: one endpoint is said as one on the installation's page; an export's digest is said
+  to be shown in the case's acts, where it is; and a case says that closing is asked twice until it was asked,
+  and "again" only in the answer to the first asking.
+- The test that holds the stylesheet's rules to their own pages is made whole.
+
+Not done, and said (ADR-0029 AJ-2, AI-9):
+- An account that comes by the organisation's own provider reads "Off": true of this console's second factor,
+  and silent about the provider's. The next task gives it words of its own.
+- What changes the store or the output is the task after: an output that holds no token, the alarm of a key that
+  is well again, an operator who enters one customer from another, and the state of an endpoint whose rules are
+  not the policy's.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (61c9a1c), both
+  ways: 2965 passed on SQLite; with PostgreSQL in three parts (T-3) 1535, 1148 and 1302 passed, 3985 in all; the
+  engine's own tests were not run there, nothing under engine/ differing from main. The merge's own tree was
+  gated both ways too: its commit says the counts, and those of GitHub's machines on the branch's last commit.
+- One builder commit, read by a fresh reader that ran nothing: no must in the code. It found that a key made and
+  not yet confirmed reads "Off", as the Second factor page itself reads it, and that no other reader of the
+  accounts passes the new yes-or-no on.
+- The Table ran three consoles on the rig and, in a browser, with their made-up accounts: read the Accounts
+  page's new column; sent the form that adds an account with no role, as a browser would not send it - no
+  account was made; read the installation's sentence of one endpoint, a case's words before and after the first
+  asking to close it, and the provider's page under a search, where an entry refused under a password that was
+  not right was answered under the same search with that customer's part open.
+- NOT measured: a provider with more customers than one page shows, in a browser (the test holds it); a list of
+  as many operators as a page shows; an account that comes by a provider; the cost of the one column more in the
+  accounts' read on a large organisation; any browser but the rig's Chromium; an install of this number on a
+  real machine.
+
 ## 0.32.0 - 2027-01-01
 
 What is new (ADR-0029 Amendments AG and AH; D-24):

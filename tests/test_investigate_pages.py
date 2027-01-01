@@ -6,6 +6,7 @@ was asked above what was found, the closed part of its filters open where one of
 answer that says what the server holds and never that nothing happened. On SQLite and on each database that
 RAQIB2_TEST_DATABASES names. How the pages look is judged by no test."""
 
+import difflib
 import html
 import os
 import re
@@ -657,45 +658,111 @@ def named_by():
     return given
 
 
-KEPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "console-0.30.0.css")   # 0.30.0's stylesheet, whole
+# The rules every page shares: 0.30.0's stylesheet, and in it what a later task changed of them by a ruling (AI-6)
+KEPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "console-0.30.0.css")
 PERSON = {"provider.html", "provider_reports.html", "password.html", "second_factor.html"}   # AG: the pages of P15.10
+ACCOUNTS = {"accounts.html"}   # AI-2: its table's column of the second factor
 
 
-def rules(text, within=""):
-    """Every rule of a stylesheet, wherever it stands, one for each selector: [(what it stands within, the selector,
-    what it gives)]."""
-    text, found, at = re.sub(r"/\*.*?\*/", " ", text, flags=re.S), [], 0
-    while "{" in text[at:]:
-        opens = text.index("{", at)
-        head, end, depth = " ".join(text[at:opens].split()), opens + 1, 1
-        assert ";" not in head, head   # a rule within a rule, or a word of the sheet's own: read by no one here
-        while depth:
-            depth += {"{": 1, "}": -1}.get(text[end], 0)
-            end += 1
-        inner = text[opens + 1:end - 1]
-        found += rules(inner, (within + " " + head).strip()) if "{" in inner else [
-            (within, one.strip(), " ".join(inner.split())) for one in re.split(r",(?![^()]*\))", head)]
-        at = end
+def signs(text):
+    """Each bracket, comma and semicolon of text that stands in no quotes: (where, which, how many brackets it stands
+    in) - a bracket stands outside itself."""
+    deep, quote, at = 0, "", 0
+    while at < len(text):
+        one = text[at]
+        if one == "\\":
+            at += 1
+        elif quote:
+            quote = "" if one == quote else quote
+        elif one in "\"'":
+            quote = one
+        elif one in "([{":
+            yield at, one, deep
+            deep += 1
+        elif one in ")]}":
+            deep -= 1
+            yield at, one, deep
+        elif one in ",;":
+            yield at, one, deep
+        at += 1
+    assert not deep and not quote, text[-90:]
+
+
+def listed(head):
+    """The selectors of a list, each whole: what stands in brackets, however deep, parts nothing (AI-6)."""
+    cuts = [-1] + [at for at, sign, deep in signs(head) if sign == "," and not deep] + [len(head)]
+    return [head[low + 1:high].strip() for low, high in zip(cuts, cuts[1:])]
+
+
+def rules(text, within="", of=("",)):
+    """Every rule of a stylesheet, wherever it stands, in their order, one for each selector: [(what it stands within,
+    the selector, what it gives)]. A rule within a rule is read with what it stands in put before it, or in the place
+    of its &; what a rule gives before such a one, and after it, is read each for itself (AI-6)."""
+    text, found, gives, begun, opened = re.sub(r"/\*.*?\*/", " ", text, flags=re.S), [], [], 0, None
+
+    def told(said):
+        if said.strip():
+            gives.append(" ".join(said.split()))
+
+    def given():
+        found.extend((within, one, "; ".join(gives)) for one in of if gives)
+        gives.clear()
+    for at, sign, deep in signs(text):
+        if deep or sign not in "{};":
+            continue
+        if sign == "{":
+            opened = at
+            continue
+        if sign == ";":
+            told(text[begun:at])
+        else:
+            given()
+            head, inner = " ".join(text[begun:opened].split()), text[opened + 1:at]
+            if head.startswith("@"):
+                found += rules(inner, (within + " " + head).strip(), of)
+            else:
+                found += rules(inner, within, [one.replace("&", over) if over and "&" in one else (
+                    over + " " + one).strip() for over in of for one in listed(head)])
+        begun = at + 1
+    told(text[begun:])
+    given()
     return found
 
 
 def named(selector):
     """The classes and marks a part must have for the selector to reach it or what stands by it: what is named only
-    within a :not(), a :has(), an :is() or an attribute's brackets is no such name (AF-2)."""
-    selector, whole = re.sub(r"\[[^\]]*\]", "", selector), None
-    while selector != whole:
-        whole, selector = selector, re.sub(r":[a-z-]+\([^()]*\)", "", selector)
-    return set(re.findall(r"[.#][A-Za-z][\w-]*", selector))
+    within brackets - a :not(), a :has(), an :is(), an attribute's - is no such name (AF-2)."""
+    out, begun = "", 0
+    for at, sign, deep in signs(selector):
+        if not deep and sign in "([":
+            out += selector[begun:at] + " "
+        elif not deep and sign in ")]":
+            begun = at + 1
+    return set(re.findall(r"[.#][A-Za-z][\w-]*", out + selector[begun:]))
 
 
-def strays(sheet, given):
-    """AE-1, AG-4: of every rule that 0.30.0's stylesheet did not hold word for word, each that names no part which
-    the pages of one task alone give. A task that makes more pages anew adds its own; one that changes a rule
-    all pages share puts the sheet it changed in the kept one's place."""
+def kept_sheet():
     with open(KEPT, encoding="ascii") as f:
-        kept = set(rules(f.read()))
-    own = [{name for name, by in given.items() if by <= pages} for pages in (FIVE, PERSON)]
-    return [(within, one) for within, one, gives in rules(sheet) if (within, one, gives) not in kept and not any(
+        return f.read()
+
+
+def new(sheet, kept):
+    """The rules of a stylesheet that the kept one does not hold, word for word, in the same order: one that stands
+    once more further down, or was moved there, may win over others it did not, and is new (AI-6)."""
+    made, held = rules(sheet), rules(kept)
+    same = {at for block in difflib.SequenceMatcher(None, held, made, autojunk=False).get_matching_blocks()
+            for at in range(block.b, block.b + block.size)}
+    return [one for at, one in enumerate(made) if at not in same]
+
+
+def strays(sheet, given, kept=None):
+    """AE-1, AG-4, AI-6: of every rule that the kept stylesheet does not hold, each that names no part which the pages
+    of one task alone give. A task that makes a page's own rules adds its pages below, as a group of their own, and
+    leaves the kept sheet as it is. One that by a ruling changes, adds or moves a rule all pages share makes that same
+    change, at the same place, in the kept sheet - that change alone: never the whole sheet in its place, which would
+    leave every page's own rules judged by nobody."""
+    own = [{name for name, by in given.items() if by <= pages} for pages in (FIVE, PERSON, ACCOUNTS)]
+    return [(within, one) for within, one, _gives in new(sheet, kept_sheet() if kept is None else kept) if not any(
         named(one) & names for names in own)]
 
 
@@ -704,8 +771,7 @@ def test_no_rule_made_for_these_pages_reaches_a_part_that_another_page_gives():
     row of its table. Each rule made for these pages, or for those of AG, names a part that no template but theirs
     gives - wherever in the stylesheet it stands, and not by leaving that part out (AG-4)."""
     given, text = named_by(), css()
-    with open(KEPT, encoding="ascii") as f:
-        made = {one for within, one, gives in set(rules(text)) - set(rules(f.read()))}
+    made = {one for _within, one, _gives in new(text, kept_sheet())}
     assert {".searched > .opens", ".more-filters", "form.searched label", ".own.collected th:nth-child(1)",
             ".customer-row", ".own-form", ".own.operator-codes th:nth-child(1)"} <= made
     assert strays(text, given) == []
@@ -721,8 +787,100 @@ def test_no_rule_made_for_these_pages_reaches_a_part_that_another_page_gives():
     (".note, .part p { margin: 0; }", [("", ".part p")]),                    # a list: each of it for itself
     ("@media (max-width: 799px) { .card { padding: 0; } }", [("@media (max-width: 799px)", ".card")]),
     (".card.narrow { max-width: 99rem; margin-top: 1.5rem; }", [("", ".card.narrow")]),   # a shared one, changed
-    (".customer > .acts:not(.listed) { margin: 0; }", []), (".customer-list ~ p { margin: 0; }", [])])
+    (".customer > .acts:not(.listed) { margin: 0; }", []), (".customer-list ~ p { margin: 0; }", []),
+    # AI-6: a list within brackets is one thing, however deep, and what stands in quotes is no sign
+    (".card:not(.customer, .own-form:not(.stack)) p { margin: 0; }",
+     [("", ".card:not(.customer, .own-form:not(.stack)) p")]),
+    (":is(.customer, .part:not(.stack), .own-form) p { margin: 0; }",
+     [("", ":is(.customer, .part:not(.stack), .own-form) p")]),
+    (".card:not(:is(.customer, :not(.own-form, .part:not(.a, .b))), .own-form) { margin: 0; }",
+     [("", ".card:not(:is(.customer, :not(.own-form, .part:not(.a, .b))), .own-form)")]),
+    (".card[title=\"), .customer\"] { margin: 0; }", [("", ".card[title=\"), .customer\"]")]),
+    # a rule within a rule: what it is read with, and what stands before and after it
+    (".card { .customer { margin: 0; } padding: 0; }", [("", ".card")]),
+    (".card { padding: 0; .customer { margin: 0; } }", [("", ".card")]),
+    (".card { &:not(.customer) { margin: 0; } .part & { margin: 0; } }",
+     [("", ".card:not(.customer)"), ("", ".part .card")]),
+    (".customer { p, .card & { margin: 0; } padding: 0; }", []),
+    ("@media print { .customer { margin: 0; } .card { .customer { margin: 0; } padding: 0; } }",
+     [("@media print", ".card")]),
+    (".card { @media print { padding: 0; } }", [("@media print", ".card")]),
+    # a rule of the kept sheet that stands once more, wherever: it may win there over what it did not
+    (".own.groups th:nth-child(3), .own.groups th:nth-child(4) { width: 15.2rem; }",
+     [("", ".own.groups th:nth-child(3)"), ("", ".own.groups th:nth-child(4)")]),
+    (".own.record th:nth-child(2) { width: 14rem; }", [("", ".own.record th:nth-child(2)")])])
 def test_a_rule_is_found_wherever_it_stands_and_whatever_it_leaves_out(rule, found):
     for sheet in (css() + "\n" + rule + "\n", rule + "\n" + css(), css().replace(
             "\n/* the frame: ", "\n" + rule + "\n/* the frame: ", 1)):
         assert rule in sheet and strays(sheet, named_by()) == found
+
+
+def test_a_shared_rule_moved_further_down_is_found_and_one_taken_away_hides_none():
+    rule, text = "\n.own.record th:nth-child(2) { width: 14rem; }", css()
+    assert text.count(rule) == kept_sheet().count(rule) == 1
+    without = text.replace(rule, "")
+    assert strays(without, named_by()) == []
+    assert strays(without + rule + "\n", named_by()) == [("", ".own.record th:nth-child(2)")]
+    assert strays(without + "\n.card { margin: 0; }\n", named_by()) == [("", ".card")]
+
+
+def test_a_later_task_that_changes_a_shared_rule_does_as_the_note_says():
+    """AI-6: the change in both sheets is no stray, and every page's own rule is judged as before; in one of them it is
+    found. With the whole sheet in the kept one's place no rule would be new: which is why the note forbids it."""
+    rule, changed, given = ".own.record th:nth-child(2) { width: 14rem; }", (
+        ".own.record th:nth-child(2) { width: 15rem; }"), named_by()
+    sheet, kept = css().replace(rule, changed), kept_sheet().replace(rule, changed)
+    assert sheet != css() and kept != kept_sheet()
+    assert strays(sheet, given) == [("", ".own.record th:nth-child(2)")] and strays(sheet, given, kept) == []
+    assert new(sheet, kept) == new(css(), kept_sheet()) != []
+    assert strays(sheet + "\n.card { margin: 0; }\n", given, kept) == [("", ".card")]
+    assert new(sheet, sheet) == []
+
+
+# --- AI-5: a case's words ---
+
+def test_closing_is_said_to_be_asked_twice_until_it_was_asked_and_again_in_that_answer_alone(
+        url, clock):  # noqa: F811
+    s, tenant, _application, c = console(url, clock)
+    before = "Closing is asked twice: the case is closed only when you confirm it."
+    again = "Close it again here to confirm."
+    both = words.CASE_CLOSE_SAYS + " "
+    assert (words.CASE_CLOSE_TWICE, words.CASE_CLOSE_ASK) == (both + before, both + again)
+    try:
+        case_made(s, tenant)
+
+        def sends(**more):
+            return c.post("/case", data=dict(more, form=form_of(c.get("/cases")), case="1"))
+        for got in (c.get("/case?n=1"), sends(act="note", note="a note"), sends(act="note", note="bell\x07")):
+            assert before in section(got.text, "close") and "again here" not in got.text
+            assert 'name="confirm"' not in got.text
+        asked = sends(act="close")
+        assert asked.status_code == 409 and s.case(tenant, 1)["state"] == store.CASE_OPEN
+        assert again in section(asked.text, "close") and before not in asked.text
+        reread = c.get("/case?n=1").text   # the page read anew asks anew
+        assert before in section(reread, "close") and again not in reread
+        wrong = sends(act="close", confirm="not the value given")   # a confirmation that is none: asked once more
+        assert wrong.status_code == 409 and again in section(wrong.text, "close") and before not in wrong.text
+        assert s.case(tenant, 1)["state"] == store.CASE_OPEN
+        (value,) = re.findall(r'name="confirm" value="([^"]+)"', asked.text)
+        closed = sends(act="close", confirm=value)
+        assert closed.status_code == 200 and s.case(tenant, 1)["state"] == store.CASE_CLOSED
+        assert before not in closed.text and again not in closed.text
+    finally:
+        s.close()
+
+
+def test_an_export_s_digest_is_shown_where_its_sentence_says(url, clock):  # noqa: F811
+    s, tenant, _application, c = console(url, clock)
+    try:
+        case_made(s, tenant)
+        text = c.get("/case?n=1").text
+        assert "of each export is shown in the case&#39;s acts, written in the record" in section(text, "export")
+        assert "is shown here" not in text and dict(words.case_sections("open", True))["acts"]
+        made = c.post("/case/export", data={"form": form_of(c.get("/cases")), "case": "1", "mine": PASSWORD})
+        assert made.status_code == 200
+        (digest,) = [a["digest"] for a in s.case_part(tenant, 1, "acts") if a["digest"]]
+        after = c.get("/case?n=1").text
+        assert digest in section(after, "acts") and digest not in section(after, "export")
+    finally:
+        s.close()

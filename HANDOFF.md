@@ -1,12 +1,12 @@
-# HANDOFF - none open  (0.32.0 on main: the provider's page; 2027-01-01)
+# HANDOFF - none open  (0.33.0 on main: the first of what the new console carries; 2027-01-01)
 
 Task: none on main. Do not build here.
 
 Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.32.0. Made anew under D-24 (ADR-0029 A to AH): the frame, Overview, first run, Add
-    machines, Endpoints, Alerts, an endpoint, Groups and policies, the pages of administration, the
-    pages of Investigate, the provider's page and a person's own pages. The pages before a session
-    and the glossary were looked at and left as they are.
+  - main is 0.33.0. Made anew under D-24 (ADR-0029 A to AH): the frame and every page of an
+    organisation's and a provider's console but the pages before a session, the page of an error
+    and the glossary, which were looked at and left. 0.33.0 holds the first six things the reviews
+    had carried (AI, AJ).
   - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
     first. On the rig the PostgreSQL way is run in three parts (T-3).
   - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
@@ -15,9 +15,9 @@ Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says
     names failed once each.
 
 Next, under D-17, in this order:
-  1. One task with the store in its scope, for what the new console carries: ADR-0029 AH-1 first, then
-     Z-4, N-1, AB-8, AC-2, AC-3, and what AE-7, AF and AH carry. A ruling names no road, method or
-     field the Table has not read (AC-1, AE-6).
+  1. What changes the store or the output, each read before it is ruled (AC-1, AE-6): AJ-2 first; then
+     AC-2 and AC-3 (an output with no token; a key that is well again); Z-4 (an operator between two
+     customers); N-1 (the state of an endpoint whose rules are not the policy's).
   2. The old names outside the pages (README, `raqib2 --help`, the installers' words).
   3. What docs/ROADMAP.md still holds.
 

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% from "parts.html" import field, guard, does, head, opens, links %}
 {% macro account(label, name) %}<label>{{ label }}<input name="{{ name }}" required maxlength="200" autocomplete="off"></label>{% endmacro %}
-{% macro role() %}<label>{{ w.ROLE }}<select name="role">{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>{% endmacro %}
+{# ADR-0029 AI-4: chosen: the role of a new account, which opens on none; the field of changing a role is as it was #}
+{% macro role(chosen=false) %}<label>{{ w.ROLE }}<select name="role"{% if chosen %} required{% endif %}>{% if chosen %}<option value="">{{ w.ROLE_CHOOSE }}</option>{% endif %}{% for role in roles %}<option value="{{ role }}">{{ w.ROLES[role] }}</option>{% endfor %}</select></label>{% endmacro %}
 {% macro confirm_you() %}{{ guard(w, not seat.provider, provider=seat.provider) }}{% endmacro %}
 {% block body %}
 <section class="at-once" aria-label="{{ w.AS_IT_STANDS }}">
@@ -19,7 +20,7 @@
 {% if rows %}
 <div class="fleet-list">
 <table class="fleet own accounts" aria-labelledby="accounts-head">
-<thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.ACCOUNT_WAY }}</th>{% if may %}<th scope="col">{{ w.ACCOUNT_SESSIONS }}</th>{% endif %}</tr></thead>
+<thead><tr><th scope="col">{{ w.ACCOUNT_NAME }}</th><th scope="col">{{ w.ROLE }}</th><th scope="col">{{ w.ACCOUNT_WAY }}</th><th scope="col">{{ w.FACTOR_NAV }}</th>{% if may %}<th scope="col">{{ w.ACCOUNT_SESSIONS }}</th>{% endif %}</tr></thead>
 <tbody>
 {% for r in rows %}
 <tr><td data-label="{{ w.ACCOUNT_NAME }}">{{ r.name }}
@@ -28,7 +29,7 @@
 {{ field(w.MADE) }}<dd>{{ r.made|when }}</dd>
 {{ field(w.MAKER) }}<dd>{{ r.maker }}</dd>
 </dl>
-</details></td><td data-label="{{ w.ROLE }}">{{ w.ROLES[r.role] }}</td><td data-label="{{ w.ACCOUNT_WAY }}">{{ w.way_said(r.way, r.provider_name, r.bound) }}</td>{% if may %}<td data-label="{{ w.ACCOUNT_SESSIONS }}"><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
+</details></td><td data-label="{{ w.ROLE }}">{{ w.ROLES[r.role] }}</td><td data-label="{{ w.ACCOUNT_WAY }}">{{ w.way_said(r.way, r.provider_name, r.bound) }}</td><td data-label="{{ w.FACTOR_NAV }}">{{ w.factor_held(r.factor) }}</td>{% if may %}<td data-label="{{ w.ACCOUNT_SESSIONS }}"><form method="post" action="/accounts"><input type="hidden" name="form" value="{{ seat.form }}"><input type="hidden" name="act" value="end"><input type="hidden" name="name" value="{{ r.name }}"><button type="submit">{{ w.END_SESSIONS }}</button></form></td>{% endif %}</tr>
 {% endfor %}
 </tbody>
 </table>
@@ -49,7 +50,7 @@
 <form method="post" action="/accounts" class="stack">
 <input type="hidden" name="form" value="{{ seat.form }}">
 {{ account(w.ACCOUNT_NAME, "name") }}
-{{ role() }}
+{{ role(true) }}
 <label>{{ w.PASSWORD }}<input type="password" name="password" required minlength="12" autocomplete="new-password"></label>
 <label>{{ w.AGAIN }}<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
 {{ confirm_you() }}
@@ -64,7 +65,7 @@
 <input type="hidden" name="act" value="provider">
 {{ account(w.ACCOUNT_NAME, "name") }}
 <label>{{ w.PROVIDER_NAME }}<input name="provider_name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
-{{ role() }}
+{{ role(true) }}
 {{ confirm_you() }}
 {{ does(w.DOES["accounts.provider"], w.ADD) }}
 </form>
