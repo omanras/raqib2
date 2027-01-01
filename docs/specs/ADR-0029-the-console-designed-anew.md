@@ -1421,3 +1421,41 @@ letter, AL-4). It is merged as 0.34.0. Taken under D-17, the commander's to over
 - AN-3 (finding 3: carried). The log line of looks not made says they are tried at the next tick; a look that
   ran late is tried a minute later.
 - AN-4 (carried on, unchanged). AM-5's; AL-6's.
+
+## Amendment AO - what P16.3 builds: an operator between two customers is told what was done (2027-01-02)
+
+0.34.0 is on main. This task takes Z-4. The Table read the store's entry of an operator into a customer
+(ADR-0008 C-2, ADR-0023 decision 5): every entry the operator holds is left first - the binding taken away, the
+leaving's line written in that customer's record, or owed and written by the timer - then the entry's line is
+written in the customer being entered, then the session is bound. That order is deliberate: never in two
+customers at once, and a record that says too much rather than too little. It stays. What is not true is what
+three refusals say after the leaving has been done. Taken under D-17, the commander's to overrule.
+
+- AO-1 (the order of the writes does not change). raqib2/server/store.py is not touched. The task is the words
+  of the refusals and what the page reads to choose them.
+- AO-2 (an entry refused after the operator was left elsewhere). Today, where the entry's line cannot be
+  written, the answer says "it was not entered; nothing else was changed"; where the customer was detached or
+  destroyed in the race, "Nothing was changed"; where the store failed at its commit, that it is not known
+  whether the act was done. Each may follow a leaving already made. Where the operator was inside a customer
+  when it asked, and is inside it no more, the answer says so beside the refusal: that it was left there first,
+  by name, and that the leaving is written in that customer's record, or will be by the server's timer where it
+  is still owed. Where it was inside none, or is still inside the one it was in, the words of today.
+- AO-3 ("its record says so"). Where the session was found bound elsewhere at the same moment, no line is
+  written in the record of the customer asked for: the answer does not say that its record says so. It says that
+  the session was not entered into this customer, and where the session is now.
+- AO-4 (removing an operator, and its like). The same rule for each act of the provider's page that writes
+  before it can be refused - the builder's paper lists them, with what each can have written before each
+  refusal. "Nothing was changed" and "nothing else was changed" are said only where that is so.
+- AO-5 (the page that answers is the session's as it is). The page that carries such a refusal is drawn for the
+  session as it stands after the act: an operator who was left a customer is not shown that customer's frame,
+  nor told it is inside it.
+- AO-6 (what the page reads for it). To know whether a leaving was made, the page reads the session's binding
+  after the refusal - one read of the provider's own directory, on a refusal's road alone - and says what it
+  read; where that read fails too, it says that it is not known. No customer's store is read for it. A GET
+  writes nothing; nothing of one customer is said in another's part (rule 11): the customer left is named to the
+  operator who was inside it, on the provider's page, and nowhere else.
+- AO-7 (tests). For the entry: from inside one customer into another, with the second's record made not to take
+  the line, with the second detached in the race, with the session bound elsewhere at the same moment, and with
+  the commit unsure - in each, what the two records hold, what the session is bound to, and words that agree
+  with both. From inside none: today's words. For each act AO-4 lists: its refusals after a write. The page
+  drawn for the session as it is.
