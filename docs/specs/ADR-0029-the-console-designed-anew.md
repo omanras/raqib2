@@ -1362,3 +1362,40 @@ Taken under D-17, the commander's to overrule:
   ended by an act or by the output's pass still says "the server's start". q-6: the words that tell a changed
   destination where the earlier token was empty. q-8: the notice that the server's key opens none of the second
   factors' keys is judged at a start alone. q-4, q-5, q-7 as built.
+
+## Amendment AM - P16.2b reviewed: AL-4 was wrong; a look's late reads are a family of their own (2027-01-01)
+
+P16.2b (af702dc) built Amendment AL behind the gate green both ways (3000 tests on SQLite, 4054 with PostgreSQL
+in three parts). A fresh reviewer found no fault against AL's letter, and that one of AL's own rulings was wrong
+(docs/review/2027-01-01-P16.2b.md): AL-4 put the look among the timer's own work, so that eight looks hung on a
+key folder that does not answer stop every customer's pass - no silence judged, no output sent - where before
+AL-4 the same hang cost the provider's page alone. The Table ruled AL-4 from a reviewer's account of a file it
+had not read: AE-6 was four days old. The builder built it and said its price; it is not merged so. Taken under
+D-17, the commander's to overrule:
+
+- AM-1 (finding 1: AL-4 withdrawn; a family of its own). The Table read raqib2/server/apart.py: what runs past
+  its deadline is counted in two families, the timer's own and everything else, and beyond eight late of one
+  family none of that family is begun. A look at a key is a third family: its late reads are counted by
+  themselves, so that they keep no pass of the timer and no page's read from beginning, and neither keeps a look
+  from beginning. Nothing else of apart.py changes. The look's own note in the code says what is so. A test
+  holds it: with eight looks late, a customer's pass is begun and a page's read is begun; with eight of either
+  late, a look is begun.
+- AM-2 (finding 3: the organisation's notice in the new state). Since a look may say a key's file is missing,
+  unreadable or another's while the console still works with the key it read at its start, the notice to that
+  organisation's people says so there: the console still holds the key it read at its start and works with it;
+  what is sealed until the file is back will not be read after the next start. It does not say that nothing can
+  be set. Where the console holds no key, the words of 0.33.0. The page reads the console's memory alone for it;
+  no read of the store is added and a GET writes nothing.
+- AM-3 (finding 6 and q-6: the act AL-2 allows writes a true line). Where an output is changed or turned off and
+  the destination it had held no token, what the pass says of that earlier destination is that it held no token
+  - not that the server's key does not open one.
+- AM-4 (as built, and ruled). The count an act makes before it says a key well (the builder's q-2) is what
+  AL-1's last clause asks and stands: once for each loading of a key held as in trouble, and where it fails the
+  person is served and nothing is said.
+- AM-5 (carried, each written down). Finding 2: a finding open in the directory that this console does not hold
+  as in trouble - after a start whose store did not answer, or an organisation attached while the console runs -
+  is ended by the next opening without a count, and no look follows it. Finding 4: the one count can be caused
+  by a single sign-on's return before anyone is vouched for. Finding 5: an act's "well" is not checked against a
+  newer word of a look. The line and the log that say "the others were passed on time" where none was. q-4 and
+  q-7: an act keeps the identifier of a wrong file; a key held in memory that is not the file's seals what the
+  file will not open. AL-6's.
