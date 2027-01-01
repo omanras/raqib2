@@ -1275,3 +1275,51 @@ overrule:
 - AJ-4 (q-2 to q-4: as built, and carried). A posted form's own address is not read for the search and place;
   withdrawing a code from an older page of codes answers with the newest; adding an account with no role spends
   a code, as it did.
+
+## Amendment AK - what P16.2 builds: an output with no token; a key that is well again (2027-01-01)
+
+0.33.0 is on main. This task takes AJ-2, AC-2 and AC-3: what the console says, and does, where an organisation's
+output holds no token, and where an organisation's key that was in trouble is well again. It changes what the
+server does in two places, each named here; nothing else changes. The Table read each place before ruling on it
+(AC-1, AE-6); where it names no function, the builder's paper names the one it found. Z-4 and N-1 are tasks of
+their own after it. Taken under D-17, the commander's to overrule.
+
+- AK-1 (AJ-2: whose second factor the Accounts page says). The column says the second factor this console asks.
+  In the row of an account that signs in by the organisation's own provider it says, beside on or off, that what
+  the provider asks of that person is not known here. No read changes.
+- AK-2 (AC-2: an output that holds no token says so). Today the pass that sends, and a trial, ask for the token
+  to be opened and, given none, keep and answer "the server's key does not open the output's token" whether a
+  token is held that no key opens or no token is held at all. Where the output holds no token, the failure kept
+  and the trial's answer say that it holds none and is to be set again; where one is held and is not opened, the
+  words of today.
+- AK-3 (AC-2: no output is set, or turned on, with no token). Today the page refuses an empty token only where
+  no output was ever set; where one is set and holds no token, the form is taken with the field empty and the
+  output can be turned on. Setting the output with no token given, where none is held, is refused and changes
+  nothing - in the store's own judgement, so that no road past the page can do it - with an answer that says a
+  token is needed because none is held. The refusal of a changed address with no token says "the one held" only
+  where one is held.
+- AK-4 (AC-2: one cause, once). Where the output holds no token and the console was started without the server's
+  key, the page and the Overview's step say the cause that stands in the way - the key - and what follows from
+  it, in one notice, and do not join two sentences that give different causes.
+- AK-5 (AC-3: the console looks again at a key it holds as in trouble). Today the alarm of an organisation's key
+  ends only when something seals or opens with it, or at the next start; where the start found a key that does
+  not open what is held, only at a start. The console looks again, on a clock it already runs and no oftener
+  than once a minute, at each organisation whose key it holds as in trouble - those alone - as its start looks
+  at that one organisation: the key's file read and judged, what it does not open counted. What it finds it says
+  by the road that says it today: the alarm ended with its line where the key is well; a changed kind of trouble
+  said as changed. A look that finds what was found before writes nothing: no finding, no line, no log line each
+  minute. The line says who by words true of a look on the clock, not of a start. A detached or destroyed
+  customer is not looked at, as at a start.
+- AK-6 (what does not change). A GET writes nothing (AB-2 stands: the pages do not look, the clock does). No
+  address, method, guard, right or name of a field; nothing of what is sent or exported; no key, token or secret
+  in a page, a line, a finding or a log. Rule 11: a look reads one organisation's key and says it in that
+  organisation's finding and the installation's record, as a start does. raqib2/server/store.py changes in the
+  judgement of setting an output alone; api.py is not touched. Rule 5 and rule 6: nothing here acts on an
+  endpoint or calls the network.
+- AK-7 (tests). AK-2: each of the two states, for the pass and for a trial. AK-3: the form as a browser sends
+  it, and the store called past the page, with no token where none is held - refused, nothing changed, no line;
+  with one held, as today. AK-4: the notice in that state holds one cause. AK-5: a key in trouble at the start
+  and put back - after a look the finding is ended, the record holds one line more, the frame's alarm is gone; a
+  second look writes nothing; a key still in trouble in the same way writes nothing; a changed kind is said
+  once; a key found not opening what is held, then mended, is found well without a restart; and between looks a
+  page read still writes nothing. AK-1: a row of each kind.
