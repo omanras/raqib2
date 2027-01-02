@@ -187,3 +187,30 @@ before any of it is called working. Taken under D-17, the commander's to overrul
   and at its withdrawal, which the withdrawn test had held; the test that takes either of two answers holds the
   one; the comment is made true. The same task.
 - C-5 (q-1: as built). The Windows script made for many has a name of its own, as Linux's has.
+
+## Amendment D - P17.2 reviewed REDO: a sentence that says more than the page shows (2027-01-02)
+
+P17.2 (34999eb) built C-2 to C-4 behind the gate green both ways (3195 tests on SQLite, 4346 with PostgreSQL in
+three parts). A fresh reviewer found the play, the advice and the tests sound, and one sentence of the page
+untrue (docs/review/2027-01-02-P17.2.md): of an install that failed after it enrolled, "step 3 shows it" - and
+step 3 shows the last hour alone, and twenty endpoints at most. Taken under D-17, the commander's to overrule:
+
+- D-1 (finding 1: where an enrolled machine is read). A machine that enrolled and whose install then failed, or
+  whose connection was cut after it enrolled, is said as NOT added by the loop and is enrolled all the same. The
+  page says so of both, and says where that is read: among the organisation's endpoints, by its name - the
+  Endpoints list - and not in step 3 alone, whose hour and whose count the page names. And the sentence of what
+  stands above NOT added is made true for a loop that said nothing above it.
+- D-2 (findings 2 and 3: the advice). The condition for keeping an enrolment is said of this machine: that the
+  credential held under that name is the one this machine was given - no other machine was enrolled under the
+  name since. The advice says the bundle's SHA-256, which the script holds, and to check the file carried
+  against it before it is unpacked.
+- D-3 (findings 4 and 5: what is from memory, and what is not said). Where the play's folder lies is said as
+  from memory, not looked at. A folder's name is said by what makes it - six characters, not six letters - in
+  the loop's line too. Of a machine that has the agent, the page says for the loop and the script, as it says
+  for the play, that whether it runs is not said.
+- D-4 (finding 6 and the questions: carried, written down). The case of a credential withdrawn and not yet heard
+  has no test; the heard case is shown by the agent's own code and not through the install, whose Python is a
+  stand-in. q-1: the play's folder stays Ansible's to place. q-2, q-3: the advice names the certificate and the
+  folder as install-server.sh has them; a console started by hand with another folder, and a script older than
+  the console's number, name what may not be there - the page's line of a renewed console already sends to a new
+  key.

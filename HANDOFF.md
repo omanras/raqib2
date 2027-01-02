@@ -1,30 +1,28 @@
-# HANDOFF - P17.2  (a key for many machines: what the second review carried; ADR-0030 C-2 to C-4; 2027-01-02)
+# HANDOFF - P17.2b  (a key for many machines: what the page says of a machine enrolled; ADR-0030 D; 2027-01-02)
 
-Task: build ADR-0030 Amendment C, C-2, C-3 and C-4, and nothing else. C-1 is NOT built here: whether the
-script asks the system if the service runs is measured on a real machine first (rule 7).
+Task: mend what ADR-0030 Amendment D rules (D-1 to D-3), and nothing else (ADR-0029 Z-1). Words, and
+the tests that hold them.
 
-Read first: docs/specs/ADR-0030-many-machines-by-one-key.md Amendment C (and B, for what stands);
-docs/review/2027-01-02-P17.1c.md (findings 2 to 6, each with file and line);
-packaging/linux/install-agent.sh, uninstall.sh, install-server.sh (read only: where the endpoint's
-bundle stands on the console's machine; what --later needs).
-Scope: raqib2/server/web.py  raqib2/server/words.py  raqib2/server/machine.py
-       raqib2/server/templates/  tests/  docs/review/2027-01-02-P17.2-questions.md
+Read first: docs/specs/ADR-0030-many-machines-by-one-key.md Amendment D;
+docs/review/2027-01-02-P17.2.md (findings 1 to 5, each with file and line); your own paper.
+
+Scope: raqib2/server/words.py  raqib2/server/machine.py  raqib2/server/templates/  tests/
+       docs/review/2027-01-02-P17.2b-questions.md
 
 In order:
-1. C-2: the play says a line of its own for a machine it passes over; the page speaks of a play
-   broken off as it speaks of the loop; the play's own words say where the console's address is read;
-   the loop's sentence of a machine not added is exact for each state.
-2. C-3: the advice for a machine that holds an agent's state alone - in the script made for many and
-   in the play: the way true whatever became of the credential first; keeping the enrolment with its
-   condition; where the endpoint's bundle comes from.
-3. C-4: a test holds that one machine's script address ends at its token's last second and at its
-   withdrawal; the test that takes either of two answers holds the one; the comment made true.
+1. D-1: the loop's paragraph - a machine enrolled and said as NOT added (an install that failed after
+   it enrolled; a connection cut after it enrolled); where an enrolled machine is read, and what step
+   3 shows and does not; what stands above NOT added where the loop said nothing.
+2. D-2: the advice for a state alone - whose credential "held" is; the bundle's SHA-256 and its check.
+3. D-3: the play's folder said as from memory; six characters; "whether it runs is not said" for the
+   loop and the script on the page.
 
-Rules: store.py and api.py are not touched; the scripts for ONE machine stay byte for byte; the key
-never on a command line in any text for Linux; rule 4; rule 11; X; no verdict of calm; nothing said as
-measured that was not. No existing test weakened or removed (one that held what C changes is changed
-and named). No design answered locally. No real name, host or address (.example names, documentation
-addresses); no path of this machine. No exploit code or attack steps. Stop only programs you started,
-by their id; one gate at a time, never under nohup. Not pushed. Exit: tools/gate.sh green both ways,
-PostgreSQL in three parts (T-3), on the committed tree; results in the commit's body; T-2. ONE commit
-`landed: P17.2 ...` or `STOP: P17.2 ...`, the tree clean.
+Rules: store.py, api.py and web.py are not touched; the scripts for ONE machine stay byte for byte;
+nothing said as measured that was not; rule 4; no verdict of calm. No existing test weakened or removed
+(one that held a sentence D changes is changed and named). No design answered locally. No real name,
+host or address (.example names, documentation addresses); no path of this machine. No exploit code or
+attack steps. Stop only programs you started, by their id; one gate at a time, never under nohup. Not
+pushed.
+
+Exit: tools/gate.sh green both ways, PostgreSQL in three parts (T-3), on the committed tree; results in
+the commit's body; T-2. ONE commit `landed: P17.2b ...` or `STOP: P17.2b ...`, the tree clean.
