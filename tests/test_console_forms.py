@@ -487,6 +487,7 @@ ACTS = {
     ("enrolment.html", "make"): Act(words.TOKEN_MADE),
     ("enrolment.html", "withdraw"): Act(words.TOKEN_WITHDRAWN),
     ("enrolment.html", "machine"): Act(words.MACHINE_MADE), ("enrolment.html", ""): Act(gives=".cmd"),
+    ("enrolment.html", "machines"): Act(words.many_made(12, 7), machines="12", days="7"),   # ADR-0030
     # the installation
     ("installation.html", "request"): Act(words.REQUEST_MADE, names=HOST),
     ("installation.html", "certificate"): Act(pair_said, asks=True, certificate=certificate),

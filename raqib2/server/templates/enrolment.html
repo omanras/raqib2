@@ -26,6 +26,62 @@
 <p class="notice" role="note">{% if system %}{{ system }}: {% endif %}{{ reason }}</p>
 {% endfor %}
 {% endmacro %}
+{# ADR-0030: step two where a key for many was made: what carries it, each way with its own line of what was not measured #}
+{% macro many(got) %}
+<p>{{ w.MANY_RUN_DOES[got.system] }}</p>
+<p>{{ got.needs }}</p>
+<p class="quiet">{{ got.checks }}</p>
+{% if got.system == "windows" %}
+<h3>{{ w.MANY_WINDOWS_FILE }}</h3>
+<p>{{ w.MANY_WINDOWS_KEY }}</p>
+<p class="notice" role="note">{{ w.MANY_SCRIPT_WARNS }}</p>
+<form method="post" action="/enrolment/add-machine.cmd">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="token" value="{{ made }}">
+<input type="hidden" name="address" value="{{ got.address }}">
+<button type="submit">{{ w.MANY_WINDOWS_DOWNLOAD }}</button>
+</form>
+<pre class="mono script windows">{{ got.script }}</pre>
+<p>{{ w.many_windows_digest(got.digest) }}</p>
+<p>{{ w.MANY_WINDOWS_SAYS }}</p>
+<p>{{ w.MANY_WINDOWS_LATER }}</p>
+<p>{{ w.MANY_WINDOWS_BROKEN }}</p>
+<p class="unmeasured">{{ w.MANY_WINDOWS_MEASURED }}</p>
+<p class="quiet">{{ w.MANY_WINDOWS_ONE }} {{ w.MACHINE_WINDOWS_MEASURED }}</p>
+<h3>{{ w.MANY_POLICY }}</h3>
+<ol class="ways">{% for step in w.MANY_POLICY_STEPS %}<li>{{ step }}</li>{% endfor %}</ol>
+<p class="unmeasured">{{ w.MANY_POLICY_MEASURED }}</p>
+<h3>{{ w.MANY_TOOL }}</h3>
+<p>{{ w.MANY_TOOL_SAYS }}</p>
+<pre class="mono script">{{ got.tool }}</pre>
+<p>{{ w.MANY_TOOL_SHELL }}</p>
+<p>{{ w.MANY_TOOL_NOUGHT }}</p>
+<p class="unmeasured">{{ w.MANY_TOOL_MEASURED }}</p>
+{% else %}
+<h3>{{ w.MANY_LINUX_FILES }}</h3>
+<p>{{ w.MANY_KEY }}</p>
+<p class="notice calm" role="status"><code class="mono">{{ made }}</code></p>
+<p class="notice" role="note">{{ w.MANY_FILE_WARNS }}</p>
+<p><a href="{{ got.download }}" download>{{ w.MANY_DOWNLOAD }}</a> {{ w.MANY_DOWNLOAD_SAYS }}</p>
+<p class="quiet">{{ w.many_digest(got.digest) }}</p>
+<p>{{ w.MANY_THERE }}</p>
+<h3>{{ w.MANY_LOOP }}</h3>
+<p>{{ w.MANY_LOOP_SAYS }}</p>
+<pre class="mono script">{{ got.loop }}</pre>
+<p>{{ w.MANY_LOOP_SUDO }}</p>
+<p>{{ w.MANY_LOOP_BROKEN }}</p>
+<p class="unmeasured">{{ w.MANY_LOOP_MEASURED }}</p>
+<h3>{{ w.MANY_PLAY }}</h3>
+<p>{{ w.MANY_PLAY_SAYS }}</p>
+<pre class="mono script">{{ got.play }}</pre>
+<p>{{ w.MANY_PLAY_CARRIES }}</p>
+<p class="unmeasured">{{ w.MANY_PLAY_MEASURED }}</p>
+{% endif %}
+<h3>{{ w.MANY_BOUNDED }}</h3>
+<p>{{ w.MANY_BOUNDED_SAYS }}</p>
+<p>{{ got.renewed }}</p>
+<p class="links"><a href="{{ '#tokens' }}">{{ w.MANY_KEYS }}</a></p>
+{% endmacro %}
 {% block body %}
 {% for one in systems if one.differs %}
 <p class="notice alarm" role="alert">{{ one.title }}: {{ one.differs }}</p>
@@ -52,6 +108,21 @@
 {{ guard(w, not seat.provider, provider=seat.provider) }}
 {{ does(w.DOES["enrolment.machine"], w.MACHINE_MAKE) }}
 </form>
+<details class="opens many"{% if one.name == many_opened %} open{% endif %}>
+<summary>{{ w.MANY }}</summary>
+<p>{{ w.MANY_SAYS }}</p>
+<form method="post" action="/enrolment" class="stack">
+<input type="hidden" name="form" value="{{ seat.form }}">
+<input type="hidden" name="act" value="machines">
+<input type="hidden" name="system" value="{{ one.name }}">
+<label>{{ w.MANY_ADDRESS }}<select name="address">{% for a in one.offered %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></label>
+<label>{{ w.MANY_MACHINES }}<input name="machines" type="number" min="1" max="{{ machines_most }}" required></label>
+<label>{{ w.MANY_DAYS }}<input name="days" type="number" min="1" max="{{ days_most }}" value="1" required></label>
+{{ guard(w, not seat.provider, provider=seat.provider) }}
+{{ does(w.DOES["enrolment.machines"], w.MANY_MAKE) }}
+</form>
+<p class="links"><a href="{{ '#tokens' }}">{{ w.MANY_KEYS }}</a></p>
+</details>
 {% else %}
 <p>{{ w.STAGE_SYSTEM_NOT_HERE }}</p>
 {% endif %}
@@ -61,8 +132,10 @@
 </div>
 </li>
 <li class="stage">
-<h2><span class="nth">2</span> {{ w.STAGE_RUN }}</h2>
-{% if machine_made %}
+<h2><span class="nth">2</span> {% if machine_made and machine_made.many %}{{ w.MANY_RUN }}{% else %}{{ w.STAGE_RUN }}{% endif %}</h2>
+{% if machine_made and machine_made.many %}
+{{ many(machine_made) }}
+{% elif machine_made %}
 <p>{{ w.STAGE_RUN_DOES[machine_made.system] }}</p>
 <p>{{ machine_made.needs }}</p>
 <p class="quiet">{{ machine_made.checks }}</p>
@@ -108,6 +181,7 @@
 <h2>{{ w.ENROLLED_LATELY }}</h2>
 {{ enrolled() }}
 {% endif %}
+<div id="tokens">
 <details class="opens by-hand"{% if by_hand %} open{% endif %}>
 <summary>{{ w.TOKEN_BY_HAND }}</summary>
 {% if may %}
@@ -137,6 +211,7 @@
 <p class="notice calm">{{ w.TOKENS_NONE }}</p>
 {% endif %}
 </details>
+</div>
 {% endblock %}
 {% block about %}
 <p class="aside">{{ w.ADD_MACHINE_SAYS }}</p>

@@ -181,6 +181,14 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   (the console reaching machines itself): it is to be built. The design is an ADR of its own; what it takes the
   more careful way - among them that a credential of the machines is used and not kept - is taken under D-17 and
   is his to overrule.
+- **D-26 The way Tenable Vulnerability Management installs and controls its agents.** The same morning, after
+  the Table had said how it would build D-25: "Review how Tenable vulnerability management is used; I think it
+  is the best way for us, in the way we adopt for installing and controlling the agents." The Table read that
+  maker's documents and answered: there the console logs in to no machine; one key links many agents, each
+  installed on its host by one command that an organisation's own tool can push; the agents are then managed
+  from the console. Taken under D-17 and his to overrule: D-26 is built (ADR-0030); of D-25 the login to
+  machines by a user and a password is not built, and the discovery stays as finding what is not covered, with
+  no login.
 
 ## 2026-12-26 - the Table's own commits and the gate (the Table, under D-17)
 
@@ -268,7 +276,8 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   machine, a command to run on it. The other way - the console logs in to machines of the network and installs
   by itself - needs an administrator's credentials of those machines kept on the server, which makes the console
   the key to every machine. Not built. His to rule, with which systems and by what login.
-  Ruled by D-25 (2027-01-02): to be built.
+  D-25 (2027-01-02) asked for it; D-26, the same day, names a way that does not need it: not built
+  (ADR-0030 decision 1).
 - **O-11 Signing each request with the endpoint's credential.** The engine's chain has no key, and an endpoint's
   requests are bound by a credential sent with them: whatever ends TLS before the console (an organisation's own
   proxy) can read what passes and change it, and since ADR-0009 can pass a line as its digest alone, so that an

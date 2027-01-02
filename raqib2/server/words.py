@@ -741,6 +741,15 @@ def record_machine_token(mark, system, address):
     return "an enrolment token %s... made to add one machine (%s) by %s: one use, one hour" % (mark, system, address)
 
 
+def record_many_token(mark, system, address, machines, days):   # ADR-0030 decision 2
+    return "an enrolment token %s... made to add many machines (%s) by %s: %s" % (
+        mark, system, address, _many(machines, days))
+
+
+def _many(machines, days):
+    return "%d machine%s, %d day%s" % (machines, "" if machines == 1 else "s", days, "" if days == 1 else "s")
+
+
 def record_bundle_fetched(mark):
     return "the endpoint's bundle fetched with the token %s..." % mark
 
@@ -4917,7 +4926,8 @@ FIRST_RUN_NEXT = "The Overview opens then, and its steps of getting started go o
 
 STAGE_SYSTEM = "Choose the system"
 STAGE_SYSTEM_SAYS = ("Open the system of the machine to add. Its button makes what step 2 runs there, with a "
-                     "token good for one machine and for one hour.")
+                     "token good for one machine and for one hour. For many machines by one key, open the "
+                     "part beneath it.")
 STAGE_SYSTEM_NOT_HERE = "Nothing can be made for it here now: step 2 says why."
 STAGE_RUN = "Run this on that machine"
 STAGE_RUN_EMPTY = "What to run stands here once the button of step 1 is pressed."
@@ -4957,6 +4967,142 @@ def stage_needs(system, address=None, port=None):
     console, once they are chosen."""
     where = "at its address" if address is None else "at %s, port %d" % (address, port)
     return "%s, and that the machine reaches this console %s." % (STAGE_RUN_NEEDS[system], where)
+
+
+# --- many machines by one key (ADR-0030, decisions 2 to 6 and Amendment A) ---
+MANY = "Many machines by one key"
+MANY_SAYS = ("One key for many machines of this system, with the texts that carry it, ready to run from your own "
+             "terminal or by your organisation's own tool. The console logs in to no machine, and asks for no "
+             "password of one.")
+MANY_ADDRESS = "The address those machines reach the console by (the names its certificate holds)"
+MANY_MACHINES = "For how many machines (at most 1000)"
+MANY_DAYS = "For how many days (at most 30)"
+MANY_MAKE = "Make the key and its texts"
+MANY_KEYS = "The keys made, what is left of each, and its withdrawal: beneath the steps"
+MANY_BOUNDS = "A key for many is for 1 to 1000 machines and for 1 to 30 days. Nothing was made."
+MANY_RUN = "Carry the key to those machines"   # step two's name, where a key for many was made
+MANY_RUN_DOES = {"linux": ("Each way below installs the agent on the machines and enrols them here, all by the one "
+                           "key. The console logs in to none of them: you do, or your organisation's tool."),
+                 "windows": ("The script installs the agent on each machine, as a service, and enrols it here, all by "
+                             "the one key. The console logs in to none of them: your organisation's own way of "
+                             "running a program on its machines does.")}
+MANY_RUN_NEEDS = {"linux": "It needs root on each machine, and each machine's own python3",
+                  "windows": "It needs to be run on each machine by the system, or by an administrator"}
+# Linux: the key's file, the script, and the two ways
+MANY_LINUX_FILES = "The key, and the script"
+MANY_KEY = ("The key, shown this once. Put it, alone, in a file named raqib2-token in a folder of yours, readable by "
+            "you alone (mode 0600):")
+MANY_FILE_WARNS = ("The file raqib2-token holds the key: whoever reads it can enrol a machine until the key ends or is "
+                   "spent. Keep it readable by you alone, and remove it when the work is done.")
+MANY_DOWNLOAD = "Download the script made for many"
+MANY_DOWNLOAD_SAYS = ("into the same folder, as raqib2-add-many.sh. It holds no key. Where the console answers that the "
+                      "machine is to wait, it waits and asks again, 10 times in all at most, and says each wait.")
+MANY_THERE = ("It asks first whether the agent is on the machine: its state and its service, both. Where it is, it says "
+              "so, changes nothing and ends well. Where one of the two stands without the other - an agent removed and "
+              "its state left, an install that did not end, one installed to be enrolled later - it says which and what "
+              "to run there, changes nothing, and the machine is NOT added.")
+MANY_LOOP = "From your own terminal, over SSH"
+MANY_LOOP_SAYS = ("In that folder, write machines.txt: one machine a line, as your ssh names it. Then run this there. It "
+                  "checks the script by its digest, and on each machine puts the key in a file root alone reads, runs "
+                  "the script, and removes the file when the script ends. A machine it did not add is said as NOT added, "
+                  "the reason above it:")
+MANY_LOOP_SUDO = ("It calls sudo on each machine, whatever login your ssh uses there, root's too: each machine needs the "
+                  "program sudo. That sudo asks for no password, for the key comes where a password would be typed: the "
+                  "login is to be root's, or one whose sudo asks for none. Where you have neither, take the play, by "
+                  "Ansible's own way to ask for that password.")
+MANY_LOOP_BROKEN = ("A run broken off - its connection cut, the machine turned off - may leave the key on that machine, in "
+                    "a folder root alone reads: /root/raqib2-add. or /var/tmp/raqib2-add-machine. and six letters. Look "
+                    "for them there and remove them.")
+MANY_LOOP_MEASURED = ("Not measured: this loop was not run over SSH on a real machine, nor with its connection cut in the "
+                      "middle.")
+MANY_PLAY = "By Ansible"
+MANY_PLAY_SAYS = ("Save this beside those two files as raqib2.yml, name the machines in a group raqib2_new of your "
+                  "inventory, and run it by ansible-playbook. It asks first what the script asks: a machine that has the "
+                  "agent is passed over, and no key is put on it; one that has its state or its service alone fails, "
+                  "with what to run there, and no key is put on it either. On each of the others it runs the same "
+                  "script, one machine at a time:")
+MANY_PLAY_CARRIES = ("How Ansible carries a file to a machine is its own: the key may pass through a folder of the "
+                     "login's there before it stands in root's.")
+MANY_PLAY_MEASURED = ("Not measured: this play was not run by Ansible, and how Ansible carries the key's file was not "
+                      "looked at.")
+# Windows: the script, and the two ways
+MANY_WINDOWS_FILE = "The script, which carries the key"
+MANY_WINDOWS_KEY = ("The key is written in the script below, and shown nowhere else. While it is good - not ended, not "
+                    "spent, not withdrawn - the button gives the same script again, and each giving is written in the "
+                    "record.")
+MANY_SCRIPT_WARNS = ("This script carries the key. Placed where every signed-in person of a domain can read it, it gives "
+                     "each of them the key until it ends or is spent: they can enrol a machine that is not the "
+                     "organisation's. Let only those computers read it.")
+MANY_WINDOWS_DOWNLOAD = "Download the script (raqib2-add-many.cmd)"
+MANY_WINDOWS_SAYS = ("It does what the script for one machine does, and three things more: it asks first whether the "
+                     "agent's service is on the machine already, and where it is ends there, with nothing fetched; "
+                     "where the console answers that the machine is to wait, the system's curl asks again, 9 times at "
+                     "most, after seconds each machine chooses for itself, from 5 to 64; and it says this key's count "
+                     "and days.")
+MANY_WINDOWS_LATER = ("A machine whose agent was installed to be enrolled later has that service, so this script does not "
+                      "enrol it: enrol it on that machine, by the agent's own command, as its install said.")
+MANY_WINDOWS_BROKEN = ("A run broken off - an interrupt, a closed window, a computer turned off - may leave the key on that "
+                       "machine, in the script's own folder, which the system and administrators alone read: "
+                       "Raqib2-add-machine- and a number, under the folder for programs. An administrator removes it.")
+MANY_WINDOWS_MEASURED = ("Not measured: the script made for many was run on no Windows machine. The length of its waits was "
+                         "chosen to stay within ten minutes, the time Group Policy is remembered to give a computer's "
+                         "startup scripts: that is from memory, neither read nor measured.")
+MANY_WINDOWS_ONE = "Of the script for one machine, which it is made from, its own page says:"
+MANY_POLICY = "By Group Policy, as a computer's startup script"
+MANY_POLICY_STEPS = (
+    "Make a policy linked to the unit that holds those computers, and let those computers alone read and apply it.",
+    "In it: Computer Configuration, Policies, Windows Settings, Scripts (Startup/Shutdown), Startup. Show Files opens "
+    "the policy's own folder: put raqib2-add-many.cmd there; then Add it by its name.",
+    "Each of those computers runs it as the system at its next start.",
+    "Once they are seen in step 3 of this page, remove the script from the policy, and withdraw the key.")
+MANY_POLICY_MEASURED = "Not measured: no computer was given its agent by Group Policy."
+MANY_TOOL = "By a management tool"
+MANY_TOOL_SAYS = ("The tool delivers raqib2-add-many.cmd to each machine and runs this, as the system, in the folder "
+                  "where it put it:")
+MANY_TOOL_SHELL = ("It is to be the 64-bit command shell: what a 32-bit tool starts sees another System32 and another "
+                   "ProgramFiles. The number it ends with is the script's own.")
+MANY_TOOL_NOUGHT = ("To the tool, 0 says one of two things: the agent was installed and enrolled now, or its service was "
+                    "there already, enrolled or not. Whether a machine is enrolled is read on this console, among its "
+                    "endpoints, and not by that number.")
+MANY_TOOL_MEASURED = "Not measured: no management tool ran it, and it was not run as the system."
+# both: decision 5, A-4
+MANY_BOUNDED = "What bounds the key"
+MANY_BOUNDED_SAYS = ("The days and the count it was made with; its withdrawal, on this page, when the work is done; the "
+                     "record's line for every enrolment; and step 3, the endpoints enrolled in the last hour.")
+
+
+def many_renewed(system, way):
+    """ADR-0030 B-2: what becomes of the texts while the key is good, by the system and the trust handed to new
+    machines: every one refuses another number's bundle; another certificate is refused by what they check, but for
+    Windows under an authority, whose script holds no fingerprint of the console's own certificate to check."""
+    if system == "windows" and way != "self":
+        return ("This script checks the console by %s, and not by its one certificate: where that authority renews the "
+                "certificate while the key is good, the script goes on working. Where this console is given a "
+                "certificate not signed so, or another number's bundle, the script is refused by what it checks: make a "
+                "new key then, and withdraw this one." % (
+                    "the organisation's own authority" if way == "authority" else
+                    "an authority each machine's own store trusts"))
+    return ("Where this console is given another certificate, a renewed one too, or another number's bundle while the key "
+            "is good, %s refused by what %s: make a new key then, and withdraw this one." % (
+                ("the script above is", "it checks") if system == "windows" else ("the texts above are", "they check")))
+
+
+def many_made(machines, days):
+    return ("A key was made for many machines - %s - and the act is in the record. The key is shown this once." %
+            _many(machines, days))
+
+
+def many_needs(system, address, port):
+    return "%s, and that each machine reaches this console at %s, port %d." % (MANY_RUN_NEEDS[system], address, port)
+
+
+def many_digest(digest):
+    return "That script's SHA-256: %s" % digest
+
+
+def many_windows_digest(digest):
+    return ("The script's SHA-256 - check the file each machine is given against it, by certutil -hashfile "
+            "raqib2-add-many.cmd SHA256: %s" % digest)
 
 
 def enrolled_ago(ago_):
@@ -5010,6 +5156,9 @@ DOES = {
                        "within its hours."),
     "enrolment.machine": ("A token is made for one machine, one use and one hour, with the script that "
                           "machine runs."),
+    "enrolment.machines": ("A key is made for that many machines and days, and shown this once, with the texts "
+                           "that carry it. Whoever holds it can enrol a machine until it ends, is spent or is "
+                           "withdrawn."),
     "output.set": ("Where On is ticked, what leaves goes to this address from now on, and with From the "
                    "beginning ticked what the server kept before now goes too; where On is not ticked, "
                    "sending stops. Where it is on already and the address is changed, what is still waiting "

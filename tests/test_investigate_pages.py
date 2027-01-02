@@ -662,6 +662,7 @@ def named_by():
 KEPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "console-0.30.0.css")
 PERSON = {"provider.html", "provider_reports.html", "password.html", "second_factor.html"}   # AG: the pages of P15.10
 ACCOUNTS = {"accounts.html"}   # AI-2: its table's column of the second factor
+MACHINES = {"enrolment.html"}  # ADR-0030: many machines by one key, and its steps on a narrow page
 
 
 def signs(text):
@@ -761,7 +762,7 @@ def strays(sheet, given, kept=None):
     leaves the kept sheet as it is. One that by a ruling changes, adds or moves a rule all pages share makes that same
     change, at the same place, in the kept sheet - that change alone: never the whole sheet in its place, which would
     leave every page's own rules judged by nobody."""
-    own = [{name for name, by in given.items() if by <= pages} for pages in (FIVE, PERSON, ACCOUNTS)]
+    own = [{name for name, by in given.items() if by <= pages} for pages in (FIVE, PERSON, ACCOUNTS, MACHINES)]
     return [(within, one) for within, one, _gives in new(sheet, kept_sheet() if kept is None else kept) if not any(
         named(one) & names for names in own)]
 

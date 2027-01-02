@@ -3,6 +3,59 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.37.0 - 2027-01-02
+
+What is new (ADR-0030, with its Amendments A to C; the commander's words D-25 and D-26):
+- Many machines by one key. On the Add machines page, beneath each system's form for one machine, an
+  administrator makes one key for many: for 1 to 1000 machines and 1 to 30 days, its password given again. It is
+  the enrolment token as it was - shown once, kept as its digest, its uses counted on the page, withdrawn by an
+  act, each enrolment a line in the record. The console logs in to no machine and keeps no machine's credential:
+  whoever may enter the machines runs what the page gives.
+- For Linux the page gives a script made for many, which holds no key, a loop for the administrator's own
+  terminal over his own SSH access, and an Ansible play. The key goes from a file of his into a file root alone
+  reads on each machine, never on a command line, and is removed when the script ends.
+- For Windows it gives a script made for many, which carries the key, with the steps for a computer's startup
+  script by Group Policy and the command a management tool runs as the system.
+- The scripts made for many ask first whether the agent is on the machine - on Linux its state and its service
+  both: there, they say so and change nothing; one without the other is said, with what to run, and the machine
+  is not added. Where the console answers that a machine is to wait, they wait and ask again, a bounded number
+  of times, each wait said.
+- The page says what bounds a key, warns where a key lies that many can read, and says of each way, in a line of
+  its own, that it was not measured on a real machine.
+
+Changed in what the server does:
+- A token's fetches - of its script and its bundle - are bounded at five for each enrolment it is good for,
+  where they were five whatever its uses (ADR-0007 A-7, ADR-0030 A-1). A token for one machine keeps its five; a
+  token made by hand for several gains the same. No table, column or form of the store changes.
+
+Not done, and said (ADR-0030 C-1 to C-4):
+- An install that failed after its service's unit was written is read as an agent that is there; the play says
+  no line of its own for a machine it passes over, and the page does not speak of a play broken off; the advice
+  for a machine that holds an agent's state alone is true only while its credential is good. One task, next.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (782053b): 3190
+  passed on SQLite; with PostgreSQL in three parts (T-3) 1528, 1577 and 1235 passed, 4340 in all; the engine's
+  own tests were not run there, nothing under engine/ differing from main. The merge's own tree was gated anew,
+  each way by itself: its commit says the counts, and those of GitHub's machines on the branch's last commit.
+- Three builder commits. The first stopped before building, on a bound the Table's design had not read: a token
+  was good for five fetches whatever its uses; measured on the tree, a key for twelve enrolled two to four
+  machines. Two reviews by fresh readers that ran nothing: the first found two things untrue, both on sentences
+  of the Table's rulings; the second found nothing to mend before a merge.
+- Measured by the builder on the rig, with the bundle's own install a stand-in: forty copies of the Linux script
+  made for many started at one moment against a console of this tree over the loopback, with its real
+  certificate and its real waits - all forty ended well, seventeen given the bundle at the first asking and
+  twenty-three after one wait, the last after 59 seconds. Sixty enrolments at one moment: all enrolled. The loop
+  run with stand-ins for ssh, for sudo and for the script. The script made for many run after this tree's own
+  install-agent.sh and uninstall.sh: installed to enrol later, removed, purged. The play read once by a reader
+  of YAML outside the gate. The Table opened the pages the tests' console answers in Chromium at 1366 and at
+  420.
+- NOT measured, and the page says each in its own line: the loop over a real ssh and a real sudo, or with its
+  connection cut; the play by Ansible, and how Ansible carries the key's file; the Windows script made for many
+  on any Windows machine; Group Policy; a management tool, and a run as the system. Also not measured: a
+  thousand machines (a model alone); what a Windows machine's curl does when told to wait; an install of this
+  number on a real machine.
+
 ## 0.36.0 - 2027-01-02
 
 What is new (ADR-0029 Amendments AR and AS):

@@ -1,12 +1,12 @@
-# HANDOFF - none open  (0.36.0 on main: rules not the policy's, a state of its own; 2027-01-02)
+# HANDOFF - none open  (0.37.0 on main: many machines by one key; 2027-01-02)
 
 Task: none on main. Do not build here.
 
-Where things stand (docs/DECISIONS.md D-9 to D-25, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.36.0. The console made anew under D-24 (ADR-0029 A to AH) is on main since 0.32.0;
-    0.33.0 to 0.36.0 hold what its reviews had carried (AI to AS).
-  - D-25 (2027-01-02): the commander asks for a discovery mode - the console finds the machines and
-    installs the agent on them itself. It rules O-10. It comes first.
+Where things stand (docs/DECISIONS.md D-9 to D-26, T-1 to T-3; CHANGELOG.md says what each number measured):
+  - main is 0.37.0. ADR-0030 (D-26: the way the commander named for installing and controlling agents):
+    its decisions 1 to 6 are built - one key enrols many machines; the console logs in to none.
+  - NOT measured on any real machine: every text the page gives for many (the loop, the play, the
+    Windows script, Group Policy, a management tool). The field's word of ADR-0030 is owed.
   - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
     first. On the rig the PostgreSQL way is run in three parts (T-3).
   - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
@@ -15,10 +15,11 @@ Where things stand (docs/DECISIONS.md D-9 to D-25, T-1 to T-3; CHANGELOG.md says
     names failed once each.
 
 Next, under D-17, in this order, each read before it is ruled (AC-1, AE-6):
-  1. D-25: the design first (an ADR of its own), then its tasks.
-  2. AS-1 (the row's cell, the state's own class) and AS-2 (the protected places of such an endpoint).
-  3. The words of what is kept and not yet so: AN-2, AQ-1, AQ-2.
-  4. The old names outside the pages, README's states and values; then what docs/ROADMAP.md still holds.
+  1. ADR-0030 C-1 to C-4: what the second review carried.
+  2. ADR-0030 decision 7 (the group bound to a key), then 8 (managing from the console), 9, 10.
+  3. ADR-0029 AS-1 (the row's cell, the state's own class) and AS-2 (the protected places).
+  4. The words of what is kept and not yet so (AN-2, AQ-1, AQ-2); the old names outside the pages,
+     README's states and values; then what docs/ROADMAP.md still holds.
 
 Scope:
   (none)
