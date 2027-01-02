@@ -256,13 +256,16 @@ def finding_fields(row):
 
 def endpoint_fields(row, state, t):
     """Decision 6 (d): an endpoint of the fleet - its name, its group, last heard by the server's clock, silent or not,
-    what it says it cannot see, its engine's version and its policy in force (what it said of it)."""
+    what it says it cannot see, its engine's version and its policy in force (what it said of it). ADR-0029 AR-4: one
+    that says the rules in force are not its policy's has a state of its own, whatever word it holds."""
     shown = web.policy_shown(state)
     return {"name": row["name"], "group": (shown["group"] or store.ALL_NAME) if shown["kept"] else
             words.READ_GROUP_NOT_KEPT, "heard": row["heard"] or words.READ_NEVER_HEARD,
             "state": web.state_of(row["heard"], row["quiet"], t), "blind": list(row["blind"]) or words.READ_SAYS_NONE,
             "engine": row["engine"] or None, "policy": {"state": words.READ_POLICY_STATES[shown["state"]],
-                                                "in_force": shown["word"], "held": shown["held"]}}
+                                                # a group not kept has no word: said as its group is, never null
+                                                "in_force": shown["word"] or words.READ_GROUP_NOT_KEPT,
+                                                "held": shown["held"]}}
 
 
 def case_fields(row, collections):

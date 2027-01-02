@@ -336,7 +336,8 @@ def test_each_filter_is_a_link_of_its_own_marked_and_said_in_the_list_s_head(alp
         assert head_of(page.text)[1] == "1 to %d of %d" % (len(order), len(order)), query
         links, here = filters_of(page.text)
         assert here == marked and [w_ for w_, _to in links] == [
-            "All", "Silent", "Record broken", "Policy out of date", "all", "lab & <b>"], query
+            "All", "Silent", "Record broken", "Policy out of date", "Rules not the policy's", "all",   # AR-3
+            "lab & <b>"], query
         assert links[0][1] == "/fleet"   # one link that clears them all
         assert "<b>" not in page.text
         form = between(page.text, '<form method="get" action="/fleet" class="search">', "</form>")   # the Find
@@ -610,7 +611,8 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
     policy's, in a group kept, in another, in one of no policy and in one not kept - on the list, on its group's
     page and on its own. O-1 (the review of P15.4b, SHOULD 2): an agent that takes policies and holds none, no
     list of rules off, and a reason cut, among them. P-5 (that of P15.5, SHOULD 4): a refusal and that saying in
-    one beat, and a refusal of the word a group of no policy has in force."""
+    one beat, and a refusal of the word a group of no policy has in force. AR-1, AR-2 (P16.4): that saying is a
+    state of its own, whatever word it holds and whether or not its group is kept; the row says it once."""
     monkeypatch.setattr(web, "PAGE", 1000)   # each of them on one page of each list
     s, tenant, at, c = alpha["store"], alpha["tenant"], alpha["clock"], alpha["client"]
     old = s.policy_add(tenant, store.ALL, 1, DOCUMENT, at(), WHO)["word"]
@@ -645,12 +647,17 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
     fx.tamper(fx.store_url(s, tenant), lambda st: st.delete(st.GROUPS).where(st.GROUPS.c.id == OTHER))
     assert len(made_) == 4 * (4 * (2 + 4 * 3 + 3 + 1) + 1)
     states = {n: web.policy_shown(got) for n, got in s.policy_states(tenant, list(made_)).items()}
-    held = {n for n, p in states.items() if p["state"] == "refused" and p["refused"] is None}
     in_force = {store.ALL: word, LAB: labs, BARE: store.NO_POLICY}
-    assert held == {n for n, (group, holds, of, kind, *_rest) in made_.items() if (   # the must's class
-        kind in ("own", "before", "both") and of == in_force.get(group) != holds)}
-    in_each = [sum(1 for n in held if made_[n][0] == group) for group in (store.ALL, LAB, BARE, OTHER)]
-    assert in_each == [3 * (2 + 2 + 1), 3 * 2, 3 * 2, 0]   # each saying, holding the three words not in force
+    says = {n for n, (_group, _holds, _of, kind, *_rest) in made_.items() if kind in ("own", "before", "both")}
+    for name, p in states.items():   # AR-1: that saying first, whatever it holds; the others by their words
+        group, holds, of, _kind, *_rest = made_[name]
+        assert p["state"] == (
+            "not_policy" if name in says else "lost" if group == OTHER else "none" if holds is None else
+            "held" if holds == in_force[group] else "refused" if of == in_force[group] else "behind"), made_[name]
+        assert (p["not_policy"] is not None) == (name in says) and p["kept"] == (group != OTHER), made_[name]
+        assert p["state"] != "refused" or p["refused"] is not None, made_[name]   # the must's class: none is left
+    in_each = [sum(1 for n in says if made_[n][0] == group) for group in (store.ALL, LAB, BARE, OTHER)]
+    assert in_each == [4 * (4 * 2 + 2 + 1)] * 4   # each saying, of each word, holding each of the four
     for past in (0, 61):
         at.t += past
         fleet = rows_of(c.get("/fleet").text)
@@ -680,11 +687,14 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
                 told_ = p["not_policy"] is not None   # what it said, as its own page says it
                 assert (escaped(words.NOT_POLICY_SHOWN) in shown) == told_, (where, made_[name])
                 assert ("a made-up &lt;why&gt;" in shown) == told_ and "<why>" not in shown, made_[name]
-            if p["not_policy"] is not None:   # in sight: an alarm, beside whatever state it stands in
-                assert words.PLAIN["alarm"] + " " + words.NOT_POLICY_SHOWN in row["cells"]["Policy"]
+            if p["not_policy"] is not None:   # AR-2: in sight once, the state; and the two words, each by its name
+                assert row["cells"]["Policy"] == "%s Policy it holds: %s %s" % (
+                    words.PLAIN["not_policy"], holds, "Its group's policy: " + in_force[_group] if p["kept"] else
+                    words.PLAIN["lost"]), made_[name]
                 assert row["more"][words.NOT_POLICY_SHOWN] == "%s %s%s" % (
                     p["not_policy"]["word"], p["not_policy"]["why"], " " + words.POLICY_WHY_CUT if cut else "")
-                assert '<span class="also tone-alarm"><span title="ALARM">' in row["row"]   # O-1: in its ink
+                assert '<span title="%s"><span class="state state-alarm">' % escaped(
+                    words.STATES["not_policy"]) in row["row"]   # O-1: in the alarm's ink
             assert ("Why it refused" in row["more"]) == (p["refused"] is not None)
             beside = p["refused"] is not None and p["state"] != "refused"   # ADR-0029 R-6: a refusal kept beside
             shown = p["refused"] and words.refused_shown(p["refused"]["word"])   # a state that says none
@@ -699,7 +709,7 @@ def test_every_page_answers_whatever_an_endpoint_says_of_its_policy_silent_or_no
                 assert own["more"] == row["more"] and (last is not None) == (holds is not None), made_[name]
             for shown_ in (row["row"], page.text, in_group):   # R-6: cut, and said as cut, wherever shown
                 assert shown_ is None or (escaped(words.POLICY_WHY_CUT) in shown_) == cut, made_[name]
-        assert refusals.pop("refused") == refusals.pop("none") == 0
+        assert refusals.pop("refused") == refusals.pop("none") == refusals.pop("not_policy") == 0
         assert set(refusals) == {"held", "behind", "lost"} and all(refusals.values()), refusals
 
 

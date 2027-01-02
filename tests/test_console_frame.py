@@ -494,6 +494,8 @@ TAKEN = {"active": ("heard within three of its own beats", words.fleet_heard(1))
          "behind": ("another word", words.POLICY_STATES_SAID),
          "refused": ("its engine refused its group's policy and holds the one before",
                      words.POLICY_STATES_SAID),
+         "not_policy": ("it says that the rules in force are not its policy's, whatever word it holds",
+                        words.POLICY_STATES_SAID),   # ADR-0029 AR-2
          "none": ("its agent says nothing of policies", words.POLICY_STATES_SAID),
          "lost": ("Its group is not one this console keeps: it is given no policy, and no group's policy is "
                   "taken for it.", words.POLICY_LOST),
@@ -511,11 +513,12 @@ def test_the_glossary_gives_each_plain_word_its_exact_one_and_a_sentence_taken_f
     assert page.status_code == 200 and HEADING.findall(page.text) == ["Glossary"]
     found = re.findall(r'<tr><th scope="row">(?:<span class="mark [a-z]+" aria-hidden="true"></span> )?([^<]*)'
                        r'</th><td>([^<]*)</td><td>([^<]*)</td></tr>', page.text)
-    rows = {plain: (html.unescape(exact), html.unescape(meaning)) for plain, exact, meaning in found}
+    rows = {html.unescape(plain): (html.unescape(exact), html.unescape(meaning)) for plain, exact, meaning in found}
     ruled = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
              "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
              "refused": "Policy refused", "none": "No policy", "lost": "Group missing",   # A-9
-             "unwatched": "Places not watched", "unsaid": "Not said"}   # M-6
+             "unwatched": "Places not watched", "unsaid": "Not said",   # M-6
+             "not_policy": "Rules not the policy's"}   # AR-2
     assert words.PLAIN == ruled and set(TAKEN) == set(ruled)
     for key, plain in ruled.items():
         exact, meaning = rows.pop(plain)
@@ -613,7 +616,9 @@ def test_the_three_marks_are_of_three_shapes_by_the_stylesheet_alone_and_always_
     assert "border-radius: 50%" in unseen and "var(--unseen) 50%, transparent 50%" in unseen
     assert "clip-path: polygon" in alarm and "border-radius" not in alarm
     for state, mark in words.MARKS.items():   # a state's own word wears the mark the glossary gives it
-        assert set(rules[".mark." + mark]) <= set(rules[".state-%s:before" % state]), state
+        drawn = words.DRAWN_AS.get(state, state)   # AR-2: as a state of the same mark, where it has no class
+        assert set(rules[".mark." + mark]) <= set(rules[".state-%s:before" % drawn]), state
+    assert words.DRAWN_AS == {"not_policy": "alarm"}
     heard(alpha["store"], alpha["tenant"], "a-steady.example", alpha["clock"]())
     for path in PAGES[:4] + ("/glossary",):
         for after in re.findall(r'<span class="mark [^>]*></span>([^<]*)<', alpha["client"].get(path).text):

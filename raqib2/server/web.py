@@ -50,8 +50,8 @@ removed, the agent's beat, a way back, a copy to another group - each a guarded 
 administrator (CAN), judged whole by the engine before it is kept (policy.Judge: off the loop, one at a time,
 bounded), with a reason required where a rule goes off or away, a line in the record and a finding of the server's
 own. The Fleet, an endpoint's page and a group's page show what each endpoint said of its policy - held, behind,
-refused, taking none - never what the server believes it sent. The Settings page (decision 10) says every setting and
-where it is set.
+refused, its rules in force not the policy's, taking none - never what the server believes it sent. The Settings page
+(decision 10) says every setting and where it is set.
 
 B-11: no call of the store runs on the event loop: the loop reads a posted form, and the rest of each request
 runs in the thread pool. Times: now() is the one function that reads a clock; the tests replace it.
@@ -2663,7 +2663,8 @@ class Console:
             numbers=[(state, count, listed_at(state)) for state, count in (
                 ("active", alarms["endpoints"] - alarms["silent"]), ("silent", alarms["silent"]))] if (
                     alarms is not None) else None,
-            policies=policies_counted(held, states) if states is not None else None,
+            policies=[(state, n, listed_at(state)) for state, n in policies_counted(held, states)] if (
+                states is not None) else None,
             latest=latest(lines, server, t) if alerts is not None else None,
             unseen=unseen_kinds(held or (), places, lines), holds=bool(held),
             started=self.first_steps(seat, alarms, read), adds=seat.role in CAN["token_add"])
@@ -4772,7 +4773,7 @@ class Console:
                 out["before"] += 1 if not takes_marks(r["engine"]) else 0   # I-6: an engine before r2.5
                 out["refusals"] += 1 if r["refused"] is not None else 0
                 stands = out["policies"].setdefault(r["group"], {})
-                state = "not_policy" if policy_shown(said.get(r["name"]))["not_policy"] is not None else (
+                state = policy_shown(said[r["name"]])["state"] if r["name"] in said else (   # AR-1: one reading
                     policy_stands(r["held"], r["refused"], words_of.get(r["group"])))
                 stands[state] = stands.get(state, 0) + 1
                 if r["name"] in names:
@@ -5943,7 +5944,9 @@ def policy_shown(state):
     """ADR-0012 decision 6: what an endpoint is shown to judge with - what it said, never what the server believes
     it sent: held (the word of its group's policy), behind (another word: both, and since when), refused (its
     engine's reason), taking none (its agent says nothing of policies), or lost (A-6: its group is not kept, and it
-    is given no policy); with the time of the last beat that said it, and whether it said a list of rules off."""
+    is given no policy); with the time of the last beat that said it, and whether it said a list of rules off.
+    ADR-0029 AR-1: or not_policy, before any of these - it says that the rules in force are not its policy's,
+    whatever word it holds and whether or not its group is kept (kept says that); since is then of that word."""
     if state is None:
         return {"state": "none", "group": None, "href": None, "word": store.NO_POLICY, "held": None, "since": None,
                 "refused": None, "off": [], "off_said": False, "more": 0, "at": None, "kept": True,
@@ -5961,6 +5964,8 @@ def policy_shown(state):
             out["not_policy"] = {"word": said["refused_word"], "why": said["refused"], "cut": said["refused_cut"]}
         elif said["refused_word"] is not None:
             out["refused"] = {"word": said["refused_word"], "why": said["refused"], "cut": said["refused_cut"]}
+    if out["not_policy"] is not None:
+        return dict(out, state="not_policy", since=said["since"])
     if not state["kept"]:   # A-6: its group is not kept: shown so, and given no policy
         return dict(out, state="lost")
     if said is None or not said["takes"]:
@@ -5975,7 +5980,7 @@ def policy_shown(state):
 def policy_stands(held, refused, word):
     """ADR-0012 decision 6: how an endpoint stands with its group's policy (word; None: its group is not kept):
     held, the word it says it holds (None: it says nothing of policies); refused, the word it says it refused,
-    or None."""
+    or None. Never asked of one that says the rules in force are not its policy's (AR-1: policy_shown)."""
     if word is None:
         return "lost"
     if held is None:
@@ -6206,7 +6211,7 @@ def standing(file, said, places, alarmed=0, notices=None):
              (file, words.STANDING_FILE, "machine"), (said["not_policy"], words.NOT_POLICY_SHOWN, "policy"),
              (places["said"] is None, words.STANDING_PLACES, "cannot-see"),
              (bare, words.standing_unprotected(bare), "cannot-see"),
-             (said["state"] == "lost", words.STANDING_LOST, "policy"),
+             (not said["kept"], words.STANDING_LOST, "policy"),   # AR-1: by what is kept, whatever its state
              (said["refused"], said["refused"] and words.refused_shown(said["refused"]["word"]), "policy"),
              (nobody, words.standing_nobody(nobody), "machine"))
     return [(line, section) for stands, line, section in found if stands]
@@ -6264,12 +6269,12 @@ def made_ago(made, t):
 
 
 def group_says(gid, policies):
-    """U-4: what a group's endpoints say of its policy (places_counted), a state each that holds one: [(the
-    state whose mark it wears - V-4: an alarm's, where the rules in force are not the policy's - its words with
-    how many, the address of the Endpoints list it counts, or None: no filter holds)]."""
+    """U-4: what a group's endpoints say of its policy (places_counted), a state each that holds one - V-4:
+    first those that say the rules in force are not the policy's: [(the state, its words with how many, the
+    address of the Endpoints list it counts, or None: no filter holds)]."""
     held = policies.get(gid, {})
-    return [("alarm" if state == "not_policy" else state, words.group_said(state, held[state]),
-             fleet_at("behind", gid) if state == "behind" else None)
+    return [(state, words.group_said(state, held[state]),
+             fleet_at(state, gid) if state in ("not_policy", "behind") else None)   # AR-3: and its own list
             for state in ("not_policy", "refused", "behind", "none", "held") if held.get(state)]
 
 
@@ -6286,7 +6291,8 @@ def group_standing(counts, seen, strange):
     return [(state, said(n), section) for state, n, said, section in found if n]
 
 
-LISTED = {"silent": "silent", "break": "broken"}   # M-3: a counted state, and the filter of the list it counts
+# M-3, AR-3: a counted state, and the filter of the list it counts
+LISTED = {"silent": "silent", "break": "broken", "not_policy": "not_policy"}
 
 
 def listed_at(state):
@@ -6447,12 +6453,11 @@ def latest(lines, server, t):
 
 def policies_counted(held, states):
     """D-4: of the endpoints read, how many stand in each state of their group's policy (policy_shown), the
-    first four always and a missing group's where there is one: [(state, count)]. W-3 (rule 4): one that says
-    the rules in force are not the policy's is counted apart, first, whatever word it holds - "not_policy"."""
+    first four always and a missing group's where there is one: [(state, count)]. W-3 (rule 4): those that say
+    the rules in force are not the policy's stand first, where there is one - a state of its own (AR-1)."""
     counts = dict.fromkeys(("not_policy", "held", "behind", "refused", "none", "lost"), 0)
     for e in held:
-        said = policy_shown(states.get(e["name"]))
-        counts["not_policy" if said["not_policy"] is not None else said["state"]] += 1
+        counts[policy_shown(states.get(e["name"]))["state"]] += 1
     return [(state, n) for state, n in counts.items() if n or state not in ("not_policy", "lost")]
 
 

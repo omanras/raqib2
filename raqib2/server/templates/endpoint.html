@@ -12,7 +12,7 @@
 <dl class="glance-row">
 <div>{{ field(w.STATE) }}<dd>{{ plain_state(about.state, w) }}</dd></div>
 <div>{{ field(w.ROW_HEARD, w.HEARD) }}<dd><span title="{{ w.SINCE }}: {{ about.since }}">{{ about.ago }}</span> <span class="exact">{% if about.state == "silent" %}{{ told(w.silent_since, about.heard|kept) }}{% else %}{{ about.heard|when }}{% endif %}</span></dd></div>
-<div>{{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% else %}{{ unknown(w.NOT_KNOWN) }}{% endif %}</dd></div>
+<div>{{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif not policy.kept %}{{ w.GROUP_NOT_KEPT }}{% else %}{{ unknown(w.NOT_KNOWN) }}{% endif %}</dd></div>
 <div>{{ field(w.POLICY) }}<dd>{{ plain_state(policy.state, w) }}</dd></div>
 <div>{{ field(w.ROW_RECORD, w.CHAIN) }}<dd>{% if about.breaks %}{{ plain_state("break", w) }} <span class="exact">{{ w.many(about.breaks, "break") }}</span>{% else %}{{ plain_state("whole", w) }}{% endif %}</dd></div>
 </dl>
@@ -225,19 +225,19 @@
 {{ head(sections, "policy", w.POLICY_ON_ENDPOINT) }}
 <div class="held">
 <dl class="facts">
-{{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
+{{ field(w.GROUP) }}<dd>{% if policy.href %}<a href="{{ policy.href }}">{{ policy.group }}</a>{% elif not policy.kept %}{{ w.GROUP_NOT_KEPT }}{% endif %}</dd>
 {{ field(w.POLICY_GROUP_WORD) }}<dd class="mono">{{ policy.word or w.GROUP_NOT_KEPT }}</dd>
 {{ field(w.POLICY_STATE) }}<dd>{{ plain_state(policy.state, w) }}{% if policy.state == "behind" %} <span class="quiet">{{ told(w.behind_since, policy.since|kept) }}</span>{% endif %}</dd>
 {% if policy.held %}
-{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ policy.held|sent }}</span>{% if not policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
+{{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ policy.held|sent }}</span>{% if not policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}{% if policy.state == "not_policy" %} <span class="quiet">{{ told(w.behind_since, policy.since|kept) }}</span>{% endif %}</dd>
 {% endif %}
-{% if policy.since %}{{ field(w.POLICY_SINCE) }}<dd>{{ policy.since|when }}</dd>{% endif %}
+{% if policy.since and policy.state != "not_policy" %}{{ field(w.POLICY_SINCE) }}<dd>{{ policy.since|when }}</dd>{% endif %}
 {% if policy.refused %}{{ field(w.POLICY_REFUSAL) }}<dd>{{ alarm(refusal(policy, w)) }}</dd>{% endif %}
 {% if policy.not_policy %}{{ field(w.NOT_POLICY_SHOWN) }}<dd>{{ alarm(not_policys(policy, w)) }}</dd>{% endif %}
 {% if policy.at %}{{ field(w.POLICY_LAST_SAID) }}<dd>{{ policy.at|when }}</dd>{% endif %}
 </dl>
 </div>
-{% if policy.state == "lost" %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
+{% if not policy.kept %}<p class="notice alarm">{{ w.POLICY_LOST }}</p>{% endif %}
 {% if policy.state == "none" %}
 <p>{{ w.POLICY_TAKING_NONE }}</p>
 {% elif policy.held %}

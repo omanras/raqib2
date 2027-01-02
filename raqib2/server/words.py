@@ -57,11 +57,13 @@ STATES = {"active": "ACTIVE", "silent": "SILENT", "never": "NEVER HEARD", "break
           "alarm": "ALARM",
           # ADR-0012 decision 6: what an endpoint said of its policy
           "held": "HELD", "behind": "BEHIND", "refused": "REFUSED", "none": "TAKING NONE",
+          "not_policy": "RULES NOT THE POLICY'S",   # ADR-0029 AR-2
           "lost": "GROUP NOT KEPT"}   # A-6: its group is not one the store keeps
 # ADR-0029 A-9: each state's plain word, beside its exact one above; the Endpoints list shows them (L-2)
 PLAIN = {"active": "Reporting", "silent": "Silent", "never": "Never reported", "break": "Record broken",
          "whole": "Record intact", "alarm": "Alarm", "held": "Up to date", "behind": "Out of date",
-         "refused": "Policy refused", "none": "No policy", "lost": "Group missing",
+         "refused": "Policy refused", "not_policy": "Rules not the policy's",   # AR-2
+         "none": "No policy", "lost": "Group missing",
          "unwatched": "Places not watched", "unsaid": "Not said"}   # M-6: what it said of its protected places
 
 # ADR-0029 A-5, D-8: the strip beneath the head of every page of a customer
@@ -139,7 +141,9 @@ FLEET_FILTERS = "Filters of the list"
 FLEET_ALL = "All"
 FLEET_SHOWN = {"silent": ("Silent", "Silent endpoints"),
                "broken": ("Record broken", "Endpoints with a broken record"),
-               "behind": ("Policy out of date", "Endpoints with a policy out of date")}
+               "behind": ("Policy out of date", "Endpoints with a policy out of date"),
+               "not_policy": ("Rules not the policy's",   # AR-3
+                              "Endpoints that say the rules in force are not the policy's")}
 FLEET_FILTER_UNKNOWN = ("The address of this page asks for a filter, a group or a place in the list that this "
                         "page does not know, so no list is shown. Choose a filter here.")
 FLEET_ORDER = "The silent stand first, then those whose record is broken, then the rest, each by name."
@@ -1886,7 +1890,8 @@ POLICY_TAKING_NONE = ("Its agent says nothing of policies: an agent older than A
                       "engine's catalog as its own engine holds it, and takes no policy from here.")
 POLICY_STATES_SAID = ("What an endpoint judges with is what it said, never what the server believes it sent: HELD, "
                       "the word of its group's policy; BEHIND, another word; REFUSED, its engine refused its group's "
-                      "policy and holds the one before; TAKING NONE, its agent says nothing of policies.")
+                      "policy and holds the one before; RULES NOT THE POLICY'S, it says that the rules in force are not "
+                      "its policy's, whatever word it holds; TAKING NONE, its agent says nothing of policies.")
 MOVE_ENDPOINT = "Move it to another group"
 MOVE_DO = "Move the endpoint"
 MOVE_REFUSED = "It is in that group already, or no such group is held; nothing was changed."
@@ -3758,7 +3763,8 @@ READ_SILENT_UNKNOWN = "silent from its time; whether it was heard again in the s
                       "findings met their bound"
 READ_PLACE_SUMMARY = "a protected place was reached: its label is not given to a reading token (T-15)"
 READ_SAYS_NONE = "says it sees all it is asked to"
-READ_POLICY_STATES = {"held": "held", "behind": "behind", "refused": "refused", "none": "takes none", "lost": "lost"}
+READ_POLICY_STATES = {"held": "held", "behind": "behind", "refused": "refused", "none": "takes none", "lost": "lost",
+                      "not_policy": "rules not the policy's"}   # ADR-0029 AR-4: as the server's own finding of it
 
 
 def read_timer_past(passed):
@@ -4619,6 +4625,9 @@ MEANINGS = {
     "held": "What it said it judges with is the word of its group's policy.",
     "behind": "What it said it judges with is another word than its group's policy.",
     "refused": "Its engine refused its group's policy and holds the one before.",
+    "not_policy": ("It says that the rules in force are not its policy's, whatever word it holds: its engine's "
+                   "folder is not its service's own, or is open to others, and it takes no policy while that "
+                   "stands."),                                                                # AR-2
     "none": "Its agent says nothing of policies.",
     "lost": _sentence(POLICY_LOST),
     # M-6: what it said of its protected places: fleet_unwatched, PLACES_NOT_SAID
@@ -4633,7 +4642,9 @@ MEANINGS = {
 # A-7: which of the three marks each state stands with: seen, not seen, or an alarm
 MARKS = {"active": "seen", "whole": "seen", "held": "seen", "silent": "unseen", "never": "unseen",
          "break": "unseen", "behind": "unseen", "none": "unseen", "lost": "unseen", "alarm": "alarm",
-         "refused": "alarm", "unwatched": "unseen", "unsaid": "unseen"}
+         "refused": "alarm", "not_policy": "alarm", "unwatched": "unseen", "unsaid": "unseen"}
+# AR-2: a state the stylesheet has no class of its own for, and the one of the same mark it is drawn as
+DRAWN_AS = {"not_policy": "alarm"}
 GLOSSARY = tuple((MARKS[key], PLAIN[key], STATES[key], MEANINGS[key]) for key in PLAIN) + tuple(
     (mark, PLACE_PLAIN[key], STATES[key], MEANINGS["place-" + key]) for key, mark in (
         ("watched", "seen"), ("unprotected", "alarm"), ("unwatched", "unseen")))   # U-6

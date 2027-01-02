@@ -937,7 +937,9 @@ def test_one_stylesheet_of_our_own_light_and_dark_and_no_script_or_anything_from
     assert "@media (prefers-color-scheme: dark)" in css and "@import" not in css and "url(" not in css
     assert "//" not in css.replace("/*", "").replace("*/", "") and "@font-face" not in css
     for state in words.STATES:
-        assert ".state-%s" % state in css, state
+        assert ".state-%s" % words.DRAWN_AS.get(state, state) in css, state
+    for state in words.DRAWN_AS:   # ADR-0029 AR-2: drawn as another only where the sheet has no class of it
+        assert state in words.STATES and ".state-%s" % state not in css, state
     for name, text in templates():
         lower = text.lower()
         assert "<script" not in lower and " on" + "click" not in lower and "javascript:" not in lower, name
@@ -962,6 +964,7 @@ def test_every_state_is_a_word_beside_its_colour():
     assert set(words.STATES.values()) == {"ACTIVE", "SILENT", "NEVER HEARD", "BREAK", "WHOLE", "ALARM",
                                           "HELD", "BEHIND", "REFUSED", "TAKING NONE",   # ADR-0012 decision 6
                                           "GROUP NOT KEPT",                             # and A-6
+                                          "RULES NOT THE POLICY'S",   # ADR-0029 AR-2
                                           "WATCHED", "NOT PROTECTED", "NOT WATCHED THERE",   # ADR-0014 E-4 (P4.4)
                                           "NOT SAID",
                                           "CLOCK JUMPED", "SERVER ABSENT",   # ADR-0016 decision 2 (P5.1)
