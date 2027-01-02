@@ -1,0 +1,91 @@
+# ADR-0030 - Many machines by one key; the agents managed from the console
+
+Status: ruled by the Table under D-17 (2027-01-02), on the commander's words D-25 and D-26. His to overrule.
+
+## Context
+
+The commander tried 0.35.0's road of adding a machine - one command, typed on each machine, with a token good
+for that machine and an hour (ADR-0007 decision 4) - and said it is not easy enough. First (D-25): a discovery
+mode, the console finding the live machines and installing on them with a user and a password that enter them.
+Then, the same morning (D-26): the way Tenable Vulnerability Management installs and controls its agents is the
+best way for us.
+
+That way, as its maker's own documents say it (read 2027-01-02): an agent is installed on each host by its
+system's package and linked by one command that carries a linking key, the manager's address and, where wanted,
+the groups it joins; many hosts are reached by the organisation's own software for pushing programs through its
+network, and the maker's console logs in to none of them; once linked, agents are managed from the console - by
+groups, by profiles that fix an agent's version and its use of the processor, by windows in which no update is
+applied, and by unlinking those long inactive.
+
+What the Table read in this tree before ruling (AC-1): the Enrolment page's `enrolment`, `machine_offered`,
+`machine_script`, `machine_download`, `windows_script` and `windows_download` in raqib2/server/web.py;
+raqib2/server/machine.py `make` and `command`; the store's `token_add` - a token is already good for up to
+thirty days and a thousand enrolments (ADR-0004 decision 2), while "Add a machine" makes one for one use and one
+hour; and the endpoint's enrolment in raqib2/server/api.py, which takes a name and no group.
+
+## Decisions
+
+1. The console logs in to no machine. It keeps no credential of a machine and sends none. D-25's second half - a
+user and a password given to the console - is not built: D-26 names a way that does not need it, and open
+decision O-10 had named its cost, a console that is the key to every machine. Whoever has the right to enter the
+machines - an administrator at his own terminal, or the organisation's own tool - does the entering; the console
+gives him what to run.
+
+2. A key for many machines. "Add machines" gains its second way beside one machine: many. An administrator names
+the system, the address the machines reach the console by (one `machine_offered` gives), for how many machines
+(1 to 1000) and for how many days (1 to 30), and gives its password again. The key is the enrolment token as it
+is: shown once, kept as its digest, its uses counted, withdrawn by an act, each enrolment a line in the record.
+Nothing of the store changes: no table, column or form.
+
+3. Linux. The script is the one ADR-0007 makes: it holds no token, checks the console by its certificate's
+fingerprint and the bundle by its digest. Its fetch address is good for as long as the key. On each machine the
+token stands in a file root alone reads, never on a command line (ADR-0004 A-4). The page gives, made for this
+console and ready to copy: the command for one machine, as today; a loop for an administrator's own terminal,
+which by his own SSH access puts the token's file and runs the script on each machine of a list and removes the
+file; and a short Ansible play that does the same. The token itself is in none of these texts: it is shown once,
+beside them, to be put in a file.
+
+4. Windows. The script carries the key, as it carries a token today (ADR-0010 F-2), made for many. The page
+gives the ways an organisation runs it on many machines - a computer's startup script by Group Policy, and the
+command a management tool runs as the system - each in a few lines.
+
+5. A key that lies where many read it. A script that carries a key, or a file that holds one, placed where every
+signed-in person of a domain can read it, gives each of them the key until it ends or is spent: they can enrol a
+machine that is not the organisation's (the threat model's stolen token). The page says so where it gives those
+ways, beside what bounds it: the key's days and its count, its withdrawal when the work is done, the record's
+line for every enrolment and the list of those enrolled in the last hour.
+
+6. What is said as not measured. Each way the page gives that was not run on a real machine says so in its own
+line, on the page (rule 7): Group Policy, a management tool, Ansible, the loop over SSH. They stop saying it one
+by one, at the field's word.
+
+7. The group at enrolment - its own task. An agent of that maker names its groups itself. Here the group is the
+administrator's to give: it is bound to the key when the key is made, and a machine that enrols by it joins that
+group; the machine says nothing of groups (an endpoint may lie about itself). It needs a column beside a token,
+and so a form of the store: a task of its own, read before it is ruled.
+
+8. Managing from the console - tasks that follow. In one place for each endpoint and for many at once: its name
+changed; its credential withdrawn, said plainly as unlinking; its agent's version. Two things are deliberately
+not that maker's: an endpoint long silent is never unlinked by the console itself - silence is an alarm here
+(rule 4) - and the agent's update from the console waits for the key that signs packages (O-5), which is the
+commander's.
+
+9. Packages. deb, rpm and MSI, so that an organisation's tool installs by the system's own means:
+docs/ROADMAP.md's entry, moved up behind decisions 2 to 8.
+
+10. Discovery as what is not covered. D-25's first half stays, without a login: within ranges that root gives at
+the machine - the permission to scan, as the commander said, a fact of the machine and not of a session - the
+console may be asked which addresses answer and which of them no enrolled endpoint says as its own. Off unless
+root turns it on; never by itself; its own amendment, measured before it is ruled.
+
+## The tasks
+
+- P17.1: decisions 2 to 6 - the key for many machines, and the texts that carry it.
+- Then, each read before it is ruled: the group bound to a key (7); managing from the console (8); packages (9);
+  discovery as what is not covered (10).
+
+## Measured, and not
+
+Nothing of this record is measured yet. The field's word for P17.1, before it is called working: on the
+commander's machines, one key made for several, two machines enrolled by it from his own terminal with the loop,
+the count of the key's uses on the page, and the key withdrawn.

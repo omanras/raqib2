@@ -1,24 +1,30 @@
-# HANDOFF - none open  (0.36.0 on main: rules not the policy's, a state of its own; 2027-01-02)
+# HANDOFF - P17.1  (a key for many machines, and the texts that carry it; ADR-0030, decisions 2-6; 2027-01-02)
 
-Task: none on main. Do not build here.
+Task: build ADR-0030 decisions 2 to 6: on the Enrolment page, "Add machines" for many machines by one
+key - Linux and Windows - with the ready texts an administrator or his tool runs, each said as not
+measured. The console logs in to no machine (decision 1).
 
-Where things stand (docs/DECISIONS.md D-9 to D-25, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.36.0. The console made anew under D-24 (ADR-0029 A to AH) is on main since 0.32.0;
-    0.33.0 to 0.36.0 hold what its reviews had carried (AI to AS).
-  - D-25 (2027-01-02): the commander asks for a discovery mode - the console finds the machines and
-    installs the agent on them itself. It rules O-10. It comes first.
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
-    first. On the rig the PostgreSQL way is run in three parts (T-3).
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4); why the tests T-2
-    names failed once each.
+Read first: docs/specs/ADR-0030-many-machines-by-one-key.md (whole); docs/DECISIONS.md D-25, D-26;
+raqib2/server/web.py `enrolment`, `guarded`, `machine_offered`, `machine_script`, `machine_download`,
+`windows_script`, `windows_download`; raqib2/server/machine.py `make`, `command`, `windows_script`;
+templates/enrolment.html; ADR-0029 Amendments I, J (the page's three steps) and X; ADR-0004 A-4.
+Scope: raqib2/server/web.py  raqib2/server/words.py  raqib2/server/machine.py
+       raqib2/server/templates/  raqib2/server/static/console.css  tests/
+       docs/review/2027-01-02-P17.1-questions.md
 
-Next, under D-17, in this order, each read before it is ruled (AC-1, AE-6):
-  1. D-25: the design first (an ADR of its own), then its tasks.
-  2. AS-1 (the row's cell, the state's own class) and AS-2 (the protected places of such an endpoint).
-  3. The words of what is kept and not yet so: AN-2, AQ-1, AQ-2.
-  4. The old names outside the pages, README's states and values; then what docs/ROADMAP.md still holds.
-
-Scope:
-  (none)
+In order:
+1. Your paper first: where the second way stands in the page's steps; each field, its bounds and its
+   refusal's words; each text the page gives, whole; how long the script's fetch address is good and
+   where that is held; what each test stands on.
+2. Decision 2: the key. 3. Decision 3: Linux - the loop, the play. 4. Decision 4: Windows.
+5. Decisions 5, 6: the two warnings. 6. Tests: the bounds; a key for many enrols as many and no more;
+   the token in no text but where it is shown once; every text made for an address offered alone; each
+   shell text read by `sh -n`; rule 11; a GET writes nothing.
+Rules: no script in a page; store.py and api.py are not touched - no table, column or form; the token
+never on a command line in any text for Linux; nothing a request sent is written into a text but what
+is judged first (X); no verdict of calm. No existing test weakened or removed. No design answered
+locally. No real name, host or address (.example names, documentation addresses); no path of this
+machine. No exploit code or attack steps. Stop only programs you started, by their id; one gate at a
+time, never under nohup. Not pushed. Exit: tools/gate.sh green both ways, PostgreSQL in three parts
+(T-3), on the committed tree; results in the commit's body; T-2. ONE commit `landed: P17.1 ...` or
+`STOP: P17.1 ...`, the tree clean.
