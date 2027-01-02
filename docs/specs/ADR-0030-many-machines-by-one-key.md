@@ -124,3 +124,41 @@ of the kind AC-1 names, found before a line was built. Taken under D-17, the com
 - A-6 (tests). As the paper lists, and: A-1 at its edges - a token of one use keeps five and not one more; of n
   uses, five times n and not one more; a key for many enrols as many, each by the whole road, and no more. A-2
   against a console that answers to wait and then gives: the waits bounded, and said. A-3.
+
+## Amendment B - P17.1b reviewed REDO: what "the agent is there" means; what P17.1c mends (2027-01-02)
+
+P17.1b (e80cd93) built decisions 2 to 6 as Amendment A ruled them, behind the gate green both ways (3176 tests
+on SQLite, 4325 with PostgreSQL in three parts). A fresh reviewer found the key, its bound, its guard and the
+texts' handling of the key sound, and two things untrue (docs/review/2027-01-02-P17.1b.md). Both stand on
+sentences of the Table's own: A-3 said "whether the agent is there" and did not say what that is; A-4 took,
+unread, that a renewed certificate refuses every text. Taken under D-17, the commander's to overrule:
+
+- B-1 (finding 1: "there" is the state and the service both). On Linux the agent is there where its state and
+  its service's unit both stand; then the script made for many says so and ends well, nothing fetched. Where one
+  stands without the other - an agent removed and its state left, an enrolment whose install did not end - the
+  script says which it found and what to run, fetches nothing, and ends as refused: the loop says NOT added, and
+  the play fails on that machine and does not pass over it. The play asks the same question first, by its own
+  means, and puts no key on a machine that has the agent (the builder's Q-1). Tests hold each of the three
+  states, for the script, the loop and the play's text.
+- B-2 (finding 2: a renewed certificate). The line says what is so, for each: the Linux texts, and the Windows
+  script where the console's certificate is its own, are refused by what they check when the certificate is
+  another; the Windows script where the certificate is an authority's goes on working with a certificate that
+  authority renewed; every text is refused by another number's bundle. A test holds the Windows ways.
+- B-3 (finding 7: no one-line command for many). The way for many gives no command that fetches the script: its
+  address would stand on a command line for up to thirty days, and whoever read it could spend the key's fetches
+  without the key. One machine's own way, above it on the page, keeps its command and its hour. Whatever the
+  store keeps beside a key for many to know its system, no fetch address of it is shown or answers. Decision 3's
+  "the command for one machine, as today" is withdrawn for the way for many.
+- B-4 (findings 3 to 6 and 8: said plainly). A Windows machine whose agent was installed to enrol later is not
+  enrolled by the script made for many: the page and the script say so, and what 0 means to a tool is said as it
+  is. A run broken off may leave the key on the machine: the page for many says so itself, for Windows and for
+  the loop, and the loop's line of what was not measured names a connection cut in the middle. What was measured
+  of one machine's script is said whole, as its own page says it. The loop needs sudo on each machine, root's
+  login too. Of the play: how Ansible carries a file to a machine is its own and was not measured here - the key
+  may pass through a folder of the login's.
+- B-5 (finding 9: tests). One machine's scripts are held byte for byte where the certificate is an authority's
+  too. The fresh sign-in of the new act is held by what the console answers, not by a list alone.
+- B-6 (the builder's questions). Q-2: an enrolment told to wait is the agent's own code and a task of its own,
+  with B-1's second state now said and refused. Q-3: the ten minutes of Group Policy are from memory; the page's
+  line of what was not measured says that the waits' length was chosen by it. Q-5: the script made for many is
+  downloaded under a name of its own, and the loop and the play name that one.
