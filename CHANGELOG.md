@@ -3,6 +3,48 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.36.0 - 2027-01-02
+
+What is new (ADR-0029 Amendments AR and AS):
+- An endpoint that says the rules in force are not its policy's - its engine's folder not its service's own, or
+  open to others - stands in a state of its own, "Rules not the policy's", in the alarm's ink: in the Endpoints
+  list's row, on its own page, in the Overview's count and in its group's line, by one reading. Before, the row
+  and its page read "Up to date", "Out of date" or "Policy refused" - where nothing was refused - with the alarm
+  beside.
+- The Endpoints list has a filter for it, "Rules not the policy's"; the Overview's count and a group's line open
+  it. "Policy out of date" no longer holds such an endpoint: each stands in one list.
+
+Changed in what a program reads (the reading API):
+- `policy.state` of an endpoint gives a sixth value, "rules not the policy's". A reader that knew five values
+  meets it where it read "held", "behind" or "refused" of such an endpoint before.
+- A fault mended: one endpoint whose group is not kept made the list of endpoints answer 500, "failed", from its
+  page on, to every reading token. Its `in_force` now says "a group not kept", and the list answers. A reader
+  that met that 500 meets rows.
+
+Not done, and said (ADR-0029 AS-1, AS-2):
+- The list's row of such an endpoint is six lines high on a wide screen and says the word it holds twice; and
+  the count of protected places not watched still reads such an endpoint's places as watched under the policy
+  whose word it holds. Each is a task of its own.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (c0ceb50): 3095
+  passed on SQLite; with PostgreSQL in three parts (T-3) 1645, 1475 and 1120 passed, 4240 in all; the engine's
+  own tests were not run there, nothing under engine/ differing from main. Two SQLite runs before it were red,
+  neither by a test T-2 names: one started in a way that sets a hang-up aside, which one test waits for; one on
+  a test that counts the store's filters, changed and named. The merge's own tree was gated anew, each way by
+  itself: its commit says the counts, and those of GitHub's machines on the branch's last commit.
+- One builder commit, read by a fresh reader that ran nothing and found nothing to mend before a merge.
+- The Table ran a console from the commit's tree on the rig with six made-up endpoints - two that say the rules
+  in force are not the policy's, one holding its group's word and one another - and looked in Chromium at 1366
+  and at 420: the Overview's count, the list whole and by both filters, the groups, one such endpoint's page,
+  the glossary. Each page answered and none was wider than its window. The row of such an endpoint is six lines
+  high at 1366 (AS-1).
+- NOT measured: an endpoint whose group is not kept, in a browser; the reading API by a real program; a real
+  agent of 0.20.0 (its words are the constant this repository keeps); the filter over very many endpoints;
+  either filter on a database other than SQLite and PostgreSQL - both now rest on a function and an equality of
+  text not measured elsewhere; Windows and macOS as the console's own machine; any browser but the rig's
+  Chromium; an install of this number on a real machine.
+
 ## 0.35.0 - 2027-01-02
 
 What is new (ADR-0029 Amendments AO to AQ):

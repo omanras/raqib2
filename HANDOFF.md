@@ -1,11 +1,12 @@
-# HANDOFF - none open  (0.35.0 on main: an operator between two customers is told what was done; 2027-01-02)
+# HANDOFF - none open  (0.36.0 on main: rules not the policy's, a state of its own; 2027-01-02)
 
 Task: none on main. Do not build here.
 
-Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.35.0. The console made anew under D-24 (ADR-0029 A to AH) is on main since 0.32.0;
-    0.33.0 to 0.35.0 hold what its reviews had carried (AI to AQ): the console's own code, the output
-    and the keys, and the refusals of an operator between two customers.
+Where things stand (docs/DECISIONS.md D-9 to D-25, T-1 to T-3; CHANGELOG.md says what each number measured):
+  - main is 0.36.0. The console made anew under D-24 (ADR-0029 A to AH) is on main since 0.32.0;
+    0.33.0 to 0.36.0 hold what its reviews had carried (AI to AS).
+  - D-25 (2027-01-02): the commander asks for a discovery mode - the console finds the machines and
+    installs the agent on them itself. It rules O-10. It comes first.
   - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
     first. On the rig the PostgreSQL way is run in three parts (T-3).
   - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
@@ -14,10 +15,10 @@ Where things stand (docs/DECISIONS.md D-9 to D-24, T-1 to T-3; CHANGELOG.md says
     names failed once each.
 
 Next, under D-17, in this order, each read before it is ruled (AC-1, AE-6):
-  1. N-1 (the state of an endpoint whose rules are not the policy's; the store and the reading API).
-  2. The words of what is kept and not yet so: AN-2 (a key in trouble while a key is held) with AQ-1
-     and AQ-2 (a line kept for a detached customer; this very session left).
-  3. The old names outside the pages; then what docs/ROADMAP.md still holds.
+  1. D-25: the design first (an ADR of its own), then its tasks.
+  2. AS-1 (the row's cell, the state's own class) and AS-2 (the protected places of such an endpoint).
+  3. The words of what is kept and not yet so: AN-2, AQ-1, AQ-2.
+  4. The old names outside the pages, README's states and values; then what docs/ROADMAP.md still holds.
 
 Scope:
   (none)

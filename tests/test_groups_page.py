@@ -155,9 +155,10 @@ def test_one_that_says_its_rules_are_not_the_policy_s_is_counted_apart_and_never
     for path in ("/groups", all_, "/fleet"):
         assert c.get(path).status_code == 200
     cells, _more, row = groups(c.get("/groups").text)["all"]   # V-4: first, the alarm's mark; e-kept as before
+    exact = escaped(words.STATES["not_policy"])   # AR-2: the state's own exact word, no longer the alarm's
     assert cells[3] == ("2 say its rules in force are not the policy's 1 refused it 1 out of date "
                         "1 report none 2 up to date")
-    assert '<span title="%s"><span class="state state-alarm">2 say its rules' % words.STATES["alarm"] in row
+    assert '<span title="%s"><span class="state state-alarm">2 say its rules' % exact in row
     assert ("Alarm", words.group_refused(4), "#endpoints") in standing(c.get(all_).text)
     alpha["store"].endpoint_move(alpha["tenant"], "g-changed.example", HELD, alpha["clock"](), WHO)
     rows = groups(c.get("/groups").text)   # one alone; and W-3: apart whatever word it holds, not out of date

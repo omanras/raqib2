@@ -171,6 +171,17 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   designing the graphical interface, review the best designs of control panels and choose an excellent design
   that is easy for the user." And: continue the development.
 
+## 2027-01-02 - a discovery mode: the console installs on the machines itself (the commander's word)
+
+- **D-25 A discovery mode.** After trying 0.35.0's road of adding a machine: installing the agent is to be
+  "extremely easy for the administrator". Raqib 2 is to have a discovery mode: it finds the range of live
+  machines by itself, or is given a range and tests which of them are alive, or is given the addresses by hand;
+  with the user and the password that enter those machines, it then installs the agent on them by itself. His
+  own note: the discovery needs the permission to scan from the organisation's security control. This rules O-10
+  (the console reaching machines itself): it is to be built. The design is an ADR of its own; what it takes the
+  more careful way - among them that a credential of the machines is used and not kept - is taken under D-17 and
+  is his to overrule.
+
 ## 2026-12-26 - the Table's own commits and the gate (the Table, under D-17)
 
 - **T-1 A commit of the Table that changes HANDOFF.md and files under docs/ alone** is made on the gate green
@@ -257,6 +268,7 @@ a SIEM. He approved the Table's four recommendations (D-1 to D-4) and added two 
   machine, a command to run on it. The other way - the console logs in to machines of the network and installs
   by itself - needs an administrator's credentials of those machines kept on the server, which makes the console
   the key to every machine. Not built. His to rule, with which systems and by what login.
+  Ruled by D-25 (2027-01-02): to be built.
 - **O-11 Signing each request with the endpoint's credential.** The engine's chain has no key, and an endpoint's
   requests are bound by a credential sent with them: whatever ends TLS before the console (an organisation's own
   proxy) can read what passes and change it, and since ADR-0009 can pass a line as its digest alone, so that an

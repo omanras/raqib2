@@ -1487,7 +1487,7 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         empty = reads()
         assert empty["tenant"]["name"] == "Beta organisation" and empty["endpoints"] == [] and empty["events"] == []
         assert empty["enrolled_since"] == {"rows": [], "more": False}
-        assert empty["endpoints_first"] == [[]] * 9 + [0] * 9
+        assert empty["endpoints_first"] == [[]] * 10 + [0] * 10   # ADR-0029 AR-3: one filter more
         assert [e["name"] for e in s.enrolled_since(first, fx.at(0))["rows"]] == [a["endpoint"]]   # its own
         assert empty["copy_count"] == [1] + [0] * (len(store.ORDER) - 1) and empty["copy_heads"] == {}
         assert isinstance(walk("session_used", lambda: s.session_used(b, digest, fx.at(1, 5))), store.Unknown)
@@ -1564,8 +1564,8 @@ def test_a_second_tenant_reads_nothing_of_the_first_and_changes_nothing_of_it(ur
         full = reads()   # every read again, now the second holds rows of the same shape as the first's
         assert [e["tenant"] for e in full["endpoints"]] == [b] and full["endpoint"]["policy"] == "beta-policy"
         listed = full["endpoints_first"]   # its own one, reporting and whole, and by the first's group nothing
-        assert [[r["tenant"] for r in rows] for rows in listed[:9]] == [[b], [], [b], [], [b], [], [], [], []]
-        assert listed[9:] == [len(rows) for rows in listed[:9]]
+        assert [[r["tenant"] for r in rows] for rows in listed[:10]] == [[b], [], [b], [], [b], [], [], [], [], []]
+        assert listed[10:] == [len(rows) for rows in listed[:10]]
         assert [r["tenant"] for r in full["events"]] == [b] and full["events"][0]["line"] == beta_line
         assert full["events_only"] == [[], 0] * len(store.ALARMS_ONLY)   # its one line is no alarm
         assert [r["what"] for r in full["record"]][:3] == ["beta act", "beta reading", "beta act account"]

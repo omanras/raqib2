@@ -13,7 +13,7 @@
 {% endfor %}
 </nav>{% endmacro %}
 {# ADR-0029 O-3, O-4, R-4, R-5: one row of the Alerts page's two lists, and of the same two on an endpoint's own page (own: without the endpoint's cell, and without "Open"); AD-2, AD-6: read: a line found by a search, or of a timeline, with the five things kept of it, its break's reason and its clock's jump in sight, its endpoint's name leading to the timeline; AE-2: case: a line of a case, its break's reason, its place's label and the own text of a line not read in sight #}
-{% macro plain_state(name, w, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ name }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
+{% macro plain_state(name, w, plain=none) %}<span title="{{ w.STATES[name] }}"><span class="state state-{{ w.DRAWN_AS.get(name, name) }}">{{ plain or w.PLAIN[name] }}</span></span>{% endmacro %}
 {% macro dash() %}<span class="quiet">-</span>{% endmacro %}
 {% macro unread(w) %}<span class="quiet">{{ w.LINE_NOT_READ }}</span>{% endmacro %}
 {# AD-1: the heads of the Alerts page's two lists, for the pages that show rows as it does #}
@@ -108,7 +108,7 @@
 {{ field(w.OS) }}<dd class="mono">{% if r.os %}{{ r.os }}{% else %}<span class="quiet">{{ w.NOT_SAID }}</span>{% endif %}</dd>
 {{ field(w.ROW_EVERY, w.BEAT) }}<dd title="{{ r.beat }}">{{ r.every }}</dd>
 {{ field(w.ENGINE) }}<dd class="mono">{{ r.engine }}</dd>
-{{ field(w.GROUP) }}<dd>{% if r.policy.href %}<a href="{{ r.policy.href }}">{{ r.policy.group }}</a>{% elif r.policy.state == "lost" %}{{ w.GROUP_NOT_KEPT }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
+{{ field(w.GROUP) }}<dd>{% if r.policy.href %}<a href="{{ r.policy.href }}">{{ r.policy.group }}</a>{% elif not r.policy.kept %}{{ w.GROUP_NOT_KEPT }}{% else %}<span class="quiet">{{ w.NOT_KNOWN }}</span>{% endif %}</dd>
 {% if r.policy.held and r.policy.state != "none" %}
 {{ field(w.ROW_HOLDS, w.POLICY_HELD) }}<dd><span class="mono">{{ r.policy.held }}</span>{% if not r.policy.off_said %} <span class="quiet">{{ w.POLICY_OFF_NOT_SAID_SHORT }}</span>{% endif %}</dd>
 {% endif %}
@@ -128,7 +128,7 @@
 </dl>
 </details></td>
 <td data-label="{{ w.ROW_HEARD }}"><span title="{{ w.SINCE }}: {{ r.since }}">{{ r.ago }}</span> <span class="exact">{{ r.heard|when }}</span></td>
-<td data-label="{{ w.POLICY }}">{{ plain_state(r.policy.state, w) }}{% if r.policy.not_policy %} <span class="also tone-alarm">{{ plain_state("alarm", w) }} {{ w.NOT_POLICY_SHOWN }}</span>{% endif %}{% if r.policy.refused and r.policy.state != "refused" %} <span class="also tone-alarm">{{ plain_state("alarm", w) }} {{ w.refused_shown(r.policy.refused.word) }}</span>{% endif %}</td>
+<td data-label="{{ w.POLICY }}">{{ plain_state(r.policy.state, w) }}{% if r.policy.state == "not_policy" %} <span class="exact">{{ w.ROW_HOLDS }}: <span class="mono">{{ r.policy.held|sent }}</span></span>{% if r.policy.kept %} <span class="exact">{{ w.POLICY_GROUP_WORD }}: <span class="mono">{{ r.policy.word }}</span></span>{% else %} <span class="also">{{ plain_state("lost", w) }}</span>{% endif %}{% endif %}{% if r.policy.refused and r.policy.state != "refused" %} <span class="also tone-alarm">{{ plain_state("alarm", w) }} {{ w.refused_shown(r.policy.refused.word) }}</span>{% endif %}</td>
 <td data-label="{{ w.ROW_RECORD }}">{% if r.breaks %}{{ plain_state("break", w) }} <span class="exact">{{ r.breaks }}</span>{% else %}{{ plain_state("whole", w) }}{% endif %}</td>
 <td data-label="{{ w.BLIND }}">{% if r.names %}{{ r.blind }}{% else %}<span class="quiet">{{ r.blind }}</span>{% endif %}{% if r.unwatched %} <span class="also">{{ plain_state("unwatched", w, w.places_in_sight(r.unwatched)) }}</span>{% endif %}{% if r.unsaid %} <span class="also">{{ plain_state("unsaid", w, w.PLACES_UNSAID_SHOWN) }}</span>{% endif %}</td>
 </tr>

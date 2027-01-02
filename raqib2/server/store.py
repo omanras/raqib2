@@ -176,7 +176,7 @@ BATCH = 500           # decision 4: the rows of one batch, unless the caller bou
 BATCH_MOST = 10000    # the most a read that takes a limit returns at once
 ENROLLED_MOST = 20    # ADR-0029 J-1: the most enrolled_since returns
 ENDPOINTS_FIRST = ("silent", "broken", "rest")    # ADR-0029 L-3: the order of endpoints(at=...)
-ENDPOINTS_ONLY = ("silent", "broken", "behind")   # L-3: the filters of the same read, one at a time
+ENDPOINTS_ONLY = ("silent", "broken", "behind", "not_policy")   # L-3, AR-3: the same read's filters, one at a time
 ALARMS_ONLY = ("alarms", "high", "medium", "low", "holes")   # ADR-0029 O-5: the filters of events(only=...)
 SUPPORTED = ("sqlite", "postgresql")                    # decision 2: the whole suite ran green on a real server
 WRITTEN_FOR = ("mysql", "mariadb", "mssql", "oracle")   # decision 2: written for and NOT tested
@@ -5940,8 +5940,10 @@ class Store:
         then each a place in that order, (that word, a name): the rows past it, or the last ones ahead of it,
         in the same order. only: a word of ENDPOINTS_ONLY - the silent; those that hold a break; or those that
         said they hold another policy than the one in force in their group, and not that they refused it (as
-        policy_states reads both). group: the endpoints of one group, by its id, `all`'s among them, as
-        group_endpoints reads it. L-4, count: how many they are, and no row."""
+        policy_states reads both) - nor, AR-3, that the rules in force are not their policy's: those are
+        not_policy's, whatever word they hold and whether or not their group is kept, as not_the_policys reads
+        what they said. group: the endpoints of one group, by its id, `all`'s among them, as group_endpoints
+        reads it. L-4, count: how many they are, and no row."""
         _tenant(tenant), _limit(limit)
         if only is not None and only not in ENDPOINTS_ONLY:
             raise StoreError("only: one of %s" % ", ".join(ENDPOINTS_ONLY))
@@ -5975,6 +5977,15 @@ class Store:
         if group is not None:
             where.append(or_(MEMBERS.c.group_id.is_(None), MEMBERS.c.group_id == ALL) if group == ALL else
                          MEMBERS.c.group_id == group)
+        if only in ("behind", "not_policy"):
+            source = source.join(POLICY_SAID, and_(POLICY_SAID.c.tenant == ENDPOINTS.c.tenant,
+                                                   POLICY_SAID.c.endpoint_key == ENDPOINTS.c.key))
+            # AR-3: not_the_policys, asked of the database: as many first characters as an opening has, equal to it
+            # letter for letter (LIKE passes over a letter's case on SQLite); 0, never NULL, where nothing is said
+            opens = or_(*[func.substr(POLICY_SAID.c.refused, 1, len(said)) == said
+                          for said in (NOT_POLICY_SAID, NOT_POLICY_BEFORE)])
+            says = case((and_(POLICY_SAID.c.refused_word.is_not(None), opens), 1), else_=0)
+            where += [POLICY_SAID.c.takes != 0, says == (1 if only == "not_policy" else 0)]
         with self._read() as c:
             if only == "behind":   # each group's word in force, from the rows policy_states reads
                 words = [(func.coalesce(MEMBERS.c.group_id, ALL) == g["id"], g["word"])
@@ -5982,9 +5993,7 @@ class Store:
                 if not words:
                     return 0 if count else []
                 in_force = case(*words)
-                source = source.join(POLICY_SAID, and_(POLICY_SAID.c.tenant == ENDPOINTS.c.tenant,
-                                                       POLICY_SAID.c.endpoint_key == ENDPOINTS.c.key))
-                where += [POLICY_SAID.c.takes != 0, POLICY_SAID.c.word != in_force,
+                where += [POLICY_SAID.c.word != in_force,
                           or_(POLICY_SAID.c.refused_word.is_(None), POLICY_SAID.c.refused_word != in_force)]
             if count:
                 return c.execute(select(func.count()).select_from(source).where(*where)).scalar_one()
