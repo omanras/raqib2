@@ -727,15 +727,19 @@ STATE_FILE, UNIT_FILE = "/var/lib/raqib2-agent/state.json", "/etc/systemd/system
 THERE = ("nothing was fetched and nothing was changed; whether it runs, and whether the console still takes it, is not said "
          "here")   # C-2: said of a machine that has the agent, by the script and by the play
 # C-3: where the bundle stands that both ways are in (packaging/linux/install-server.sh puts it there; TAR: its file, by
-# its whole name in the script, which knows it); first the way that is true whatever became of the credential; then the
-# one that keeps the enrolment, with its condition (the credential's line on the endpoint's page: words.CREDENTIAL_GOOD).
+# its whole name in the script, which knows it), and its SHA-256, which the script holds (D-2; SUM: the value in the
+# script, and where it is read in the play); first the way that is true whatever became of the credential; then the one
+# that keeps the enrolment, with its condition (the credential's line on the endpoint's page, words.CREDENTIAL_GOOD, is
+# said of a name: D-2, that the one held is this machine's own).
 STATE_ALONE = ("the agent was removed and its state left, or its install did not end. Nothing was fetched and nothing was "
                "changed. What to run is in the endpoint's bundle: @@TAR@@, in /opt/raqib2/bundles on the console's "
-               "machine, where install-server.sh puts it. Copy it to this machine, unpack it as root (tar -xf) in a "
-               "folder that root alone can write, and go into its folder. Whatever became of the machine's credential: "
+               "machine, where install-server.sh puts it. Copy it to this machine, into a folder that root alone can "
+               "write. Its SHA-256 (sha256sum) is to be @@SUM@@; where it is another, do not unpack it. Then unpack it "
+               "there as root (tar -xf), and go into its folder. Whatever became of the machine's credential: "
                "sh uninstall.sh agent --purge removes that state, and the engine's record on this machine with it; "
                "withdraw the credential on the console, on the endpoint's page, where it still stands; then add the "
-               "machine again. Or, only where that page says the credential is held, so that it is still good: "
+               "machine again. Or, only where that page says a credential is held under this machine's name, and it is "
+               "the one this machine was given - no other machine was enrolled under that name since: "
                "sh install-agent.sh --later --server @@URL@@, with --ca FILE (the certificate the console is checked "
                "by) or --system-store, as it was installed, keeps the enrolment")
 UNIT_ALONE = ("it was installed to be enrolled later, or its state was removed. Nothing was fetched and nothing was "
@@ -792,7 +796,7 @@ MANY_LINUX = (
 # without the other it says which and what to run, fetches nothing, and ends as refused. Where the console answers that
 # it is to wait, it waits the seconds named and up to @@SPREAD@@ of its own choosing, and asks again over a new
 # connection, checked as the first: @@ASKS@@ times in all, at most. A run broken off - the machine turned off - may
-# leave its folder, /var/tmp/raqib2-add-machine. and six letters, root's alone, with the key in it: root removes it.
+# leave its folder, /var/tmp/raqib2-add-machine. and six characters, root's alone, with the key in it: root removes it.
 #
 # It asks for the enrolment token on the terminal ("""),
     ("""    py="$r/usr/bin/python3"
@@ -833,7 +837,7 @@ MANY_LINUX = (
 SCRIPT_MANY = _put(SCRIPT, *MANY_LINUX).replace(SCRIPT_NAME, MANY_NAME)
 for _key, _value in (("ASKS", str(ASKS)), ("SPREAD", str(SPREAD)), ("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE),
                      ("THERE", THERE), ("STATE_ALONE", STATE_ALONE), ("UNIT_ALONE", UNIT_ALONE), ("URL", "$SERVER"),
-                     ("TAR", "$BUNDLE.tar")):
+                     ("TAR", "$BUNDLE.tar"), ("SUM", "$DIGEST")):
     SCRIPT_MANY = SCRIPT_MANY.replace("@@%s@@" % _key, _value)
 
 # A-2, Windows: curl's own --retry, which asks again on an answer that says to wait (and on a console that answers it
@@ -968,9 +972,11 @@ PLAY = """- name: Raqib 2 - add machines
 """
 URL_SAID = ("URL is the address of the console: it is read in raqib2-add-many.sh, the script beside this play, in its line "
             "that begins with SERVER")
+# D-2: the play holds no digest, and says where the bundle's is read
+SUM_READ = "the one that raqib2-add-many.sh, the script beside this play, holds in its line that begins with DIGEST"
 for _key, _value in (("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE), ("THERE", THERE), ("STATE_ALONE", STATE_ALONE),
                      ("UNIT_ALONE", UNIT_ALONE), ("URL", "URL"), ("URL_SAID", URL_SAID),
-                     ("TAR", BUNDLE_NAME % "VERSION" + ".tar")):
+                     ("TAR", BUNDLE_NAME % "VERSION" + ".tar"), ("SUM", SUM_READ)):
     PLAY = PLAY.replace("@@%s@@" % _key, _value)
 # Decision 4: what a management tool runs, as the system, in the folder where it put the script.
 TOOL = "%SystemRoot%\\System32\\cmd.exe /d /c " + WINDOWS_MANY_NAME + "\n"

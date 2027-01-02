@@ -4998,26 +4998,33 @@ MANY_DOWNLOAD = "Download the script made for many"
 MANY_DOWNLOAD_SAYS = ("into the same folder, as raqib2-add-many.sh. It holds no key. Where the console answers that the "
                       "machine is to wait, it waits and asks again, 10 times in all at most, and says each wait.")
 MANY_THERE = ("It asks first whether the agent is on the machine: its state and its service, both. Where it is, it says "
-              "so, changes nothing and ends well. Where one of the two stands without the other - an agent removed and "
-              "its state left, an install that did not end, one installed to be enrolled later - it says which and what "
-              "to run there, changes nothing, and the machine is NOT added.")
+              "so, changes nothing and ends well; whether it runs is not said. Where one of the two stands without the "
+              "other - an agent removed and its state left, an install that did not end, one installed to be enrolled "
+              "later - it says which and what to run there, changes nothing, and the machine is NOT added.")
 MANY_LOOP = "From your own terminal, over SSH"
 MANY_LOOP_SAYS = ("In that folder, write machines.txt: one machine a line, as your ssh names it. Then run this there. It "
                   "checks the script by its digest, and on each machine puts the key in a file root alone reads, runs "
                   "the script, and removes the file when the script ends:")
 MANY_LOOP_ENDS = ("For each machine it prints its name, then what the script says there. One added now ends with the lines of "
                   "the agent's own install. One that has the agent is not added, and is not said as NOT added: the "
-                  "script's line says that the agent is on this machine already. Every other - not reached, half of the "
-                  "agent there, refused by the console, its install failed, or stopped by anything else - is said as NOT "
-                  "added, beneath what ssh, sudo or the script said of it. An install that failed after it enrolled "
-                  "leaves the machine enrolled all the same: step 3 shows it.")
+                  "script's line says that the agent is on this machine already, and whether it runs is not said. Every "
+                  "other - not reached, half of the agent there, refused by the console, its install failed, its "
+                  "connection cut, or stopped by anything else - is said as NOT added. What ssh, sudo or the script said "
+                  "of it stands above that line; where they said nothing, as where the file raqib2-token is empty, its "
+                  "name alone stands there.")
+# ADR-0030 D-1: the two numbers are web.py LATELY and store.py ENROLLED_MOST, held by a test
+MANY_LOOP_ENROLLED = ("NOT added does not say that a machine is not enrolled: one whose install failed after it enrolled, or "
+                      "whose connection was cut after it enrolled, is enrolled all the same. That is read in the list "
+                      "Endpoints, where all of your organisation's are, by the machine's own name, which may not be the "
+                      "one in machines.txt; its page there says when it was enrolled. Step 3 alone does not tell it: it "
+                      "shows those enrolled in the last hour, and of them the latest 20.")
 MANY_LOOP_SUDO = ("It calls sudo on each machine, whatever login your ssh uses there, root's too: each machine needs the "
                   "program sudo. That sudo asks for no password, for the key comes where a password would be typed: the "
                   "login is to be root's, or one whose sudo asks for none. Where you have neither, take the play, by "
                   "Ansible's own way to ask for that password.")
 MANY_LOOP_BROKEN = ("A run broken off - its connection cut, the machine turned off - may leave the key on that machine, in "
-                    "a folder root alone reads: /root/raqib2-add. or /var/tmp/raqib2-add-machine. and six letters. Look "
-                    "for them there and remove them.")
+                    "a folder root alone reads: /root/raqib2-add. or /var/tmp/raqib2-add-machine. and six characters. "
+                    "Look for them there and remove them.")
 MANY_LOOP_MEASURED = ("Not measured: this loop was not run over SSH on a real machine, nor with its connection cut in the "
                       "middle.")
 MANY_PLAY = "By Ansible"
@@ -5030,10 +5037,10 @@ MANY_PLAY_SAYS = ("Save this beside those two files as raqib2.yml, name the mach
 MANY_PLAY_CARRIES = ("How Ansible carries a file to a machine is its own: the key may pass through a folder of the "
                      "login's there before it stands in root's.")
 MANY_PLAY_BROKEN = ("A play broken off - stopped, its connection cut, the machine turned off - may leave the key on that "
-                    "machine: in the folder the play makes, its name raqib2-add. and letters or digits, as a rule where "
-                    "the system keeps its temporary files; in the script's own, /var/tmp/raqib2-add-machine. and six "
-                    "letters; or in Ansible's temporary folder, which is Ansible's own and was not looked at. Look for "
-                    "them there and remove them.")
+                    "machine: in the folder the play makes, its name raqib2-add. and characters that Ansible adds, where "
+                    "the system keeps its temporary files - that place is from memory, and was not looked at; in the "
+                    "script's own, /var/tmp/raqib2-add-machine. and six characters; or in Ansible's temporary folder, "
+                    "which is Ansible's own and was not looked at. Look for them there and remove them.")
 MANY_PLAY_MEASURED = ("Not measured: this play was not run by Ansible, nor broken off in the middle, and how Ansible carries "
                       "the key's file was not looked at.")
 # Windows: the script, and the two ways

@@ -1597,7 +1597,10 @@ def test_where_one_stands_without_the_other_the_script_made_for_many_says_which_
         if what == "state":   # C-3: where the endpoint's bundle is, by the name of this console's own
             assert ("the endpoint's bundle: %s.tar, in /opt/raqib2/bundles on the console's machine, where "
                     "install-server.sh puts it" % lab.bundle["name"]) in done.stderr
-            assert done.stderr.index("--purge") < done.stderr.index("only where that page says the credential is held") < (
+            assert "Its SHA-256 (sha256sum) is to be %s; where it is another, do not unpack it" % hashlib.sha256(
+                (lab.bundles / (lab.bundle["name"] + ".tar")).read_bytes()).hexdigest() in done.stderr   # D-2
+            assert done.stderr.index("--purge") < done.stderr.index("only where that page says a credential is held") < (
+                done.stderr.index("no other machine was enrolled under that name since")) < (
                 done.stderr.index("--later --server https://console.example:8443, with --ca FILE"))
     nothing_fetched(lab)
 
@@ -1683,6 +1686,7 @@ LOOP_SSH = """#!/bin/sh
 printf '%%s\\n' "$@" >> '%(log)s'
 case "$2" in gone.example) echo "ssh: gone.example: not reached" >&2; exit 255 ;; esac
 command=$(printf '%%s' "$3" | sed -e 's#/root/#%(there)s/#' -e 's#--token-file "$d/token"#& %(more)s#')
+case "$2" in cut.example) sh -c "$command"; echo "ssh: cut.example: the connection was closed" >&2; exit 255 ;; esac
 exec sh -c "$command"
 """
 LOOP_SUDO = """#!/bin/sh
@@ -1737,6 +1741,7 @@ def test_the_loop_puts_the_key_in_a_file_root_alone_reads_runs_the_script_and_re
     (tmp_path / "here" / "raqib2-token").write_text("")   # no key in the file: no script is run
     done, log, left = looped(tmp_path, TELLS, "one.example\n")
     assert "modes" not in done.stdout and "== one.example: NOT added" in done.stdout and left == []
+    assert done.stdout.splitlines()[1:] == ["== one.example", "== one.example: NOT added"] and done.stderr == ""   # D-1
 
 
 def test_the_loop_stops_before_the_first_machine_where_the_script_is_not_the_one_it_was_made_for(tmp_path):
@@ -1757,6 +1762,30 @@ def test_the_loop_carries_the_script_made_for_many_which_installs_with_the_key_o
     assert done.stdout.splitlines()[-1] == "install-agent.sh: a stand-in of the test"   # C-2: the install's own lines last
     assert_installed(lab, done.stdout)
     assert lab.token not in log and left == []
+
+
+def test_a_machine_whose_connection_was_cut_after_its_install_is_said_as_not_added(lab):
+    """D-1: the loop's line is by how ssh itself ended, and the whole install had been run there by then."""
+    (lab.tmp / "here").mkdir()
+    (lab.tmp / "here" / "raqib2-token").write_text(lab.token + "\n")
+    done, log, left = looped(lab.tmp, many_script(lab).read_text(), "cut.example\n",
+                             more="--root %s --no-systemd" % lab.root)
+    assert_installed(lab, done.stdout)
+    assert done.stdout.splitlines()[-2:] == ["install-agent.sh: a stand-in of the test", "== cut.example: NOT added"]
+    assert "the connection was closed" in done.stderr and left == []
+
+
+def test_an_install_that_fails_after_it_enrolled_ends_as_failed_which_the_loop_says_as_not_added(fx, tmp_path):
+    """D-1, by this tree's install-agent.sh: its unit cannot be written, and the agent had enrolled by then. Its number
+    is the script's own, and the loop says NOT added of any but 0."""
+    (fx.root / "etc").mkdir()
+    (fx.root / "etc" / "systemd").write_text("a file where the units' folder is to be\n")
+    token = tmp_path / "a-token.txt"
+    token.write_text("a-made-up-token\n")
+    failed = fx.run("install-agent.sh", "--server", "https://console.example", "--token-file", str(token))
+    assert failed.returncode != 0 and not fx.at("etc", "systemd", "system").exists()
+    assert len([line for line in fx.calls() if " agent enrol " in line]) == 1
+    assert "raqib2 agent enrol: enrolled (a stand-in)" in failed.stdout
 
 
 @pytest.mark.parametrize("what, well, says", [(("state", "unit"), True, "the agent is on this machine already"),

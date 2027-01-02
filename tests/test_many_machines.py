@@ -161,6 +161,8 @@ def test_the_bounds_are_the_store_s_own_and_the_words_say_the_scripts_own_number
     assert "%d times in all at most" % machine.ASKS in words.MANY_DOWNLOAD_SAYS
     assert "%d times at most" % (machine.ASKS - 1) in words.MANY_WINDOWS_SAYS
     assert "from %d to %d;" % (machine.WAIT_LEAST, machine.WAIT_LEAST + machine.SPREAD - 1) in words.MANY_WINDOWS_SAYS
+    assert web.LATELY == 3600 and "it shows those enrolled in the last hour, and of them the latest %d." % (   # D-1
+        store.ENROLLED_MOST) in words.MANY_LOOP_ENROLLED
     for given in ((0, 1), (1, 0), (1001, 1), (1, 31), (True, 1), ("1", 1), (1.0, 1), (None, 1)):
         assert not machine.key_bounds(*given), given
     assert machine.key_bounds(1, 1) and machine.key_bounds(1000, 30)
@@ -249,6 +251,31 @@ def test_a_key_for_seven_enrols_seven_each_by_its_own_fetches_and_the_eighth_is_
     fetches = [line["what"] for line in s.record(tenant) if "fetched" in line["what"]]
     assert len(fetches) == 7 and fetches[-1].endswith("(7 of 35)")
     assert words.token_left(0, 7) in by_hand(c.get("/enrolment").text)[1]
+
+
+def test_a_machine_enrolled_by_the_key_is_read_in_the_list_of_endpoints_where_step_three_shows_it_no_more(
+        reachable, clock):
+    """D-1, what the page says under the loop: step three shows the latest twenty, of the last hour; the list of all
+    the organisation's endpoints finds each by its name, and its page says when it was enrolled."""
+    c, most = reachable["client"], store.ENROLLED_MOST
+    made, api = linux(c, machines="100"), TestClient(reachable["app"], base_url=CONSOLE)
+
+    def shown():
+        return re.findall(r'href="/endpoint\?name=(m-\d\d\.example)"', stages(c.get("/enrolment").text)[2])
+
+    def read_in_the_list(name):
+        found = c.get("/fleet", params={"q": name}).text
+        page = html.unescape(c.get("/endpoint", params={"name": name}).text)
+        return 'href="/endpoint?name=%s"' % name in found and words.ENROLLED_AT in page and words.NEVER_ENROLLED not in page
+    for n in range(most + 1):
+        assert api.post("/api/v1/enrol", json={"token": made["key"], "name": "m-%02d.example" % n, "system": "linux",
+                                               "engine": "0.19.0"}).status_code == 200
+        clock.t += 1
+    assert shown() == ["m-%02d.example" % n for n in range(most, 0, -1)]   # the first of them is not there
+    assert read_in_the_list("m-00.example") and not read_in_the_list("m-99.example")
+    clock.t += web.LATELY
+    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    assert shown() == [] and read_in_the_list("m-%02d.example" % most)   # an hour on, none is
 
 
 def test_a_key_of_one_organisation_fetches_and_enrols_in_no_other_and_is_on_no_other_s_page(windows):
@@ -369,7 +396,8 @@ def test_the_play_passes_over_a_machine_that_has_the_agent_fails_where_half_of_i
         "      ansible.builtin.debug:", '        msg: "the agent is on this machine already, its state and its service: no key '
         'was put on it, %s"' % machine.THERE] and there.endswith("passed over")
     for state, unit, words_, alone in (
-            (True, False, names[3], machine.STATE_ALONE.replace("@@TAR@@", "raqib2-VERSION-linux-agent.tar")),
+            (True, False, names[3], machine.STATE_ALONE.replace("@@TAR@@", "raqib2-VERSION-linux-agent.tar").replace(
+                "@@SUM@@", machine.SUM_READ)),
             (False, True, names[4], machine.UNIT_ALONE + " - and --ca /etc/raqib2/agent-ca.pem where that file is "
                                                          "there")):
         assert done_by(play, state, unit) == asked + [words_]   # failed there, and not passed over
@@ -386,28 +414,39 @@ def test_the_play_passes_over_a_machine_that_has_the_agent_fails_where_half_of_i
 
 
 def test_the_console_s_address_is_in_the_script_beside_the_play_where_the_play_s_words_say_it_is_read(reachable):
-    """C-2: the play holds no value of this console; its words name the script, and the line that holds the address."""
+    """C-2: the play holds no value of this console; its words name the script, and the line that holds the address -
+    and, D-2, the line that holds the SHA-256 of the endpoint's bundle, as the file beside the bundle has it."""
     c = reachable["client"]
     play, script = linux(c)["play"], given_many(c).text
     assert play.count(machine.URL_SAID) == 2 and "console.example" not in play
     assert machine.MANY_NAME in machine.URL_SAID and machine.URL_SAID.endswith("its line that begins with SERVER")
     assert re.findall(r"^SERVER.*$", script, re.M) == ["SERVER='https://console.example:8443'"]
+    assert play.count(machine.SUM_READ) == 1 and machine.MANY_NAME in machine.SUM_READ
+    digest = (reachable["bundles"] / (machine.bundle_name() + ".tar.sha256")).read_text().split()[0]
+    assert machine.SUM_READ.endswith("its line that begins with DIGEST") and digest not in play
+    assert re.findall(r"^DIGEST.*$", script, re.M) == ["DIGEST='%s'" % digest]
 
 
 def test_what_to_run_where_a_state_stands_alone_is_the_way_true_of_any_credential_first_and_then_its_condition():
     """C-3: the script made for many and the play say the same words, with where the endpoint's bundle stands as the
-    server's own install puts it there."""
+    server's own install puts it there. D-2: the bundle is held against its SHA-256 before it is unpacked; and the
+    credential held is to be this machine's own, for the endpoint's page says it of a name."""
     said = machine.STATE_ALONE
     parts_ = ["What to run is in the endpoint's bundle: @@TAR@@, in /opt/raqib2/bundles on the console's machine",
+              "Copy it to this machine, into a folder that root alone can write",
+              "Its SHA-256 (sha256sum) is to be @@SUM@@; where it is another, do not unpack it", "Then unpack it there",
               "Whatever became of the machine's credential: sh uninstall.sh agent --purge",
               "withdraw the credential on the console, on the endpoint's page, where it still stands",
-              "add the machine again", "Or, only where that page says the credential is held, so that it is still good: "
+              "add the machine again", "Or, only where that page says a credential is held under this machine's name, and "
+              "it is the one this machine was given - no other machine was enrolled under that name since: "
               "sh install-agent.sh --later --server @@URL@@, with --ca FILE", "keeps the enrolment"]
     places = [said.find(part) for part in parts_]
     assert -1 not in places and places == sorted(places) and said.count("--later") == said.count("--purge") == 1
     assert words.CREDENTIAL_GOOD.startswith("held: ")   # the word the endpoint's page says of a good one
-    for text, tar in ((machine.SCRIPT_MANY, "$BUNDLE.tar"), (machine.PLAY, "raqib2-VERSION-linux-agent.tar")):
-        assert text.count(said.replace("@@TAR@@", tar).replace("@@URL@@", "$SERVER" if "$" in tar else "URL")) == 1
+    for text, tar, sum_, url_ in (
+            (machine.SCRIPT_MANY, "$BUNDLE.tar", "$DIGEST", "$SERVER"),
+            (machine.PLAY, "raqib2-VERSION-linux-agent.tar", machine.SUM_READ, "URL")):
+        assert text.count(said.replace("@@TAR@@", tar).replace("@@SUM@@", sum_).replace("@@URL@@", url_)) == 1
     with open(os.path.join(ROOT, "packaging", "linux", "install-server.sh"), encoding="utf-8") as handle:
         install = handle.read()
     assert 'bundles="$r/opt/raqib2/bundles"' in install and 'mv -- "$new" "$bundles"' in install
@@ -450,31 +489,40 @@ def test_the_five_things_are_said_plainly_on_the_page_and_in_the_scripts_own_wor
     """B-4, and B-6's line of the waits' length."""
     c = windows["client"]
     text = stages(linux(c)["text"], run=words.MANY_RUN)[1]
-    for said, held_ in ((words.MANY_THERE, ("its state and its service, both", "without the other", "NOT added")),
+    for said, held_ in ((words.MANY_THERE, ("its state and its service, both", "without the other", "NOT added",
+                                            "ends well; whether it runs is not said")),   # D-3
                         (words.MANY_LOOP_SUDO, ("root's too: each machine needs the program sudo",)),
                         (words.MANY_LOOP_BROKEN, ("connection cut", "may leave the key", "/root/raqib2-add.",
-                                                  "/var/tmp/raqib2-add-machine.")),
+                                                  "/var/tmp/raqib2-add-machine. and six characters")),
                         (words.MANY_LOOP_ENDS, (   # C-2: each state's own, as the loop prints it
                             "ends with the lines of the agent's own install", "the agent is on this machine already",
                             "is not added, and is not said as NOT added", "Every other", "half of the agent there",
-                            "said as NOT added, beneath what ssh, sudo or the script said of it",
-                            "leaves the machine enrolled all the same")),
+                            "already, and whether it runs is not said", "its connection cut", "is said as NOT added. ",
+                            "What ssh, sudo or the script said of it stands above that line; where they said nothing, as "
+                            "where the file raqib2-token is empty, its name alone stands there")),
+                        (words.MANY_LOOP_ENROLLED, (   # D-1: what NOT added does not say, and where it is read
+                            "one whose install failed after it enrolled, or whose connection was cut after it enrolled, "
+                            "is enrolled all the same", "in the list %s, where" % words.TITLES["fleet"],
+                            "by the machine's own name", "its page there says when", "Step 3 alone does not tell it")),
                         (words.MANY_LOOP_MEASURED, ("nor with its connection cut in the middle",)),
                         (words.MANY_PLAY_SAYS, ("no key is put on it;", "fails", "no key is put on it either",
                                                 "a line of its own that says so", "whether it runs is not said")),
                         (words.MANY_PLAY_CARRIES, ("the key may pass through a folder of the login's",)),
                         (words.MANY_PLAY_BROKEN, (   # C-2: as the loop's, with Ansible's own folder
-                            "connection cut", "the machine turned off", "may leave the key", "raqib2-add. and",
-                            "/var/tmp/raqib2-add-machine.", "Ansible's own and was not looked at", "remove them")),
+                            "connection cut", "the machine turned off", "may leave the key", "raqib2-add. and characters",
+                            "temporary files - that place is from memory, and was not looked at;",   # D-3
+                            "/var/tmp/raqib2-add-machine. and six characters", "Ansible's own and was not looked at",
+                            "remove them")),
                         (words.MANY_PLAY_MEASURED, ("how Ansible carries the key's file was not looked at",
                                                     "nor broken off in the middle"))):
         assert text.count(said) == 1 and not [one for one in held_ if one not in said], said
     assert "A machine it did not add" not in text and "is said as NOT added, the reason" not in text
-    assert "mktemp -d /root/raqib2-add.XXXXXX" in machine.LOOP   # the folders the page names are the texts' own
+    assert "step 3 shows it" not in text and "six letters" not in text + machine.SCRIPT_MANY
+    assert "mktemp -d /root/raqib2-add.XXXXXX)" in machine.LOOP   # the folders the page names are the texts' own
     assert "            prefix: raqib2-add.\n" in machine.PLAY
     assert '"$r/var/tmp/raqib2-add-machine.XXXXXX"' in machine.SCRIPT_MANY
     header = machine.SCRIPT_MANY.split("set -eu")[0]
-    assert "broken off" in header and "with the key in it: root removes it" in header
+    assert "broken off" in header and "six characters, root's alone, with the key in it: root removes it" in header
     made = on_windows(c)
     text = stages(made["text"], run=words.MANY_RUN)[1]
     for said, held_ in ((words.MANY_WINDOWS_LATER, ("installed to be enrolled later", "does not enrol it")),
