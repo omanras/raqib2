@@ -1,30 +1,29 @@
-# HANDOFF - P17.1  (a key for many machines, and the texts that carry it; ADR-0030, decisions 2-6; 2027-01-02)
+# HANDOFF - P17.1b  (a key for many machines: built, with its fetches; ADR-0030 Amendment A; 2027-01-02)
 
-Task: build ADR-0030 decisions 2 to 6: on the Enrolment page, "Add machines" for many machines by one
-key - Linux and Windows - with the ready texts an administrator or his tool runs, each said as not
-measured. The console logs in to no machine (decision 1).
+Task: build ADR-0030 decisions 2 to 6 as Amendment A rules them (A-1 to A-6): your own paper's proposal,
+with Q-1 (a), Q-2 and Q-3 taken as you would take them, and Q-4 to Q-6.
 
-Read first: docs/specs/ADR-0030-many-machines-by-one-key.md (whole); docs/DECISIONS.md D-25, D-26;
-raqib2/server/web.py `enrolment`, `guarded`, `machine_offered`, `machine_script`, `machine_download`,
-`windows_script`, `windows_download`; raqib2/server/machine.py `make`, `command`, `windows_script`;
-templates/enrolment.html; ADR-0029 Amendments I, J (the page's three steps) and X; ADR-0004 A-4.
+Read first: docs/specs/ADR-0030-many-machines-by-one-key.md Amendment A; your paper
+docs/review/2027-01-02-P17.1-questions.md; ADR-0007 A-7 and Amendment B.
+
 Scope: raqib2/server/web.py  raqib2/server/words.py  raqib2/server/machine.py
+       raqib2/server/store.py (`token_fetched` and its record line's count, alone)
        raqib2/server/templates/  raqib2/server/static/console.css  tests/
-       docs/review/2027-01-02-P17.1-questions.md
+       docs/review/2027-01-02-P17.1b-questions.md
 
 In order:
-1. Your paper first: where the second way stands in the page's steps; each field, its bounds and its
-   refusal's words; each text the page gives, whole; how long the script's fetch address is good and
-   where that is held; what each test stands on.
-2. Decision 2: the key. 3. Decision 3: Linux - the loop, the play. 4. Decision 4: Windows.
-5. Decisions 5, 6: the two warnings. 6. Tests: the bounds; a key for many enrols as many and no more;
-   the token in no text but where it is shown once; every text made for an address offered alone; each
-   shell text read by `sh -n`; rule 11; a GET writes nothing.
-Rules: no script in a page; store.py and api.py are not touched - no table, column or form; the token
-never on a command line in any text for Linux; nothing a request sent is written into a text but what
-is judged first (X); no verdict of calm. No existing test weakened or removed. No design answered
-locally. No real name, host or address (.example names, documentation addresses); no path of this
-machine. No exploit code or attack steps. Stop only programs you started, by their id; one gate at a
-time, never under nohup. Not pushed. Exit: tools/gate.sh green both ways, PostgreSQL in three parts
-(T-3), on the committed tree; results in the commit's body; T-2. ONE commit `landed: P17.1 ...` or
-`STOP: P17.1 ...`, the tree clean.
+1. A-1: the bound, and its tests at the edges. 2. Decision 2: the key, its act and its fields.
+3. Decision 3 and A-2, A-3: the Linux script made for many, the loop, the play.
+4. Decision 4 and A-2, A-3, A-4: the Windows script made for many; Group Policy; a management tool.
+5. Decisions 5, 6 and A-4: the warnings, what bounds a key, each line of what was not measured.
+6. A-6: the tests. Your new paper says what was built against the first one, and what differs.
+
+Rules: no script in a page; in store.py nothing but A-1 - no table, column or form; api.py is not
+touched; the scripts for ONE machine stay byte for byte, Linux's and Windows's, and a test holds it; the
+token never on a command line in any text for Linux; nothing a request sent is written into a text but
+what is judged first (X); rule 11; no verdict of calm. No existing test weakened or removed. No design
+answered locally. No real name, host or address (.example names, documentation addresses); no path of
+this machine. No exploit code or attack steps. Stop only programs you started, by their id; one gate
+at a time, never under nohup. Not pushed. Exit: tools/gate.sh green both ways, PostgreSQL in three
+parts (T-3), on the committed tree; results in the commit's body; T-2. ONE commit `landed: P17.1b ...`
+or `STOP: P17.1b ...`, the tree clean.

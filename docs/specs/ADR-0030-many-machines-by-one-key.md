@@ -89,3 +89,38 @@ root turns it on; never by itself; its own amendment, measured before it is rule
 Nothing of this record is measured yet. The field's word for P17.1, before it is called working: on the
 commander's machines, one key made for several, two machines enrolled by it from his own terminal with the loop,
 the count of the key's uses on the page, and the key withdrawn.
+
+## Amendment A - P17.1 stopped, rightly: the fetches of a key for many; what P17.1b builds (2027-01-02)
+
+The builder stopped before building, with a paper (docs/review/2027-01-02-P17.1-questions.md). ADR-0007 A-7
+bounds a token's fetches at five, whatever its uses (`FETCHES_MOST` and `token_fetched` in
+raqib2/server/store.py, asked by api.py), and each machine's script fetches the bundle by the token before it
+enrols: a key the page made for two hundred machines would have enrolled five at most. The builder measured it
+on the tree - two to five machines, then "fetches spent" - and on a copy with one line changed. The Table had
+read `token_add` and not this bound, and wrote in decision 2 that nothing of the store changes: its own error,
+of the kind AC-1 names, found before a line was built. Taken under D-17, the commander's to overrule:
+
+- A-1 (Q-1: the fetches of a key). A token's fetches are bounded at five for each enrolment it is good for. A
+  token for one machine keeps its five (ADR-0007 A-7 as it is); a key for a thousand may be fetched five
+  thousand times at most, each a line in the record as today, under the rate of a credential. In
+  raqib2/server/store.py `token_fetched` alone, with the count its record line says; no table, column or form;
+  api.py is not touched. Decision 2's sentence is corrected so: one read of the store's changes its bound.
+- A-2 (Q-2: many at the same moment). Machines that take a startup script start together, and the console
+  answers most of them that they are to wait. The script made for many waits the seconds the answer names and a
+  spread of its own choosing - so that they do not ask together again - and asks again, a bounded number of
+  times, saying each wait; after the last it says so and ends as refused. On Windows by the means its script
+  has, said as not measured. The script for one machine stays as it is, byte for byte.
+- A-3 (Q-3: the same script run again). A startup script runs at every start. The script made for many asks
+  first whether the agent is there; where it is, it says so and ends well, nothing fetched and no fetch of the
+  key spent. The play passes over such a machine. The script for one machine stays as it is.
+- A-4 (Q-4, Q-5, Q-6: as the builder would take them). The loop keeps a sudo that asks nothing, and the page
+  says whose login that needs; who has neither has the play. One line says what becomes of the texts when the
+  console is given another number or certificate while a key is good: they are refused by what they check - make
+  a new key and withdraw the old. The Windows script made for many says its own count and days.
+- A-5 (the texts). As the paper proposes them: the act and its fields, their bounds and the refusal's words; the
+  loop; the play; Group Policy; a management tool; the two warnings and what bounds a key; each way's own line
+  of what was not measured. The play is read once by a reader of YAML outside the gate and the paper says so; no
+  test rests on it.
+- A-6 (tests). As the paper lists, and: A-1 at its edges - a token of one use keeps five and not one more; of n
+  uses, five times n and not one more; a key for many enrols as many, each by the whole road, and no more. A-2
+  against a console that answers to wait and then gives: the waits bounded, and said. A-3.
