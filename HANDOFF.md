@@ -1,25 +1,30 @@
-# HANDOFF - none open  (0.37.0 on main: many machines by one key; 2027-01-02)
+# HANDOFF - P17.2  (a key for many machines: what the second review carried; ADR-0030 C-2 to C-4; 2027-01-02)
 
-Task: none on main. Do not build here.
+Task: build ADR-0030 Amendment C, C-2, C-3 and C-4, and nothing else. C-1 is NOT built here: whether the
+script asks the system if the service runs is measured on a real machine first (rule 7).
 
-Where things stand (docs/DECISIONS.md D-9 to D-26, T-1 to T-3; CHANGELOG.md says what each number measured):
-  - main is 0.37.0. ADR-0030 (D-26: the way the commander named for installing and controlling agents):
-    its decisions 1 to 6 are built - one key enrols many machines; the console logs in to none.
-  - NOT measured on any real machine: every text the page gives for many (the loop, the play, the
-    Windows script, Group Policy, a management tool). The field's word of ADR-0030 is owed.
-  - the gate is read on GitHub at every push to main: Linux whole, Windows in six parts, the rig in the
-    first. On the rig the PostgreSQL way is run in three parts (T-3).
-  - the refusal of an open on Linux (ADR-0027) is NOT merged: branch claude/P13.4, switch off, held for
-    the commander's word on ADR-0027 B-1 and B-2 and for his run of tests/measure_refusal.py.
-  - NOT known: why the commander's store of the form 8 was not moved (ADR-0028 F-4); why the tests T-2
-    names failed once each.
+Read first: docs/specs/ADR-0030-many-machines-by-one-key.md Amendment C (and B, for what stands);
+docs/review/2027-01-02-P17.1c.md (findings 2 to 6, each with file and line);
+packaging/linux/install-agent.sh, uninstall.sh, install-server.sh (read only: where the endpoint's
+bundle stands on the console's machine; what --later needs).
+Scope: raqib2/server/web.py  raqib2/server/words.py  raqib2/server/machine.py
+       raqib2/server/templates/  tests/  docs/review/2027-01-02-P17.2-questions.md
 
-Next, under D-17, in this order, each read before it is ruled (AC-1, AE-6):
-  1. ADR-0030 C-1 to C-4: what the second review carried.
-  2. ADR-0030 decision 7 (the group bound to a key), then 8 (managing from the console), 9, 10.
-  3. ADR-0029 AS-1 (the row's cell, the state's own class) and AS-2 (the protected places).
-  4. The words of what is kept and not yet so (AN-2, AQ-1, AQ-2); the old names outside the pages,
-     README's states and values; then what docs/ROADMAP.md still holds.
+In order:
+1. C-2: the play says a line of its own for a machine it passes over; the page speaks of a play
+   broken off as it speaks of the loop; the play's own words say where the console's address is read;
+   the loop's sentence of a machine not added is exact for each state.
+2. C-3: the advice for a machine that holds an agent's state alone - in the script made for many and
+   in the play: the way true whatever became of the credential first; keeping the enrolment with its
+   condition; where the endpoint's bundle comes from.
+3. C-4: a test holds that one machine's script address ends at its token's last second and at its
+   withdrawal; the test that takes either of two answers holds the one; the comment made true.
 
-Scope:
-  (none)
+Rules: store.py and api.py are not touched; the scripts for ONE machine stay byte for byte; the key
+never on a command line in any text for Linux; rule 4; rule 11; X; no verdict of calm; nothing said as
+measured that was not. No existing test weakened or removed (one that held what C changes is changed
+and named). No design answered locally. No real name, host or address (.example names, documentation
+addresses); no path of this machine. No exploit code or attack steps. Stop only programs you started,
+by their id; one gate at a time, never under nohup. Not pushed. Exit: tools/gate.sh green both ways,
+PostgreSQL in three parts (T-3), on the committed tree; results in the commit's body; T-2. ONE commit
+`landed: P17.2 ...` or `STOP: P17.2 ...`, the tree clean.
