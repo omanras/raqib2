@@ -3555,45 +3555,46 @@ class Console:
                     if system == machine.WINDOWS_SYSTEM:   # ADR-0010 F-2: the script carries the token
                         script = self.windows_script(address, "%s.%s" % (seat.tenant, secret), many)
                     else:
-                        script = self.machine_script(address)
+                        script = self.machine_script(address, many=many is not None)
                 except machine.Refused as exc:
                     message, tone, status = getattr(words, exc.args[0]), "alarm", 400
                 else:
                     digest, fetch = store.digest_of(secret), None
-                    if system == "linux":   # A-6: the address of the script, good for the token's hour - or its days
+                    if system == "linux" and many is None:   # A-6: the address of the script, good for the token's hour
                         fetch = secrets.token_urlsafe(TOKEN_BYTES)
                     uses, hours, entry, message, needs = (
                         1, MACHINE_HOURS, words.record_machine_token(digest[:MARK], system, address),
                         words.MACHINE_MADE, words.stage_needs) if many is None else (
                         many[0], many[1] * 24, words.record_many_token(digest[:MARK], system, address, *many),
                         words.many_made(*many), words.many_needs)
-                    self.store.token_add(seat.tenant, digest, written(t + hours * 3600), uses, at,
-                                         (seat.account, entry), address=address,
+                    # ADR-0030 B-3: a key for many Linux machines keeps no address and no fetch key, as a token made
+                    # by hand: nothing of it answers for the script, and it is no Windows one (an address, no fetch key)
+                    self.store.token_add(seat.tenant, digest, written(t + hours * 3600), uses, at, (seat.account, entry),
+                                         address=address if fetch or system == machine.WINDOWS_SYSTEM else None,
                                          fetch=store.digest_of(fetch) if fetch else None)
                     made = "%s.%s" % (seat.tenant, secret)
                     machine_made = {"system": system, "script": script, "address": address, "many": many,
                                     "needs": needs(system, address, self.listen[1]),
                                     "digest": hashlib.sha256(script.encode("ascii")).hexdigest()}
-                    if fetch is None:   # ADR-0010 F-2: Windows - no one-line command (not measured)
+                    if system == machine.WINDOWS_SYSTEM:   # ADR-0010 F-2: no one-line command (not measured)
                         machine_made["checks"] = words.windows_checks(machine.colons(self.facts["fingerprint"]),
                                                                       self.windows["digest"],
                                                                       machine.way_of(self.facts))
                     else:
                         machine_made.update({
-                            "command": machine.command(address, self.listen[1], self.facts, script,
-                                                       "%s.%s" % (seat.tenant, fetch)),
                             "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode({"address": address}),
                             "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
                                                            self.bundle["digest"], machine.way_of(self.facts))})
-                    if many is not None and fetch is None:   # ADR-0030 decision 4: what a management tool runs
-                        machine_made["tool"] = machine.TOOL
-                    elif many is not None:   # decision 3: the script made for many, and what carries it; the one
-                        # command, and the address it fetches from, are one machine's as before (api.py serves it)
-                        script = self.machine_script(address, many=True)
-                        machine_made.update({
-                            "digest": hashlib.sha256(script.encode("ascii")).hexdigest(),
-                            "download": "%s&many=1" % machine_made["download"],
-                            "loop": machine.loop(script), "play": machine.PLAY})
+                    if fetch is not None:   # one Linux machine's: A-6
+                        machine_made["command"] = machine.command(address, self.listen[1], self.facts, script,
+                                                                  "%s.%s" % (seat.tenant, fetch))
+                    if many is not None:   # ADR-0030 B-2: what becomes of the texts, by this system and this trust
+                        machine_made["renewed"] = words.many_renewed(system, machine.way_of(self.facts))
+                        if system == machine.WINDOWS_SYSTEM:   # decision 4: what a management tool runs
+                            machine_made["tool"] = machine.TOOL
+                        else:   # decision 3: what carries the script made for many
+                            machine_made.update({"download": "%s&many=1" % machine_made["download"],
+                                                 "loop": machine.loop(script), "play": machine.PLAY})
             elif act == "withdraw":
                 digest = field(form, "token", store.DIGEST)
                 try:
@@ -3753,13 +3754,14 @@ class Console:
         decision 3) the one made for many. Neither holds a token."""
         if seat.role not in CAN["token_add"]:
             raise HTTPException(403)
+        many = request.query_params.get("many") == "1"
         try:
-            script = self.machine_script(request.query_params.get("address", "")[:store.NAME],
-                                         many=request.query_params.get("many") == "1")
+            script = self.machine_script(request.query_params.get("address", "")[:store.NAME], many=many)
         except machine.Refused:
             raise HTTPException(404) from None
         return Response(script.encode("ascii"), media_type="text/x-shellscript; charset=us-ascii", headers={
-            "content-disposition": "attachment; filename=%s" % machine.SCRIPT_NAME})
+            "content-disposition": "attachment; filename=%s" % (   # ADR-0030 B-6: a name of its own
+                machine.MANY_NAME if many else machine.SCRIPT_NAME)})
 
     def windows_script(self, address, token, many=None):
         """ADR-0010 F-2: the script for a Windows machine to reach this console at an address its certificate names
@@ -3800,14 +3802,15 @@ class Console:
         if held is None or held["address"] != address:
             raise HTTPException(404)
         try:
-            script = self.windows_script(address, "%s.%s" % (seat.tenant, secret),
-                                         self.made_for_many(seat, held["digest"], now()))
+            many = self.made_for_many(seat, held["digest"], now())
+            script = self.windows_script(address, "%s.%s" % (seat.tenant, secret), many)
         except machine.Refused:
             raise HTTPException(404) from None
         self.store.record_add(seat.tenant, seat.account, words.record_windows_script_given(held["digest"][:MARK],
                                                                                           address), now())
         return Response(script.encode("ascii"), media_type="application/octet-stream", headers={
-            "content-disposition": 'attachment; filename="%s"' % machine.WINDOWS_SCRIPT_NAME})
+            "content-disposition": 'attachment; filename="%s"' % (
+                machine.WINDOWS_SCRIPT_NAME if many is None else machine.WINDOWS_MANY_NAME)})
 
 
     def record(self, request, form, seat):

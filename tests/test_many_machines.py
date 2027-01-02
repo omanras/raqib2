@@ -4,7 +4,11 @@ RAQIB2_TEST_DATABASES names; the key's fields and their refusals; each machine's
 bundle, its enrolment - past five of them; where the key stands and where it does not; the scripts for one machine,
 byte for byte as they were; the script made for many on Windows, read and not run. What a shell runs - the script
 made for many on Linux, and the loop - is run in tests/test_install_linux.py. No text here was run over SSH, by
-Ansible or on Windows: the page says so, each in its own line."""
+Ansible or on Windows: the page says so, each in its own line.
+
+Amendment B (P17.1c): what "the agent is there" means to the play, by its text and its conditions judged here; what
+becomes of the texts where the certificate is renewed; no address of the script answers to a key for many; the act's
+own fresh sign-in, by what the console answers."""
 
 import hashlib
 import html
@@ -45,13 +49,20 @@ def boxes(text):
 
 
 def linux(c, **data):
-    """A key for many Linux machines: {text: the page, key, loop, play, command}."""
+    """A key for many Linux machines: {text: the page, key, loop, play} - and no other text to run (B-3)."""
     got = ask(c, **data)
     assert got.status_code == 200, got.text
     (key,) = re.findall(r'<p class="notice calm" role="status"><code class="mono">([^<]+)</code></p>', got.text)
     assert KEY.fullmatch(key)
-    loop, play, command = boxes(got.text)
-    return {"text": got.text, "key": key, "loop": loop, "play": play, "command": command}
+    loop, play = boxes(got.text)
+    return {"text": got.text, "key": key, "loop": loop, "play": play}
+
+
+def given_many(c, address="console.example"):
+    """The script made for many, as the page's link gives it."""
+    got = c.get("/enrolment/add-machine.sh", params={"address": address, "many": "1"})
+    assert got.status_code == 200
+    return got
 
 
 def on_windows(c, **data):
@@ -205,7 +216,9 @@ def test_an_address_by_number_is_taken_for_linux_and_refused_in_its_words_for_wi
     from test_windows_console import signed_in_console
     s, c = signed_in_console(tmp_path, made_certificate(OFFERED[:1], OFFERED[1:]))   # G-5
     try:
-        assert "'192.0.2.10',8443" in linux(c, address="192.0.2.10")["command"]
+        text = linux(c, address="192.0.2.10")["text"]
+        assert 'href="/enrolment/add-machine.sh?address=192.0.2.10&amp;many=1"' in text
+        assert "SERVER='https://192.0.2.10:8443'" in given_many(c, "192.0.2.10").text
         got = ask(c, "windows", address="192.0.2.10")
         assert got.status_code == 400 and words.WINDOWS_BY_NUMBER in html.unescape(got.text)
         assert len(s.tokens(s.tenant_named("Alpha organisation"))) == 1
@@ -223,12 +236,8 @@ def test_a_key_for_seven_enrols_seven_each_by_its_own_fetches_and_the_eighth_is_
     bearer = {"authorization": "Bearer " + made["key"]}
 
     def road(n):
-        """One machine's: (the script fetched, where it is; the bundle; the enrolment)."""
-        answers = []
-        if system == "linux":   # by the one command, its address the key's own
-            (path,) = re.findall(r"'(/api/v1/script/[^']+)'", made["command"])
-            answers.append(api.get(path).status_code)
-        answers.append(api.get("/api/v1/bundle", params={"system": system}, headers=bearer).status_code)
+        """One machine's, by what its script asks: (the bundle; the enrolment)."""
+        answers = [api.get("/api/v1/bundle", params={"system": system}, headers=bearer).status_code]
         answers.append(api.post("/api/v1/enrol", json={
             "token": made["key"], "name": "m-%d.example" % n, "system": system, "engine": "0.19.0"}).status_code)
         return set(answers)
@@ -238,8 +247,7 @@ def test_a_key_for_seven_enrols_seven_each_by_its_own_fetches_and_the_eighth_is_
     (name,) = {line["what"].rpartition(" ")[2] for line in s.record(tenant) if "endpoint enrolled" in line["what"]}
     assert name.startswith(s.tokens(tenant)[0]["digest"][:web.MARK])   # each enrolment's line names the key
     fetches = [line["what"] for line in s.record(tenant) if "fetched" in line["what"]]
-    assert len(fetches) == (14 if system == "linux" else 7) and fetches[-1].endswith(
-        "(%d of 35)" % len(fetches))
+    assert len(fetches) == 7 and fetches[-1].endswith("(7 of 35)")
     assert words.token_left(0, 7) in by_hand(c.get("/enrolment").text)[1]
 
 
@@ -275,8 +283,11 @@ def test_for_linux_the_key_is_on_the_page_once_and_in_no_text_and_each_text_is_a
     made = linux(c)
     assert made["text"].count(made["key"]) == 1 and made["text"].count(made["key"].split(".")[1]) == 1
     _one, two, _three = stages(made["text"], run=words.MANY_RUN)
-    given = c.get("/enrolment/add-machine.sh", params={"address": "console.example", "many": "1"})
+    given = given_many(c)
     script = given.text
+    assert given.headers["content-disposition"] == "attachment; filename=%s" % machine.MANY_NAME   # B-6
+    assert c.get("/enrolment/add-machine.sh", params={"address": "console.example"}).headers[
+        "content-disposition"] == "attachment; filename=%s" % machine.SCRIPT_NAME
     digest = hashlib.sha256(given.content).hexdigest()
     assert 'href="/enrolment/add-machine.sh?address=console.example&many=1" download' in two
     assert made["loop"] == machine.LOOP.replace("@@DIGEST@@", digest) and made["play"] == machine.PLAY
@@ -284,34 +295,109 @@ def test_for_linux_the_key_is_on_the_page_once_and_in_no_text_and_each_text_is_a
     facts = machine.certificate_facts(reachable["cert"])
     bundle_ = machine.endpoint_bundle(str(reachable["bundles"]))
     assert script == machine.make("console.example", 8443, facts, bundle_, many=True)
-    # the command is one machine's own: what its address gives is the script for one, by the digest in it
-    (path,) = re.findall(r"'(/api/v1/script/[^']+)'", made["command"])
-    one = TestClient(reachable["app"], base_url=CONSOLE).get(path).text
-    assert one == machine.make("console.example", 8443, facts, bundle_) != script
-    assert hashlib.sha256(one.encode("ascii")).hexdigest() in made["command"]
-    for text in (script, made["loop"], made["play"], made["command"], one):
+    for text in (script, made["loop"], made["play"]):
         assert made["key"].split(".")[1] not in text
+        assert machine.SCRIPT_NAME not in text   # B-6: each names the script made for many by its own name
+    assert made["loop"].count(machine.MANY_NAME) == 2 and "src: %s\n" % machine.MANY_NAME in made["play"]
+    assert "as %s." % machine.MANY_NAME in two and machine.SCRIPT_NAME not in two
     for text in (made["loop"], made["play"]):   # the key by its file alone, never as an argument of its own
         assert "--token-file" in text and not re.search(r"--token[ =\"]", text)
 
 
-def test_the_loop_and_the_play_hold_no_value_but_the_digest_and_name_what_the_install_writes():
+def test_the_loop_holds_no_value_but_the_digest_and_the_script_and_the_play_ask_for_what_the_install_writes():
     digests = [hashlib.sha256(text.encode("ascii")).hexdigest() for text in ("one", "another")]
     one, another = machine.loop("one"), machine.loop("another")
     assert one.replace(digests[0], "") == another.replace(digests[1], "") and digests[0] in one
     with open(os.path.join(ROOT, "packaging", "linux", "install-agent.sh"), encoding="utf-8") as handle:
         install = handle.read()
-    state = "/var/lib/raqib2-agent/" + agent.STATE
-    assert 'home="$r/var/lib/raqib2-agent"' in install and "$home/%s" % agent.STATE in install
-    assert "creates: %s\n" % state in machine.PLAY and '[ -e "$r%s" ]' % state in machine.SCRIPT_MANY
+    assert machine.STATE_FILE == "/var/lib/raqib2-agent/" + agent.STATE and "$home/%s" % agent.STATE in install
+    assert 'home="$r/var/lib/raqib2-agent"' in install and 'unit="$r%s"' % machine.UNIT_FILE in install
+    for name, path in (("state", machine.STATE_FILE), ("unit", machine.UNIT_FILE)):
+        assert '    %s="$r%s"\n' % (name, path) in machine.SCRIPT_MANY and "path: %s\n" % path in machine.PLAY
     assert "sudo -n " in machine.LOOP and "throttle: 1" in machine.PLAY and "no_log: true" in machine.PLAY
+
+
+def tasks(play):
+    """The play's tasks, each by its name: {name: (how deep it stands, its own lines)}, in their order. Its text is
+    read by its indents alone: no reader of YAML is the tests' to rest on (A-5)."""
+    found, name = {}, None
+    for line in play.split("  tasks:\n")[1].splitlines():
+        at = re.match(r"( *)- name: (.*)", line)
+        if at:
+            name = at.group(2)
+            assert name not in found, name
+            found[name] = (len(at.group(1)), [])
+        elif name is not None:
+            found[name][1].append(line)
+    return found
+
+
+def done_by(play, state, unit):
+    """What the play does on a machine whose agent's state and service's unit stand or not: the tasks that are run -
+    each one's `when` judged, and a block's for what stands in it - to the first that fails."""
+    done, blocks = [], []
+    for name, (deep, lines) in tasks(play).items():
+        while blocks and blocks[-1][0] >= deep:
+            blocks.pop()
+        own = [line.strip()[6:] for line in lines if line.startswith(" " * (deep + 2) + "when: ")]
+        assert len(own) < 2
+        stand = {"raqib2_state.stat.exists": state, "raqib2_unit.stat.exists": unit, "place.path is defined": True}
+        runs = all(stand[term[4:]] is False if term.startswith("not ") else stand[term] is True
+                   for one in own for term in one.split(" and ")) and all(good for _deep, good in blocks)
+        if " " * (deep + 2) + "block:" in lines:
+            blocks.append((deep, runs))
+            continue
+        if runs:
+            done.append(name)
+            if any("ansible.builtin.fail:" in line for line in lines):
+                break
+    return done
+
+
+def test_the_play_passes_over_a_machine_that_has_the_agent_fails_where_half_of_it_stands_and_puts_no_key_on_either():
+    """B-1, the play's text: its own two questions first, and each of the states by its conditions."""
+    play = machine.PLAY
+    names = list(tasks(play))
+    asked, rest = names[:2], names[5:]
+    assert [deep for deep, _lines in tasks(play).values()] == [4] * 5 + [8] * 5
+    for name, register, path in zip(asked, ("raqib2_state", "raqib2_unit"), (machine.STATE_FILE, machine.UNIT_FILE)):
+        assert tasks(play)[name][1] == ["      ansible.builtin.stat:", "        path: " + path,
+                                        "      register: " + register]
+    assert done_by(play, True, True) == asked   # there: passed over, and nothing was put on it
+    for state, unit, words_, alone in (
+            (True, False, names[2], machine.STATE_ALONE),
+            (False, True, names[3], machine.UNIT_ALONE + " - and --ca /etc/raqib2/agent-ca.pem where that file is "
+                                                         "there")):
+        assert done_by(play, state, unit) == asked + [words_]   # failed there, and not passed over
+        (said,) = [line for line in tasks(play)[words_][1] if "msg: " in line]
+        assert words_.endswith("NOT added") and said.strip().startswith('msg: "NOT added - ')
+        assert said.endswith(alone.replace("@@URL@@", "URL") + '"') and said.count('"') == 2 and "{{" not in said
+    assert done_by(play, False, False) == asked + rest   # neither: added
+    block = tasks(play)[names[4]][1]   # by its own condition too, whatever became of the two before it
+    assert block[:2] == ["      when: not raqib2_state.stat.exists and not raqib2_unit.stat.exists", "      block:"]
+    key = play.index("raqib2-token")
+    assert play.count("raqib2-token") == 1 and key > max(play.index(name) for name in names[:5])
+    assert "creates:" not in play and "@@" not in play and "ignore_errors" not in play and "failed_when" not in play
+
+
+def test_what_to_run_where_half_of_the_agent_stands_is_in_the_bundle_and_is_what_the_install_itself_says():
+    with open(os.path.join(ROOT, "packaging", "linux", "install-agent.sh"), encoding="utf-8") as handle:
+        install = handle.read()
+    from raqib2 import bundle
+    for script in ("install-agent.sh", "uninstall.sh"):
+        assert script in machine.STATE_ALONE and script in bundle.AGENT_SCRIPTS
+    assert "install with --later to keep its enrolment, or remove it first (uninstall.sh agent --purge)" in install
+    command = machine.UNIT_ALONE.split("the key in FILE: ")[1].replace("@@URL@@", "$server")
+    assert "  %s$ca_args" % command in install   # the command the install prints for an agent installed to wait
+    for text in (machine.STATE_ALONE, machine.UNIT_ALONE):   # held between double quotes in the script and the play
+        assert not set(text) & set("\"'$`\\{}") - {"'"} and "--token " not in text
 
 
 def test_each_way_says_in_its_own_line_what_was_not_measured_and_both_warnings_and_what_bounds_a_key_stand(windows):
     c = windows["client"]
     for text, warns, ways, other in (
             (linux(c)["text"], words.MANY_FILE_WARNS, [words.MANY_LOOP_MEASURED, words.MANY_PLAY_MEASURED],
-             words.MANY_SCRIPT_WARNS),
+             words.MANY_SCRIPT_WARNS),   # MANY_LOOP_MEASURED: with its connection cut in the middle too (B-4)
             (on_windows(c)["text"], words.MANY_SCRIPT_WARNS,
              [words.MANY_WINDOWS_MEASURED, words.MANY_POLICY_MEASURED, words.MANY_TOOL_MEASURED],
              words.MANY_FILE_WARNS)):
@@ -319,47 +405,131 @@ def test_each_way_says_in_its_own_line_what_was_not_measured_and_both_warnings_a
         assert re.findall(r'<p class="unmeasured">(.*?)</p>', two) == ways
         assert all(line.startswith("Not measured: ") for line in ways)
         assert '<p class="notice" role="note">%s</p>' % warns in two and other not in two
-        assert words.MANY_BOUNDED_SAYS in two and words.MANY_RENEWED in two and 'href="#tokens"' in two
+        assert words.MANY_BOUNDED_SAYS in two and 'href="#tokens"' in two
         assert "<script" not in text and " style=" not in text
         opened, rest = by_hand(text)   # what is left of the key, and its withdrawal, in sight
         assert opened and words.token_left(12, 12) in rest and words.WITHDRAW in rest
-    assert words.MANY_LOOP_SUDO in stages(linux(c)["text"], run=words.MANY_RUN)[1]
 
 
-# --- how long the fetch address is good, and what becomes of the texts ---
+def test_the_five_things_are_said_plainly_on_the_page_and_in_the_scripts_own_words(windows):
+    """B-4, and B-6's line of the waits' length."""
+    c = windows["client"]
+    text = stages(linux(c)["text"], run=words.MANY_RUN)[1]
+    for said, held_ in ((words.MANY_THERE, ("its state and its service, both", "without the other", "NOT added")),
+                        (words.MANY_LOOP_SUDO, ("root's too: each machine needs the program sudo",)),
+                        (words.MANY_LOOP_BROKEN, ("connection cut", "may leave the key", "/root/raqib2-add.",
+                                                  "/var/tmp/raqib2-add-machine.")),
+                        (words.MANY_LOOP_MEASURED, ("nor with its connection cut in the middle",)),
+                        (words.MANY_PLAY_SAYS, ("no key is put on it;", "fails", "no key is put on it either")),
+                        (words.MANY_PLAY_CARRIES, ("the key may pass through a folder of the login's",)),
+                        (words.MANY_PLAY_MEASURED, ("how Ansible carries the key's file was not looked at",))):
+        assert text.count(said) == 1 and not [one for one in held_ if one not in said], said
+    assert "mktemp -d /root/raqib2-add.XXXXXX" in machine.LOOP   # the folders the page names are the texts' own
+    assert '"$r/var/tmp/raqib2-add-machine.XXXXXX"' in machine.SCRIPT_MANY
+    header = machine.SCRIPT_MANY.split("set -eu")[0]
+    assert "broken off" in header and "with the key in it: root removes it" in header
+    made = on_windows(c)
+    text = stages(made["text"], run=words.MANY_RUN)[1]
+    for said, held_ in ((words.MANY_WINDOWS_LATER, ("installed to be enrolled later", "does not enrol it")),
+                        (words.MANY_WINDOWS_BROKEN, ("may leave the key", "Raqib2-add-machine- and a number")),
+                        (words.MANY_TOOL_NOUGHT, ("0 says one of two things", "enrolled or not")),
+                        (words.MANY_WINDOWS_MEASURED, ("ten minutes", "from memory, neither read nor measured")),
+                        (words.MANY_WINDOWS_ONE + " " + words.MACHINE_WINDOWS_MEASURED, (
+                            "on loopback", "Windows 10 and 11", "a console over a network"))):   # said whole
+        assert text.count(said) == 1 and not [one for one in held_ if one not in said], said
+    script = " ".join(line[4:] if line.startswith("rem ") else line for line in made["script"].splitlines())
+    for said in ("An agent installed to be enrolled later has that service: it is not enrolled by this script",
+                 "the number 0 says that the agent was installed and enrolled now - or that its service was there "
+                 "already - enrolled or not",
+                 "whether it is enrolled or runs is not said here: an agent installed to be enrolled later is not "
+                 "enrolled by this script", "leaves that folder there with the key in it: an administrator removes it"):
+        assert said in script, said
 
-def test_the_command_s_address_is_good_to_the_key_s_last_second_and_not_once_it_ended_or_is_withdrawn(reachable):
-    s, tenant, c, clock_ = (reachable[k] for k in ("store", "tenant", "client", "clock"))
-    api = TestClient(reachable["app"], base_url=CONSOLE)
-    (path,) = re.findall(r"'(/api/v1/script/[^']+)'", linux(c, days="2")["command"])
-    clock_.t += 2 * 86400 - 1
-    assert api.get(path).status_code == 200
-    clock_.t += 1
-    assert api.get(path).status_code == 401
-    clock_.t += web.SOURCE_WAIT_MOST
-    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
-    (path,) = re.findall(r"'(/api/v1/script/[^']+)'", linux(c)["command"])
-    s.token_withdraw(tenant, s.tokens(tenant)[0]["digest"], web.now(), ("alpha-admin", "withdrawn"))
-    assert api.get(path).status_code == 401
+
+# --- B-3: no address of the script, and what becomes of the texts ---
+
+def test_no_address_of_the_script_is_shown_for_a_key_for_many_and_none_answers_while_one_machine_s_does(
+        windows, monkeypatch):
+    s, tenant, c = windows["store"], windows["tenant"], windows["client"]
+    kept = []
+    real = store.Store.token_add
+    monkeypatch.setattr(store.Store, "token_add", lambda self, *given, **named: kept.append(named) or real(
+        self, *given, **named))
+    for make, address in ((linux, None), (on_windows, "console.example")):
+        made = make(c)
+        assert "/api/v1/script" not in html.unescape(made["text"]) and "sudo python3" not in made["text"]
+        assert kept[-1] == {"address": address, "fetch": None}   # nothing is kept that could answer for the script
+        api = TestClient(windows["app"], base_url=CONSOLE)
+        digest = s.tokens(tenant)[0]["digest"]
+        for key in (made["key"], "%s.%s" % (tenant, digest), "%s.%s" % (tenant, "A" * 43)):
+            got = api.get("/api/v1/script/" + key)
+            assert got.status_code in (401, 429) and "FINGERPRINT" not in got.text
+        assert s.machine_token(tenant, digest, web.now()) is None
+    linux_key = linux(c)   # no key for Linux is taken for a Windows one: its script is given to nobody
+    form = form_of(c.get("/enrolment"))
+    assert c.post("/enrolment/add-machine.cmd", data={"form": form, "token": linux_key["key"],
+                                                      "address": "console.example"}).status_code == 404
+    from test_windows_console import ask as one
+    (path,) = re.findall(r"'(/api/v1/script/[^']+)'", html.unescape(one(c, system="linux").text))
+    got = TestClient(windows["app"], base_url=CONSOLE).get(path)   # one machine's own way, as it was
+    assert got.status_code in (200, 429) and kept[-1]["address"] == "console.example" and kept[-1]["fetch"]
 
 
-def test_a_console_given_another_bundle_or_certificate_gives_no_script_the_texts_before_take(reachable):
-    """A-4 (Q-5), which the page says in one line: they are refused by what they check."""
+def test_a_console_given_another_bundle_or_certificate_gives_no_script_the_linux_texts_before_take(reachable):
+    """B-2, for Linux: they are refused by what they check, whatever the trust - each script holds the digest of the
+    bundle and the fingerprint of the certificate, and the loop the digest of the script."""
     s, tmp, c = reachable["store"], reachable["tmp"], reachable["client"]
     made = linux(c)
-    (path,) = re.findall(r"'(/api/v1/script/[^']+)'", made["command"])
+    before = given_many(c).text
+    for way in ("self", "store", "authority"):
+        assert words.many_renewed("linux", way) == words.many_renewed("linux", "self")
+    assert words.many_renewed("linux", "self") in stages(made["text"], run=words.MANY_RUN)[1]
+    assert 'if said != pin:\n' in machine.FETCH_MANY and 'if hashed.hexdigest() != digest:\n' in machine.FETCH_MANY
     name = machine.bundle_name() + ".tar"
     (reachable["bundles"] / name).write_bytes(b"another bundle of this number")
     (reachable["bundles"] / (name + ".sha256")).write_text("%s  %s\n" % (
         hashlib.sha256(b"another bundle of this number").hexdigest(), name))
     for pem in (None, made_certificate(["console.example"], [])):
         after = TestClient(console_of(s, tmp, pem=pem), base_url=CONSOLE, follow_redirects=False)
-        got = after.get(path)
-        assert got.status_code == 200
-        assert hashlib.sha256(got.content).hexdigest() not in made["command"]
         assert sign_in(after, "Alpha organisation", "alpha-admin").status_code == 303
-        many = after.get("/enrolment/add-machine.sh", params={"address": "console.example", "many": "1"}).content
-        assert hashlib.sha256(many).hexdigest() not in made["loop"]
+        many = given_many(after)
+        assert hashlib.sha256(many.content).hexdigest() not in made["loop"]
+        for name_, same in (("DIGEST", False), ("FINGERPRINT", pem is None)):
+            (one,), (other,) = [re.findall(r"^%s='([0-9a-f]{64})'$" % name_, text, re.M) for text in (before, many.text)]
+            assert (one == other) is same, name_
+
+
+@pytest.mark.parametrize("way, goes_on", [("self", False), ("authority", True), ("store", True)])
+def test_what_the_page_says_of_a_renewed_certificate_is_so_of_the_windows_script_by_each_trust(
+        windows, way, goes_on):
+    """B-2: the script under the certificate as it was, and under another of the same names - its own, or one its
+    authority renewed. What a line of it does, a `rem` left out, is the same where the page says it goes on working."""
+    s, tmp = windows["store"], windows["tmp"]
+    signed = {} if way == "self" else {"issuer": "authority.example"}
+    authority = made_certificate(["authority.example"], [])
+    bundle_, scripts, prints = machine.windows_bundle(str(windows["bundles"]))["digest"], [], set()
+    for number, names in (("first", ["console.example"]), ("renewed", ["console.example", "renewed.example"])):
+        folder = tmp / number
+        folder.mkdir()
+        application = console_of(s, folder, pem=made_certificate(names, [], **signed),
+                                 bundles=str(windows["bundles"]))
+        if way == "authority":
+            application.console.facts.update(way="authority", authority=authority)
+        c = TestClient(application, base_url=CONSOLE, follow_redirects=False)
+        assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+        made = on_windows(c)
+        two = stages(made["text"], run=words.MANY_RUN)[1]
+        said = words.many_renewed("windows", way)
+        assert two.count(said) == 1 and ("goes on working" in said) is goes_on
+        assert "another number's bundle" in said and "refused by what it checks" in said
+        scripts.append([line.replace(made["key"], "KEY") for line in made["script"].splitlines()
+                        if not line.startswith("rem ")])
+        prints.add(application.console.facts["fingerprint"])
+        assert not [one for one in prints if one in "\n".join(scripts[-1])]   # of no line that does anything
+        assert [line for line in scripts[-1] if 'findstr.exe" /i /x /c:"%s"' % bundle_ in line]   # the bundle's is
+    assert len(prints) == 2 and (scripts[0] == scripts[1]) is goes_on   # two certificates, truly
+    assert len({words.many_renewed("windows", one) for one in ("self", "authority", "store")}) == 3
+
 
 
 def test_reading_the_page_and_the_script_made_for_many_writes_nothing(windows):
@@ -378,10 +548,15 @@ def test_reading_the_page_and_the_script_made_for_many_writes_nothing(windows):
 @pytest.mark.parametrize("pem, linux_digest, windows_digest", [
     (SELF, "ad58cf7716eb694a5c82a17cb04176d674e7ba0a0ff8afc3a1e2296a145e56c0", FIXED_DIGEST),
     (LEAF, "2a2e76226cb507c327b2932302225a65fbd7ab992e6ad94caf4f85cd0be11f3a",
-     "81bcac7c21a0d419ce7d9166668b26ec7c3bdd4dbc2151f0b2a255e4343dabba")], ids=["self", "store"])
+     "81bcac7c21a0d419ce7d9166668b26ec7c3bdd4dbc2151f0b2a255e4343dabba"),
+    (None, "c0b9491003967e515a7bbf8d3de7979ee1988ca16e26c597bd36e6f0e34f0b65",
+     "a1c54d0921ed7ccdd4e145995f44fca7075e3bd98264f95886c1879787e5fb10")], ids=["self", "store", "authority"])
 def test_the_scripts_for_one_machine_are_byte_for_byte_what_0_36_0_makes(tmp_path, pem, linux_digest, windows_digest):
-    """The digests were taken from the code of 0.36.0, before any of this was written."""
-    facts = dict(facts_of(tmp_path, pem), names=["console.example"])
+    """The digests were taken from the code of 0.36.0, before any of this was written; the third, of the trust in an
+    organisation's own authority (B-5)."""
+    facts = dict(facts_of(tmp_path, pem or LEAF), names=["console.example"])
+    if pem is None:
+        facts.update(way="authority", authority=SELF)
     bundle_ = {"name": machine.bundle_name(VERSION), "digest": "ab" * 32, "data": b"x" * 10}
     one = machine.make("console.example", 8443, facts, bundle_, version=VERSION)
     many = machine.make("console.example", 8443, facts, bundle_, version=VERSION, many=True)
@@ -426,6 +601,7 @@ def test_the_windows_script_made_for_many_says_its_own_count_and_days_and_never_
         script = fixed(tmp_path, many=given)
         assert script.count("good for %s" % wanted) == 2
         assert "one use" not in script and "one hour" not in script and "@@" not in script
+        assert machine.WINDOWS_SCRIPT_NAME not in script and "rem raqib2-add-many.cmd - made by" in script   # B-6
     for given in ((0, 7), (1001, 7), (200, 0), (200, 31), ("200", 7)):
         assert refused(tmp_path, many=given) == "MANY_BOUNDS"
 
@@ -457,14 +633,16 @@ def test_the_windows_script_made_for_many_is_given_as_a_file_of_the_same_bytes_w
                                     made["key"], many=(2, 3))
     assert made["script"].replace("\r\n", "\n") == script.replace("\r\n", "\n")
     assert made["text"].count(made["key"].split(".")[1]) == 3   # in the script's two lines and the button's form
-    assert made["tool"] == "%SystemRoot%\\System32\\cmd.exe /d /c raqib2-add-machine.cmd\n" == machine.TOOL
-    assert words.windows_digest(hashlib.sha256(script.encode("ascii")).hexdigest()) in html.unescape(made["text"])
+    assert made["tool"] == "%SystemRoot%\\System32\\cmd.exe /d /c raqib2-add-many.cmd\n" == machine.TOOL
+    assert words.many_windows_digest(hashlib.sha256(script.encode("ascii")).hexdigest()) in html.unescape(made["text"])
     digest = s.tokens(tenant)[0]["digest"]
     clock.t += 1
     on_windows(c), linux(c)   # others made after it, which the store gives before it, read one at a time
     monkeypatch.setattr(store, "BATCH", 1)
     given = download(c, made["got"])
     assert given.status_code == 200 and given.content == script.encode("ascii")
+    assert given.headers["content-disposition"] == 'attachment; filename="raqib2-add-many.cmd"'   # B-6
+    assert machine.WINDOWS_SCRIPT_NAME not in html.unescape(made["text"]).split(words.MANY_WINDOWS_ONE)[0]
     assert s.record(tenant, newest=True, limit=1)[0]["what"] == words.record_windows_script_given(
         digest[:web.MARK], "console.example")
     api = TestClient(windows["app"], base_url=CONSOLE)
@@ -481,3 +659,4 @@ def test_one_machine_s_windows_script_is_still_given_as_one_machine_s(windows):
     given = download(windows["client"], got)
     assert given.status_code == 200 and b"good for one use and one hour" in given.content
     assert b"sc.exe" not in given.content and b"--retry" not in given.content
+    assert given.headers["content-disposition"] == 'attachment; filename="raqib2-add-machine.cmd"'

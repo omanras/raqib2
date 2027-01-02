@@ -1456,7 +1456,7 @@ def test_the_script_holds_the_words_of_a_token_file_not_root_s(lab):
 # --- ADR-0030: the script made for many, and the loop that carries it ---
 
 def many_script(lab):
-    path = lab.tmp / "raqib2-add-machine.sh"
+    path = lab.tmp / lab.machine.MANY_NAME
     path.write_text(lab.machine.make("console.example", 8443, lab.facts, lab.bundle, many=True))
     return path
 
@@ -1543,25 +1543,94 @@ def test_a_key_not_good_and_another_console_are_refused_at_the_first_asking(lab)
     assert slept(lab) == [] and lab.lines("waited") == []   # nothing was asked of it
 
 
-def test_where_the_agent_is_there_already_the_script_made_for_many_says_so_ends_well_and_fetches_nothing(lab):
+def stands(root, *what):
+    """What the agent's install leaves under a root: its state, its service's unit."""
+    from raqib2.server import machine
+    for name, path in (("state", machine.STATE_FILE), ("unit", machine.UNIT_FILE)):
+        place = root / path.lstrip("/")
+        if name in what:
+            place.parent.mkdir(parents=True, exist_ok=True)
+            place.write_text("{}")
+        elif place.exists():
+            place.unlink()
+
+
+def nothing_fetched(lab):
     from raqib2.server import store
-    home = lab.root / "var" / "lib" / "raqib2-agent"
-    home.mkdir(parents=True)
-    (home / agent.STATE).write_text("{}")
-    for args in (["--token-file", str(lab.token_file())], []):   # the key is not even asked for
-        done = run_many(lab, *args)
-        assert done.returncode == 0 and done.stderr == "", done.stderr
-        assert "the agent is on this machine already" in done.stdout and "nothing was fetched" in done.stdout
-        assert "whether it runs is not said here" in done.stdout
     assert lab.lines("connection ") == [] and not lab.seen["args"].exists()
     assert not (lab.root / "var" / "tmp").exists()
     with store.open(lab.url) as s:
         assert [line for line in s.record(lab.tenant) if "fetched" in line["what"]] == []
+
+
+def test_where_the_agent_is_there_already_the_script_made_for_many_says_so_ends_well_and_fetches_nothing(lab):
+    """B-1: there is its state and its service, both."""
+    stands(lab.root, "state", "unit")
+    for args in (["--token-file", str(lab.token_file())], []):   # the key is not even asked for
+        done = run_many(lab, *args)
+        assert done.returncode == 0 and done.stderr == "", done.stderr
+        assert "the agent is on this machine already" in done.stdout and "nothing was fetched" in done.stdout
+        assert "whether it runs, and whether the console still takes it, is not said here" in done.stdout
+    nothing_fetched(lab)
     lab.uid.write_text("1000\n")   # who may not know is refused, and is told nothing of it
     assert run_many(lab).returncode == 2
     lab.uid.write_text("0\n")   # and the script for one machine stays as it was: it asks the console
     done = lab.run("--token-file", str(lab.token_file()))
     assert len(lab.lines("connection ")) == 1 and "already" not in done.stdout
+
+
+@pytest.mark.parametrize("what, says, runs", [
+    ("state", "an agent's state is on this machine (%(state)s) and its service is not (%(unit)s is not there)",
+     "sh uninstall.sh agent --purge"),
+    ("unit", "the agent's service is on this machine (%(unit)s) and its state is not (%(state)s is not there)",
+     "-m raqib2.cli agent enrol --home /var/lib/raqib2-agent --server https://console.example:8443 --token-file FILE")])
+def test_where_one_stands_without_the_other_the_script_made_for_many_says_which_and_what_to_run_and_is_refused(
+        lab, what, says, runs):
+    """B-1: an agent removed and its state left, an install that did not end, one installed to be enrolled later."""
+    stands(lab.root, what)
+    places = {"state": str(lab.root) + lab.machine.STATE_FILE, "unit": str(lab.root) + lab.machine.UNIT_FILE}
+    for args in (["--token-file", str(lab.token_file())], []):
+        done = run_many(lab, *args)
+        assert done.returncode == 2 and done.stdout == "", done.stdout
+        assert "refused: " + says % places in done.stderr and runs in done.stderr
+        assert "Nothing was fetched and nothing was changed" in done.stderr and "already" not in done.stderr
+    nothing_fetched(lab)
+
+
+def test_what_the_install_and_the_uninstall_of_this_tree_leave_is_what_the_script_made_for_many_judges(fx, tmp_path):
+    """B-1, by packaging/linux's own scripts: installed to be enrolled later; enrolled; removed with its state left;
+    purged. The venv is this file's stand-in, which enrols nobody: the state the agent writes is written here."""
+    from raqib2.server import machine
+    from test_windows_console import SELF, facts_of
+    facts = dict(facts_of(tmp_path), names=["console.example"])
+    made = {"name": machine.bundle_name(), "digest": "ab" * 32, "data": b"x"}
+    script = tmp_path / machine.MANY_NAME
+    script.write_text(machine.make("console.example", 8443, facts, made, many=True))
+
+    def asked():
+        got = subprocess.run(["sh", str(script), "--root", str(fx.root), "--no-systemd"], capture_output=True,
+                             text=True, timeout=120, stdin=subprocess.DEVNULL, start_new_session=True,
+                             env={"PATH": "/usr/bin:/bin", "LANG": "C"})
+        return got.returncode, got.stdout + got.stderr
+    ca = tmp_path / "ca.pem"
+    ca.write_text(SELF)
+    later = fx.run("install-agent.sh", "--server", "https://console.example:8443", "--ca", str(ca), "--later")
+    assert later.returncode == 0, later.stderr
+    (command,) = re.findall(r"(/opt/raqib2/agent/bin/python -I -m raqib2\.cli agent enrol .*)", later.stdout)
+    code, said = asked()
+    assert code == 2 and "the agent's service is on this machine" in said
+    assert said.rstrip().endswith(command) and command.endswith("--ca /etc/raqib2/agent-ca.pem")   # the install's own
+    state = fx.root / machine.STATE_FILE.lstrip("/")
+    state.write_text("{}")
+    code, said = asked()
+    assert code == 0 and "the agent is on this machine already" in said
+    assert fx.run("uninstall.sh", "agent").returncode == 0
+    assert state.exists() and not (fx.root / machine.UNIT_FILE.lstrip("/")).exists()
+    code, said = asked()
+    assert code == 2 and "an agent's state is on this machine" in said and "uninstall.sh agent --purge" in said
+    assert fx.run("uninstall.sh", "agent", "--purge").returncode == 0
+    code, said = asked()
+    assert code == 2 and "no terminal to ask the token on" in said   # neither: it goes on, to ask for the key
 
 
 LOOP_SSH = """#!/bin/sh
@@ -1586,9 +1655,9 @@ def looped(tmp, script, machines, more=""):
         folder.mkdir(exist_ok=True)
     Fx.write(here / "bin" / "ssh", LOOP_SSH % {"log": log, "there": there, "more": more})
     Fx.write(here / "bin" / "sudo", LOOP_SUDO)
-    (here / "raqib2-add-machine.sh").write_text(script)
-    (here / "machines.txt").write_text(machines)
     from raqib2.server import machine
+    (here / machine.MANY_NAME).write_text(script)
+    (here / "machines.txt").write_text(machines)
     done = subprocess.run(["sh", "-c", machine.loop(script)], capture_output=True, text=True, timeout=300,
                           cwd=str(here), env={"PATH": "%s:/usr/bin:/bin" % (here / "bin"), "LANG": "C"},
                           stdin=subprocess.DEVNULL, start_new_session=True)
@@ -1610,7 +1679,7 @@ def test_the_loop_puts_the_key_in_a_file_root_alone_reads_runs_the_script_and_re
     machines = "one.example\n\ngone.example\n-oProxyCommand=x\ntwo.example"   # the last with no end of line
     done, log, left = looped(tmp_path, TELLS, machines)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.splitlines() == ["raqib2-add-machine.sh: OK"] + [
+    assert done.stdout.splitlines() == ["raqib2-add-many.sh: OK"] + [
         line for name in ("one.example", "gone.example", "-oProxyCommand=x", "two.example")
         for line in ["== " + name] + (["== gone.example: NOT added"] if name == "gone.example" else
                                       ["modes 600 700 600", "key " + key])]
@@ -1628,7 +1697,7 @@ def test_the_loop_puts_the_key_in_a_file_root_alone_reads_runs_the_script_and_re
 
 def test_the_loop_stops_before_the_first_machine_where_the_script_is_not_the_one_it_was_made_for(tmp_path):
     from raqib2.server import machine
-    (tmp_path / "raqib2-add-machine.sh").write_text(TELLS + "# another\n")
+    (tmp_path / machine.MANY_NAME).write_text(TELLS + "# another\n")
     (tmp_path / "machines.txt").write_text("one.example\n")
     done = subprocess.run(["sh", "-c", machine.loop(TELLS)], capture_output=True, text=True, timeout=60,
                           cwd=str(tmp_path), env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
@@ -1643,6 +1712,21 @@ def test_the_loop_carries_the_script_made_for_many_which_installs_with_the_key_o
     assert done.returncode == 0 and "NOT added" not in done.stdout, done.stdout + done.stderr
     assert_installed(lab, done.stdout)
     assert lab.token not in log and left == []
+
+
+@pytest.mark.parametrize("what, added, says", [(("state", "unit"), True, "the agent is on this machine already"),
+                                               (("state",), False, "an agent's state is on this machine"),
+                                               (("unit",), False, "the agent's service is on this machine")])
+def test_the_loop_says_not_added_where_half_of_the_agent_stands_and_not_where_the_whole_does(lab, what, added, says):
+    """B-1, the loop's line."""
+    stands(lab.root, *what)
+    (lab.tmp / "here").mkdir()
+    (lab.tmp / "here" / "raqib2-token").write_text(lab.token + "\n")
+    done, log, left = looped(lab.tmp, many_script(lab).read_text(), "one.example\n",
+                             more="--root %s --no-systemd" % lab.root)
+    assert ("== one.example: NOT added" not in done.stdout) is added and says in done.stdout + done.stderr
+    assert lab.token not in log and left == []
+    nothing_fetched(lab)
 
 
 def test_a_server_install_takes_the_suffix_and_the_provider_and_makes_the_server_s_key_once(fx):

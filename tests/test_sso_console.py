@@ -14,6 +14,8 @@ import pytest
 import server_fixtures as fx
 import sso_stand as stand
 from raqib2.server import output, sso, store, web, words
+from starlette.testclient import TestClient
+from test_identity import CONSOLE, console_of
 from test_server_provider import act, code_now, give_code, turn_on
 from test_server_web import FACTOR_KEY, PASSWORD, add_account, client, clock, escaped, fast_digests, form_of  # noqa: F401
 from test_server_web import sign_in, url  # noqa: F401
@@ -461,6 +463,47 @@ def test_a_person_by_the_provider_does_a_guarded_act_only_by_a_fresh_sign_in_spe
     signed_again, answer = signed(application, provider)   # its sign-ins now ask the console's own code
     assert NEXT.search(answer.text).group(1) == "/sign-in/code"
     got["store"].close()
+
+
+def test_a_key_for_many_machines_is_made_by_a_fresh_sign_in_of_its_own_act_alone_spent_once(
+        refusals, url, clock, provider, lifted, tmp_path):
+    """ADR-0030 B-5: held by what the console answers, and not by the list of the acts alone."""
+    got = installation(url, clock, provider)
+    s, tenant = got["store"], got["tenant"]
+    person(s, tenant, role="administrator")
+    c, _done = signed(got["app"], provider)
+    page = c.get("/second-factor")
+    fresh(c, provider, "second-factor.begin")
+    key = re.search(r"secret=([A-Z2-7]+)", c.post("/second-factor", data={
+        "form": form_of(page), "act": "begin"}).text).group(1)
+    clock.t += web.STEP
+    c.post("/second-factor", data={"form": form_of(page), "act": "confirm", "code": code_now(key)})
+    # the same installation served with a certificate of its own and the endpoint's bundle: a script can be made here
+    here = TestClient(console_of(s, tmp_path, factor_key=FACTOR_KEY), base_url=CONSOLE, follow_redirects=False)
+    here.cookies = c.cookies
+
+    def asked(act="machines"):
+        clock.t += web.STEP   # a code is taken once
+        held = here.get("/enrolment")
+        assert "/sign-in/oidc/start?fresh=enrolment.machines" in held.text   # the page leads to it, by its name
+        return here.post("/enrolment", data={
+            "form": form_of(held), "act": act, "system": "linux", "address": "console.example", "machines": "12",
+            "days": "7", "code": code_now(key)})
+    answers = [asked()]   # no fresh sign-in; then those of the page's two other acts
+    for other in ("enrolment.machine", "enrolment.make"):
+        assert notice(fresh(c, provider, other)) == words.SSO_FRESH_DONE
+        answers.append(asked())
+    assert [(a.status_code, words.SSO_FRESH_NEEDED in html.unescape(a.text)) for a in answers] == [(403, True)] * 3
+    assert s.tokens(tenant) == []
+    fresh(c, provider, "enrolment.machines")
+    done = asked()
+    assert done.status_code == 200 and words.many_made(12, 7) in html.unescape(done.text)
+    assert [t["uses"] for t in s.tokens(tenant)] == [12]
+    assert asked().status_code == 403 and len(s.tokens(tenant)) == 1   # spent, once
+    clock.t += 5 * 60   # the two others, which were not spent, are good no more
+    fresh(c, provider, "enrolment.machines")
+    assert asked(act="machine").status_code == 403 and len(s.tokens(tenant)) == 1   # and good for no other act
+    s.close()
 
 
 # --- decision 19: one tenant; decision 4: the daily fetch -----------------------------------------------------------

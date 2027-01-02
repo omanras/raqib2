@@ -490,7 +490,7 @@ def make(address, port, facts, bundle, version=__version__, many=False):
                        ("AUTHORITY", authority),
                        ("VERSION", version)):
         text = text.replace("@@%s@@" % key, value)
-    return text.replace("$SCRIPT_NAME_SAID", SCRIPT_NAME)
+    return text.replace("$SCRIPT_NAME_SAID", MANY_NAME if many else SCRIPT_NAME)
 
 
 def authority_lines(pem):
@@ -719,6 +719,19 @@ ASKS = 10                             # A-2: the times a script made for many as
 SPREAD = 60                           # A-2: the seconds over which each machine chooses its own wait
 WAIT_LEAST = 5                        # A-2: on Windows, where curl reads no seconds of the answer: past the one it names
 WINDOWS_SERVICE = "Raqib2Agent"       # A-3: raqib2/winsvc.py NAME
+MANY_NAME, WINDOWS_MANY_NAME = "raqib2-add-many.sh", "raqib2-add-many.cmd"   # B-6: a name of their own
+# B-1: on Linux the agent is there where both of these stand (packaging/linux/install-agent.sh writes them); where one
+# stands without the other, what to run there - words that hold no quote, dollar, backquote or backslash: the script
+# holds them between double quotes, and the play between its own.
+STATE_FILE, UNIT_FILE = "/var/lib/raqib2-agent/state.json", "/etc/systemd/system/raqib2-agent.service"
+STATE_ALONE = ("the agent was removed and its state left, or its install did not end. Nothing was fetched and nothing was "
+               "changed. From the endpoint's bundle, as root: sh install-agent.sh --later, with its --server and its "
+               "--ca or --system-store as before, keeps that enrolment; or sh uninstall.sh agent --purge removes it, "
+               "and the machine may be added again once its credential is withdrawn on the console")
+UNIT_ALONE = ("it was installed to be enrolled later, or its state was removed. Nothing was fetched and nothing was "
+              "changed. To enrol it, as root, the key in FILE: /opt/raqib2/agent/bin/python -I -m raqib2.cli agent enrol "
+              "--home /var/lib/raqib2-agent --server @@URL@@ --token-file FILE --events "
+              "/var/lib/raqib2-agent/engine/.raqib/host/events.jsonl")
 
 
 def key_bounds(machines, days):
@@ -764,16 +777,28 @@ FETCH_MANY = _put(FETCH, ("""    if answer.status != 200:
 """)).replace("@@SPREAD@@", str(SPREAD))
 
 MANY_LINUX = (
-    ("# It asks for the enrolment token on the terminal (", """# Made for many machines by one key (ADR-0030): it asks first whether the agent is on this machine already, and
-# where it is, says so and ends well, nothing fetched. Where the console answers that it is to wait, it waits the
-# seconds named and up to @@SPREAD@@ of its own choosing, and asks again over a new connection, checked as the first:
-# @@ASKS@@ times in all, at most.
+    ("# It asks for the enrolment token on the terminal (", """# Made for many machines by one key (ADR-0030): it asks first whether the agent is on this machine already - its state
+# and its service's unit, both - and where it is, says so and ends well, nothing fetched. Where one of the two stands
+# without the other it says which and what to run, fetches nothing, and ends as refused. Where the console answers that
+# it is to wait, it waits the seconds named and up to @@SPREAD@@ of its own choosing, and asks again over a new
+# connection, checked as the first: @@ASKS@@ times in all, at most. A run broken off - the machine turned off - may
+# leave its folder, /var/tmp/raqib2-add-machine. and six letters, root's alone, with the key in it: root removes it.
 #
 # It asks for the enrolment token on the terminal ("""),
     ("""    py="$r/usr/bin/python3"
-""", """    if [ -e "$r/var/lib/raqib2-agent/state.json" ]; then
-        say "the agent is on this machine already ($r/var/lib/raqib2-agent/state.json is there): nothing was fetched and nothing was changed; whether it runs is not said here"
+""", """    state="$r@@STATE_FILE@@"
+    unit="$r@@UNIT_FILE@@"
+    if [ -e "$state" ] && [ -e "$unit" ]; then
+        say "the agent is on this machine already, its state ($state) and its service ($unit): nothing was fetched and nothing was changed; whether it runs, and whether the console still takes it, is not said here"
         exit 0
+    fi
+    if [ -e "$state" ]; then
+        refuse "an agent's state is on this machine ($state) and its service is not ($unit is not there): @@STATE_ALONE@@"
+    fi
+    if [ -e "$unit" ]; then
+        ca=""
+        if [ -e "$r/etc/raqib2/agent-ca.pem" ]; then ca=" --ca /etc/raqib2/agent-ca.pem"; fi
+        refuse "the agent's service is on this machine ($unit) and its state is not ($state is not there): @@UNIT_ALONE@@$ca"
     fi
     py="$r/usr/bin/python3"
 """),
@@ -795,7 +820,10 @@ MANY_LINUX = (
 """, """        7) refuse "the console answered each of the @@ASKS@@ times it was asked that this machine is to wait; nothing was installed: run this again later" ;;
         *) refuse "the console could not be reached or read (above); nothing was installed" ;;
 """))
-SCRIPT_MANY = _put(SCRIPT, *MANY_LINUX).replace("@@ASKS@@", str(ASKS)).replace("@@SPREAD@@", str(SPREAD))
+SCRIPT_MANY = _put(SCRIPT, *MANY_LINUX).replace(SCRIPT_NAME, MANY_NAME)
+for _key, _value in (("ASKS", str(ASKS)), ("SPREAD", str(SPREAD)), ("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE),
+                     ("STATE_ALONE", STATE_ALONE), ("UNIT_ALONE", UNIT_ALONE), ("URL", "$SERVER")):
+    SCRIPT_MANY = SCRIPT_MANY.replace("@@%s@@" % _key, _value)
 
 # A-2, Windows: curl's own --retry, which asks again on an answer that says to wait (and on a console that answers it
 # is not served now), the seconds between two askings chosen by each machine for itself: RANDOM alone is drawn from the
@@ -809,8 +837,10 @@ rem command prompt opened as an administrator. It carries an enrolment token goo
 rem as the system - by a startup script of Group Policy or by a management tool - or by an administrator. It
 rem carries a key: an enrolment token good for @@KEY_SAID@@. Whoever reads this file holds that key.
 rem Where the agent's service is on the machine already it says so and ends well - nothing fetched: a startup
-rem script runs at every start. Where the console answers that the machine is to wait curl asks again - @@AGAIN@@
-rem times at most.
+rem script runs at every start. An agent installed to be enrolled later has that service: it is not enrolled by
+rem this script and is to be enrolled on that machine by the agent's own command. So the number 0 says that the agent
+rem was installed and enrolled now - or that its service was there already - enrolled or not. Where the console answers
+rem that the machine is to wait curl asks again - @@AGAIN@@ times at most.
 """),
     ("rem the token in it for its one use and one hour: an administrator removes it.\n",
      "rem the key in it: an administrator removes it.\n"),
@@ -836,7 +866,7 @@ echo raqib2 add-machine: 4. """),
      "machine is to wait - nothing was installed"),
     ("goto :end\n:not_administrator\n", """goto :end
 :there
-echo raqib2 add-machine: the agent's service is on this machine already: nothing was fetched and nothing was changed - whether it runs is not said here
+echo raqib2 add-machine: the agent's service is on this machine already: nothing was fetched and nothing was changed - whether it is enrolled or runs is not said here: an agent installed to be enrolled later is not enrolled by this script
 exit /b 0
 :not_administrator
 """),
@@ -851,11 +881,11 @@ for _key, _value in (("AGAIN", str(ASKS - 1)), ("SPREAD", str(SPREAD)), ("LEAST"
 # session's input into a file of root's on each machine, in a folder removed however it ends: never on a command line.
 # grep gives the key's line whole, with its end, where the file was saved without one; where it holds none, no script is
 # run.
-LOOP = r"""printf '%s  %s\n' '@@DIGEST@@' raqib2-add-machine.sh | sha256sum -c - &&
+LOOP = r"""printf '%s  %s\n' '@@DIGEST@@' raqib2-add-many.sh | sha256sum -c - &&
 while IFS= read -r machine <&3 || [ -n "$machine" ]; do
   [ -n "$machine" ] || continue
   echo "== $machine"
-  { grep -m 1 . raqib2-token && cat raqib2-add-machine.sh; } | ssh -- "$machine" 'sudo -n sh -c '\''
+  { grep -m 1 . raqib2-token && cat raqib2-add-many.sh; } | ssh -- "$machine" 'sudo -n sh -c '\''
     umask 077
     d=$(mktemp -d /root/raqib2-add.XXXXXX) || exit 1
     trap "rm -rf -- $d" EXIT
@@ -864,14 +894,32 @@ while IFS= read -r machine <&3 || [ -n "$machine" ]; do
     sh "$d/add.sh" --token-file "$d/token"'\''' || echo "== $machine: NOT added"
 done 3< machines.txt
 """
-# Decision 3: the Ansible play that does the same, one machine at a time at the console (throttle), and passes over a
-# machine that has the agent already (creates).
+# Decision 3: the Ansible play that runs the same script, one machine at a time at the console (throttle). B-1: it asks
+# first, by its own means, what the script asks: a machine that has the agent is passed over, with no key put on it; one
+# that has its state or its service alone fails, with what to run there, and no key is put on it either.
 PLAY = """- name: Raqib 2 - add machines
   hosts: raqib2_new
   become: true
   gather_facts: false
   tasks:
+    - name: Whether the agent's state is on the machine
+      ansible.builtin.stat:
+        path: @@STATE_FILE@@
+      register: raqib2_state
+    - name: Whether the agent's service is on the machine
+      ansible.builtin.stat:
+        path: @@UNIT_FILE@@
+      register: raqib2_unit
+    - name: Its state without its service - NOT added
+      ansible.builtin.fail:
+        msg: "NOT added - an agent's state is on this machine and its service is not: @@STATE_ALONE@@"
+      when: raqib2_state.stat.exists and not raqib2_unit.stat.exists
+    - name: Its service without its state - NOT added
+      ansible.builtin.fail:
+        msg: "NOT added - the agent's service is on this machine and its state is not: @@UNIT_ALONE@@ - and --ca /etc/raqib2/agent-ca.pem where that file is there"
+      when: raqib2_unit.stat.exists and not raqib2_state.stat.exists
     - name: Add the machine, and leave no token on it
+      when: not raqib2_state.stat.exists and not raqib2_unit.stat.exists
       block:
         - name: A folder root alone reaches
           ansible.builtin.tempfile:
@@ -880,7 +928,7 @@ PLAY = """- name: Raqib 2 - add machines
           register: place
         - name: The script
           ansible.builtin.copy:
-            src: raqib2-add-machine.sh
+            src: raqib2-add-many.sh
             dest: "{{ place.path }}/add.sh"
             mode: "0600"
         - name: The token's file
@@ -892,7 +940,6 @@ PLAY = """- name: Raqib 2 - add machines
         - name: The script, run
           ansible.builtin.command:
             argv: [sh, "{{ place.path }}/add.sh", --token-file, "{{ place.path }}/token"]
-            creates: /var/lib/raqib2-agent/state.json
           throttle: 1
       always:
         - name: The folder removed, and the token with it
@@ -901,8 +948,11 @@ PLAY = """- name: Raqib 2 - add machines
             state: absent
           when: place.path is defined
 """
+for _key, _value in (("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE), ("STATE_ALONE", STATE_ALONE),
+                     ("UNIT_ALONE", UNIT_ALONE), ("URL", "URL")):
+    PLAY = PLAY.replace("@@%s@@" % _key, _value)
 # Decision 4: what a management tool runs, as the system, in the folder where it put the script.
-TOOL = "%SystemRoot%\\System32\\cmd.exe /d /c " + WINDOWS_SCRIPT_NAME + "\n"
+TOOL = "%SystemRoot%\\System32\\cmd.exe /d /c " + WINDOWS_MANY_NAME + "\n"
 
 
 def loop(script):
@@ -1037,7 +1087,8 @@ def windows_script(address, port, facts, bundle, token, version=__version__, lat
                                                                               else " - by the system's store")),
                        ("INSTALL", install), ("SERVER", server), ("DIGEST", bundle["digest"]), ("SIZE", str(size)),
                        ("BUNDLE", bundle["name"]), ("TOKEN", token), ("SYSTEM32", SYSTEM32),
-                       ("SYSTEM", WINDOWS_SYSTEM), ("SCRIPT_NAME", WINDOWS_SCRIPT_NAME), ("VERSION", version)):
+                       ("SYSTEM", WINDOWS_SYSTEM), ("SCRIPT_NAME", WINDOWS_SCRIPT_NAME if many is None else
+                                                    WINDOWS_MANY_NAME), ("VERSION", version)):
         text = text.replace("@@%s@@" % key, value)
     text = "\n".join(line for line in text.split("\n") if line != "") + "\n"
     text = text.replace("\n", "\r\n")

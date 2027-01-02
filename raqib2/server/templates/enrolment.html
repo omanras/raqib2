@@ -39,12 +39,15 @@
 <input type="hidden" name="form" value="{{ seat.form }}">
 <input type="hidden" name="token" value="{{ made }}">
 <input type="hidden" name="address" value="{{ got.address }}">
-<button type="submit">{{ w.MACHINE_WINDOWS_DOWNLOAD }}</button>
+<button type="submit">{{ w.MANY_WINDOWS_DOWNLOAD }}</button>
 </form>
 <pre class="mono script windows">{{ got.script }}</pre>
-<p>{{ w.windows_digest(got.digest) }}</p>
+<p>{{ w.many_windows_digest(got.digest) }}</p>
 <p>{{ w.MANY_WINDOWS_SAYS }}</p>
+<p>{{ w.MANY_WINDOWS_LATER }}</p>
+<p>{{ w.MANY_WINDOWS_BROKEN }}</p>
 <p class="unmeasured">{{ w.MANY_WINDOWS_MEASURED }}</p>
+<p class="quiet">{{ w.MANY_WINDOWS_ONE }} {{ w.MACHINE_WINDOWS_MEASURED }}</p>
 <h3>{{ w.MANY_POLICY }}</h3>
 <ol class="ways">{% for step in w.MANY_POLICY_STEPS %}<li>{{ step }}</li>{% endfor %}</ol>
 <p class="unmeasured">{{ w.MANY_POLICY_MEASURED }}</p>
@@ -52,6 +55,7 @@
 <p>{{ w.MANY_TOOL_SAYS }}</p>
 <pre class="mono script">{{ got.tool }}</pre>
 <p>{{ w.MANY_TOOL_SHELL }}</p>
+<p>{{ w.MANY_TOOL_NOUGHT }}</p>
 <p class="unmeasured">{{ w.MANY_TOOL_MEASURED }}</p>
 {% else %}
 <h3>{{ w.MANY_LINUX_FILES }}</h3>
@@ -60,22 +64,22 @@
 <p class="notice" role="note">{{ w.MANY_FILE_WARNS }}</p>
 <p><a href="{{ got.download }}" download>{{ w.MANY_DOWNLOAD }}</a> {{ w.MANY_DOWNLOAD_SAYS }}</p>
 <p class="quiet">{{ w.many_digest(got.digest) }}</p>
+<p>{{ w.MANY_THERE }}</p>
 <h3>{{ w.MANY_LOOP }}</h3>
 <p>{{ w.MANY_LOOP_SAYS }}</p>
 <pre class="mono script">{{ got.loop }}</pre>
 <p>{{ w.MANY_LOOP_SUDO }}</p>
+<p>{{ w.MANY_LOOP_BROKEN }}</p>
 <p class="unmeasured">{{ w.MANY_LOOP_MEASURED }}</p>
 <h3>{{ w.MANY_PLAY }}</h3>
 <p>{{ w.MANY_PLAY_SAYS }}</p>
 <pre class="mono script">{{ got.play }}</pre>
+<p>{{ w.MANY_PLAY_CARRIES }}</p>
 <p class="unmeasured">{{ w.MANY_PLAY_MEASURED }}</p>
-<h3>{{ w.MANY_COMMAND }}</h3>
-<p>{{ w.MANY_COMMAND_SAYS }}</p>
-<pre class="mono script">{{ got.command }}</pre>
 {% endif %}
 <h3>{{ w.MANY_BOUNDED }}</h3>
 <p>{{ w.MANY_BOUNDED_SAYS }}</p>
-<p>{{ w.MANY_RENEWED }}</p>
+<p>{{ got.renewed }}</p>
 <p class="links"><a href="{{ '#tokens' }}">{{ w.MANY_KEYS }}</a></p>
 {% endmacro %}
 {% block body %}
