@@ -724,10 +724,20 @@ MANY_NAME, WINDOWS_MANY_NAME = "raqib2-add-many.sh", "raqib2-add-many.cmd"   # B
 # stands without the other, what to run there - words that hold no quote, dollar, backquote or backslash: the script
 # holds them between double quotes, and the play between its own.
 STATE_FILE, UNIT_FILE = "/var/lib/raqib2-agent/state.json", "/etc/systemd/system/raqib2-agent.service"
+THERE = ("nothing was fetched and nothing was changed; whether it runs, and whether the console still takes it, is not said "
+         "here")   # C-2: said of a machine that has the agent, by the script and by the play
+# C-3: where the bundle stands that both ways are in (packaging/linux/install-server.sh puts it there; TAR: its file, by
+# its whole name in the script, which knows it); first the way that is true whatever became of the credential; then the
+# one that keeps the enrolment, with its condition (the credential's line on the endpoint's page: words.CREDENTIAL_GOOD).
 STATE_ALONE = ("the agent was removed and its state left, or its install did not end. Nothing was fetched and nothing was "
-               "changed. From the endpoint's bundle, as root: sh install-agent.sh --later, with its --server and its "
-               "--ca or --system-store as before, keeps that enrolment; or sh uninstall.sh agent --purge removes it, "
-               "and the machine may be added again once its credential is withdrawn on the console")
+               "changed. What to run is in the endpoint's bundle: @@TAR@@, in /opt/raqib2/bundles on the console's "
+               "machine, where install-server.sh puts it. Copy it to this machine, unpack it as root (tar -xf) in a "
+               "folder that root alone can write, and go into its folder. Whatever became of the machine's credential: "
+               "sh uninstall.sh agent --purge removes that state, and the engine's record on this machine with it; "
+               "withdraw the credential on the console, on the endpoint's page, where it still stands; then add the "
+               "machine again. Or, only where that page says the credential is held, so that it is still good: "
+               "sh install-agent.sh --later --server @@URL@@, with --ca FILE (the certificate the console is checked "
+               "by) or --system-store, as it was installed, keeps the enrolment")
 UNIT_ALONE = ("it was installed to be enrolled later, or its state was removed. Nothing was fetched and nothing was "
               "changed. To enrol it, as root, the key in FILE: /opt/raqib2/agent/bin/python -I -m raqib2.cli agent enrol "
               "--home /var/lib/raqib2-agent --server @@URL@@ --token-file FILE --events "
@@ -789,7 +799,7 @@ MANY_LINUX = (
 """, """    state="$r@@STATE_FILE@@"
     unit="$r@@UNIT_FILE@@"
     if [ -e "$state" ] && [ -e "$unit" ]; then
-        say "the agent is on this machine already, its state ($state) and its service ($unit): nothing was fetched and nothing was changed; whether it runs, and whether the console still takes it, is not said here"
+        say "the agent is on this machine already, its state ($state) and its service ($unit): @@THERE@@"
         exit 0
     fi
     if [ -e "$state" ]; then
@@ -822,7 +832,8 @@ MANY_LINUX = (
 """))
 SCRIPT_MANY = _put(SCRIPT, *MANY_LINUX).replace(SCRIPT_NAME, MANY_NAME)
 for _key, _value in (("ASKS", str(ASKS)), ("SPREAD", str(SPREAD)), ("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE),
-                     ("STATE_ALONE", STATE_ALONE), ("UNIT_ALONE", UNIT_ALONE), ("URL", "$SERVER")):
+                     ("THERE", THERE), ("STATE_ALONE", STATE_ALONE), ("UNIT_ALONE", UNIT_ALONE), ("URL", "$SERVER"),
+                     ("TAR", "$BUNDLE.tar")):
     SCRIPT_MANY = SCRIPT_MANY.replace("@@%s@@" % _key, _value)
 
 # A-2, Windows: curl's own --retry, which asks again on an answer that says to wait (and on a console that answers it
@@ -878,9 +889,11 @@ for _key, _value in (("AGAIN", str(ASKS - 1)), ("SPREAD", str(SPREAD)), ("LEAST"
     WINDOWS_MANY = WINDOWS_MANY.replace("@@%s@@" % _key, _value)
 
 # Decision 3: the loop an administrator runs at his own terminal, by his own ssh. The key goes from his file by the
-# session's input into a file of root's on each machine, in a folder removed however it ends: never on a command line.
-# grep gives the key's line whole, with its end, where the file was saved without one; where it holds none, no script is
-# run.
+# session's input into a file of root's on each machine: never on a command line. Its folder there is removed when the
+# script ends, well or not, and on a hangup, an interrupt or an end asked of that shell; a run broken off any other way -
+# the machine turned off, the shell killed - leaves it there, with the key in it, and a connection cut may: the page says
+# so (words.MANY_LOOP_BROKEN). grep gives the key's line whole, with its end, where the file was saved without one;
+# where it holds none, no script is run.
 LOOP = r"""printf '%s  %s\n' '@@DIGEST@@' raqib2-add-many.sh | sha256sum -c - &&
 while IFS= read -r machine <&3 || [ -n "$machine" ]; do
   [ -n "$machine" ] || continue
@@ -895,8 +908,9 @@ while IFS= read -r machine <&3 || [ -n "$machine" ]; do
 done 3< machines.txt
 """
 # Decision 3: the Ansible play that runs the same script, one machine at a time at the console (throttle). B-1: it asks
-# first, by its own means, what the script asks: a machine that has the agent is passed over, with no key put on it; one
-# that has its state or its service alone fails, with what to run there, and no key is put on it either.
+# first, by its own means, what the script asks: a machine that has the agent is passed over, with a line of its own that
+# says so (C-2) and no key put on it; one that has its state or its service alone fails, with what to run there, and no
+# key is put on it either. The play holds no value of this console: its words say URL, and where that is read (C-2).
 PLAY = """- name: Raqib 2 - add machines
   hosts: raqib2_new
   become: true
@@ -910,13 +924,17 @@ PLAY = """- name: Raqib 2 - add machines
       ansible.builtin.stat:
         path: @@UNIT_FILE@@
       register: raqib2_unit
+    - name: The agent is there already - passed over
+      ansible.builtin.debug:
+        msg: "the agent is on this machine already, its state and its service: no key was put on it, @@THERE@@"
+      when: raqib2_state.stat.exists and raqib2_unit.stat.exists
     - name: Its state without its service - NOT added
       ansible.builtin.fail:
-        msg: "NOT added - an agent's state is on this machine and its service is not: @@STATE_ALONE@@"
+        msg: "NOT added - an agent's state is on this machine and its service is not: @@STATE_ALONE@@. @@URL_SAID@@"
       when: raqib2_state.stat.exists and not raqib2_unit.stat.exists
     - name: Its service without its state - NOT added
       ansible.builtin.fail:
-        msg: "NOT added - the agent's service is on this machine and its state is not: @@UNIT_ALONE@@ - and --ca /etc/raqib2/agent-ca.pem where that file is there"
+        msg: "NOT added - the agent's service is on this machine and its state is not: @@UNIT_ALONE@@ - and --ca /etc/raqib2/agent-ca.pem where that file is there. @@URL_SAID@@"
       when: raqib2_unit.stat.exists and not raqib2_state.stat.exists
     - name: Add the machine, and leave no token on it
       when: not raqib2_state.stat.exists and not raqib2_unit.stat.exists
@@ -948,8 +966,11 @@ PLAY = """- name: Raqib 2 - add machines
             state: absent
           when: place.path is defined
 """
-for _key, _value in (("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE), ("STATE_ALONE", STATE_ALONE),
-                     ("UNIT_ALONE", UNIT_ALONE), ("URL", "URL")):
+URL_SAID = ("URL is the address of the console: it is read in raqib2-add-many.sh, the script beside this play, in its line "
+            "that begins with SERVER")
+for _key, _value in (("STATE_FILE", STATE_FILE), ("UNIT_FILE", UNIT_FILE), ("THERE", THERE), ("STATE_ALONE", STATE_ALONE),
+                     ("UNIT_ALONE", UNIT_ALONE), ("URL", "URL"), ("URL_SAID", URL_SAID),
+                     ("TAR", BUNDLE_NAME % "VERSION" + ".tar")):
     PLAY = PLAY.replace("@@%s@@" % _key, _value)
 # Decision 4: what a management tool runs, as the system, in the folder where it put the script.
 TOOL = "%SystemRoot%\\System32\\cmd.exe /d /c " + WINDOWS_MANY_NAME + "\n"

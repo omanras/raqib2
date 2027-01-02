@@ -1594,14 +1594,18 @@ def test_where_one_stands_without_the_other_the_script_made_for_many_says_which_
         assert done.returncode == 2 and done.stdout == "", done.stdout
         assert "refused: " + says % places in done.stderr and runs in done.stderr
         assert "Nothing was fetched and nothing was changed" in done.stderr and "already" not in done.stderr
+        if what == "state":   # C-3: where the endpoint's bundle is, by the name of this console's own
+            assert ("the endpoint's bundle: %s.tar, in /opt/raqib2/bundles on the console's machine, where "
+                    "install-server.sh puts it" % lab.bundle["name"]) in done.stderr
+            assert done.stderr.index("--purge") < done.stderr.index("only where that page says the credential is held") < (
+                done.stderr.index("--later --server https://console.example:8443, with --ca FILE"))
     nothing_fetched(lab)
 
 
-def test_what_the_install_and_the_uninstall_of_this_tree_leave_is_what_the_script_made_for_many_judges(fx, tmp_path):
-    """B-1, by packaging/linux's own scripts: installed to be enrolled later; enrolled; removed with its state left;
-    purged. The venv is this file's stand-in, which enrols nobody: the state the agent writes is written here."""
+def judging(fx, tmp_path):
+    """The script made for many, run under the root this tree's own install and uninstall work in: what it answers."""
     from raqib2.server import machine
-    from test_windows_console import SELF, facts_of
+    from test_windows_console import facts_of
     facts = dict(facts_of(tmp_path), names=["console.example"])
     made = {"name": machine.bundle_name(), "digest": "ab" * 32, "data": b"x"}
     script = tmp_path / machine.MANY_NAME
@@ -1612,6 +1616,15 @@ def test_what_the_install_and_the_uninstall_of_this_tree_leave_is_what_the_scrip
                              text=True, timeout=120, stdin=subprocess.DEVNULL, start_new_session=True,
                              env={"PATH": "/usr/bin:/bin", "LANG": "C"})
         return got.returncode, got.stdout + got.stderr
+    return asked
+
+
+def test_what_the_install_and_the_uninstall_of_this_tree_leave_is_what_the_script_made_for_many_judges(fx, tmp_path):
+    """B-1, by packaging/linux's own scripts: installed to be enrolled later; enrolled; removed with its state left;
+    purged. The venv is this file's stand-in, which enrols nobody: the state the agent writes is written here."""
+    from raqib2.server import machine
+    from test_windows_console import SELF
+    asked = judging(fx, tmp_path)
     ca = tmp_path / "ca.pem"
     ca.write_text(SELF)
     later = fx.run("install-agent.sh", "--server", "https://console.example:8443", "--ca", str(ca), "--later")
@@ -1631,6 +1644,37 @@ def test_what_the_install_and_the_uninstall_of_this_tree_leave_is_what_the_scrip
     assert fx.run("uninstall.sh", "agent", "--purge").returncode == 0
     code, said = asked()
     assert code == 2 and "no terminal to ask the token on" in said   # neither: it goes on, to ask for the key
+
+
+def test_each_way_named_for_a_state_alone_ends_where_it_says_by_this_tree_s_own_scripts(fx, tmp_path):
+    """C-3: the command that keeps the enrolment, as the script says it, with the certificate given again - the
+    uninstall took it away; that it holds only while the credential is good, by the agent's own word; and the purge,
+    which goes whatever the state says."""
+    asked = judging(fx, tmp_path)
+    ca, home = tmp_path / "ca.pem", fx.at("var", "lib", "raqib2-agent")
+    ca.write_text("a made-up certificate\n")
+    first = fx.run("install-agent.sh", "--server", "https://console.example:8443", "--ca", str(ca), "--later")
+    assert first.returncode == 0, first.stderr
+    state_of_an_enrolment(fx, "https://console.example:8443")
+    assert fx.run("uninstall.sh", "agent").returncode == 0
+    assert (home / "state.json").exists() and not fx.at("etc", "raqib2", "agent-ca.pem").exists()
+    code, said = asked()
+    (keeps,) = re.findall(r"sh install-agent\.sh (--later --server \S+), with --ca FILE", said)
+    kept = fx.run("install-agent.sh", *keeps.split(" "), "--ca", str(ca))
+    assert code == 2 and kept.returncode == 0, kept.stderr
+    assert "the enrolment in %s is kept, its credential with it" % home in kept.stdout
+    assert fx.at("etc", "raqib2", "agent-ca.pem").exists() and asked()[0] == 0   # the agent is there again
+    assert fx.run("uninstall.sh", "agent").returncode == 0
+    heard = json.loads((home / "state.json").read_text())   # its credential withdrawn, and the agent told so
+    agent.write_private(str(home / "state.json"), json.dumps(dict(heard, enrolled=False)).encode("ascii"))
+    with pytest.raises(agent.Fault, match="holds no enrolment to move"):   # what install-agent.sh runs for --server
+        agent.Agent(str(home)).move("https://console.example:8443")
+    (purges,) = re.findall(r"sh uninstall\.sh (agent --purge)", asked()[1])
+    (home / "engine" / "a-record").write_text("a made-up line of the engine's record\n")
+    gone = fx.run("uninstall.sh", *purges.split(" "))
+    assert gone.returncode == 0 and "removed: the engine's record and its event file" in gone.stdout
+    code, said = asked()
+    assert not home.exists() and code == 2 and "no terminal to ask the token on" in said   # it goes on, for the key
 
 
 LOOP_SSH = """#!/bin/sh
@@ -1710,21 +1754,28 @@ def test_the_loop_carries_the_script_made_for_many_which_installs_with_the_key_o
     done, log, left = looped(lab.tmp, many_script(lab).read_text(), "one.example\n",
                              more="--root %s --no-systemd" % lab.root)
     assert done.returncode == 0 and "NOT added" not in done.stdout, done.stdout + done.stderr
+    assert done.stdout.splitlines()[-1] == "install-agent.sh: a stand-in of the test"   # C-2: the install's own lines last
     assert_installed(lab, done.stdout)
     assert lab.token not in log and left == []
 
 
-@pytest.mark.parametrize("what, added, says", [(("state", "unit"), True, "the agent is on this machine already"),
-                                               (("state",), False, "an agent's state is on this machine"),
-                                               (("unit",), False, "the agent's service is on this machine")])
-def test_the_loop_says_not_added_where_half_of_the_agent_stands_and_not_where_the_whole_does(lab, what, added, says):
-    """B-1, the loop's line."""
+@pytest.mark.parametrize("what, well, says", [(("state", "unit"), True, "the agent is on this machine already"),
+                                              (("state",), False, "an agent's state is on this machine"),
+                                              (("unit",), False, "the agent's service is on this machine")])
+def test_the_loop_says_not_added_where_half_of_the_agent_stands_and_not_where_the_whole_does(lab, what, well, says):
+    """B-1, the loop's line; C-2: where the whole stands the machine is not added either, and what is printed of it is
+    the script's own line alone, as the page says."""
+    from raqib2.server import words
     stands(lab.root, *what)
     (lab.tmp / "here").mkdir()
     (lab.tmp / "here" / "raqib2-token").write_text(lab.token + "\n")
     done, log, left = looped(lab.tmp, many_script(lab).read_text(), "one.example\n",
                              more="--root %s --no-systemd" % lab.root)
-    assert ("== one.example: NOT added" not in done.stdout) is added and says in done.stdout + done.stderr
+    assert ("== one.example: NOT added" not in done.stdout) is well and says in done.stdout + done.stderr
+    named, *rest = done.stdout.splitlines()[1:]   # after the script's digest
+    assert named == "== one.example" and len(rest) == 1 and (rest[0].startswith("raqib2 add-machine: " + says) if well else
+                                                             rest == ["== one.example: NOT added"])
+    assert not well or says in words.MANY_LOOP_ENDS
     assert lab.token not in log and left == []
     nothing_fetched(lab)
 

@@ -355,29 +355,64 @@ def done_by(play, state, unit):
 
 
 def test_the_play_passes_over_a_machine_that_has_the_agent_fails_where_half_of_it_stands_and_puts_no_key_on_either():
-    """B-1, the play's text: its own two questions first, and each of the states by its conditions."""
+    """B-1, the play's text: its own two questions first, and each of the states by its conditions. C-2: a machine it
+    passes over has a line of the play's own."""
     play = machine.PLAY
     names = list(tasks(play))
-    asked, rest = names[:2], names[5:]
-    assert [deep for deep, _lines in tasks(play).values()] == [4] * 5 + [8] * 5
+    asked, there, rest = names[:2], names[2], names[6:]
+    assert [deep for deep, _lines in tasks(play).values()] == [4] * 6 + [8] * 5
     for name, register, path in zip(asked, ("raqib2_state", "raqib2_unit"), (machine.STATE_FILE, machine.UNIT_FILE)):
         assert tasks(play)[name][1] == ["      ansible.builtin.stat:", "        path: " + path,
                                         "      register: " + register]
-    assert done_by(play, True, True) == asked   # there: passed over, and nothing was put on it
+    assert done_by(play, True, True) == asked + [there]   # there: passed over, said, and nothing was put on it
+    assert tasks(play)[there][1][:2] == [
+        "      ansible.builtin.debug:", '        msg: "the agent is on this machine already, its state and its service: no key '
+        'was put on it, %s"' % machine.THERE] and there.endswith("passed over")
     for state, unit, words_, alone in (
-            (True, False, names[2], machine.STATE_ALONE),
-            (False, True, names[3], machine.UNIT_ALONE + " - and --ca /etc/raqib2/agent-ca.pem where that file is "
+            (True, False, names[3], machine.STATE_ALONE.replace("@@TAR@@", "raqib2-VERSION-linux-agent.tar")),
+            (False, True, names[4], machine.UNIT_ALONE + " - and --ca /etc/raqib2/agent-ca.pem where that file is "
                                                          "there")):
         assert done_by(play, state, unit) == asked + [words_]   # failed there, and not passed over
         (said,) = [line for line in tasks(play)[words_][1] if "msg: " in line]
         assert words_.endswith("NOT added") and said.strip().startswith('msg: "NOT added - ')
-        assert said.endswith(alone.replace("@@URL@@", "URL") + '"') and said.count('"') == 2 and "{{" not in said
+        assert said.endswith("%s. %s\"" % (alone.replace("@@URL@@", "URL"), machine.URL_SAID))   # C-2: where it is read
+        assert said.count('"') == 2 and "{{" not in said and "--server URL" in said
     assert done_by(play, False, False) == asked + rest   # neither: added
-    block = tasks(play)[names[4]][1]   # by its own condition too, whatever became of the two before it
+    block = tasks(play)[names[5]][1]   # by its own condition too, whatever became of the two before it
     assert block[:2] == ["      when: not raqib2_state.stat.exists and not raqib2_unit.stat.exists", "      block:"]
     key = play.index("raqib2-token")
-    assert play.count("raqib2-token") == 1 and key > max(play.index(name) for name in names[:5])
+    assert play.count("raqib2-token") == 1 and key > max(play.index(name) for name in names[:6])
     assert "creates:" not in play and "@@" not in play and "ignore_errors" not in play and "failed_when" not in play
+
+
+def test_the_console_s_address_is_in_the_script_beside_the_play_where_the_play_s_words_say_it_is_read(reachable):
+    """C-2: the play holds no value of this console; its words name the script, and the line that holds the address."""
+    c = reachable["client"]
+    play, script = linux(c)["play"], given_many(c).text
+    assert play.count(machine.URL_SAID) == 2 and "console.example" not in play
+    assert machine.MANY_NAME in machine.URL_SAID and machine.URL_SAID.endswith("its line that begins with SERVER")
+    assert re.findall(r"^SERVER.*$", script, re.M) == ["SERVER='https://console.example:8443'"]
+
+
+def test_what_to_run_where_a_state_stands_alone_is_the_way_true_of_any_credential_first_and_then_its_condition():
+    """C-3: the script made for many and the play say the same words, with where the endpoint's bundle stands as the
+    server's own install puts it there."""
+    said = machine.STATE_ALONE
+    parts_ = ["What to run is in the endpoint's bundle: @@TAR@@, in /opt/raqib2/bundles on the console's machine",
+              "Whatever became of the machine's credential: sh uninstall.sh agent --purge",
+              "withdraw the credential on the console, on the endpoint's page, where it still stands",
+              "add the machine again", "Or, only where that page says the credential is held, so that it is still good: "
+              "sh install-agent.sh --later --server @@URL@@, with --ca FILE", "keeps the enrolment"]
+    places = [said.find(part) for part in parts_]
+    assert -1 not in places and places == sorted(places) and said.count("--later") == said.count("--purge") == 1
+    assert words.CREDENTIAL_GOOD.startswith("held: ")   # the word the endpoint's page says of a good one
+    for text, tar in ((machine.SCRIPT_MANY, "$BUNDLE.tar"), (machine.PLAY, "raqib2-VERSION-linux-agent.tar")):
+        assert text.count(said.replace("@@TAR@@", tar).replace("@@URL@@", "$SERVER" if "$" in tar else "URL")) == 1
+    with open(os.path.join(ROOT, "packaging", "linux", "install-server.sh"), encoding="utf-8") as handle:
+        install = handle.read()
+    assert 'bundles="$r/opt/raqib2/bundles"' in install and 'mv -- "$new" "$bundles"' in install
+    assert '[ "$tar_name" = "raqib2-$version-linux-agent.tar" ]' in install
+    assert machine.BUNDLE_NAME % "VERSION" + ".tar" == "raqib2-VERSION-linux-agent.tar"
 
 
 def test_what_to_run_where_half_of_the_agent_stands_is_in_the_bundle_and_is_what_the_install_itself_says():
@@ -419,12 +454,24 @@ def test_the_five_things_are_said_plainly_on_the_page_and_in_the_scripts_own_wor
                         (words.MANY_LOOP_SUDO, ("root's too: each machine needs the program sudo",)),
                         (words.MANY_LOOP_BROKEN, ("connection cut", "may leave the key", "/root/raqib2-add.",
                                                   "/var/tmp/raqib2-add-machine.")),
+                        (words.MANY_LOOP_ENDS, (   # C-2: each state's own, as the loop prints it
+                            "ends with the lines of the agent's own install", "the agent is on this machine already",
+                            "is not added, and is not said as NOT added", "Every other", "half of the agent there",
+                            "said as NOT added, beneath what ssh, sudo or the script said of it",
+                            "leaves the machine enrolled all the same")),
                         (words.MANY_LOOP_MEASURED, ("nor with its connection cut in the middle",)),
-                        (words.MANY_PLAY_SAYS, ("no key is put on it;", "fails", "no key is put on it either")),
+                        (words.MANY_PLAY_SAYS, ("no key is put on it;", "fails", "no key is put on it either",
+                                                "a line of its own that says so", "whether it runs is not said")),
                         (words.MANY_PLAY_CARRIES, ("the key may pass through a folder of the login's",)),
-                        (words.MANY_PLAY_MEASURED, ("how Ansible carries the key's file was not looked at",))):
+                        (words.MANY_PLAY_BROKEN, (   # C-2: as the loop's, with Ansible's own folder
+                            "connection cut", "the machine turned off", "may leave the key", "raqib2-add. and",
+                            "/var/tmp/raqib2-add-machine.", "Ansible's own and was not looked at", "remove them")),
+                        (words.MANY_PLAY_MEASURED, ("how Ansible carries the key's file was not looked at",
+                                                    "nor broken off in the middle"))):
         assert text.count(said) == 1 and not [one for one in held_ if one not in said], said
+    assert "A machine it did not add" not in text and "is said as NOT added, the reason" not in text
     assert "mktemp -d /root/raqib2-add.XXXXXX" in machine.LOOP   # the folders the page names are the texts' own
+    assert "            prefix: raqib2-add.\n" in machine.PLAY
     assert '"$r/var/tmp/raqib2-add-machine.XXXXXX"' in machine.SCRIPT_MANY
     header = machine.SCRIPT_MANY.split("set -eu")[0]
     assert "broken off" in header and "with the key in it: root removes it" in header
@@ -449,7 +496,7 @@ def test_the_five_things_are_said_plainly_on_the_page_and_in_the_scripts_own_wor
 # --- B-3: no address of the script, and what becomes of the texts ---
 
 def test_no_address_of_the_script_is_shown_for_a_key_for_many_and_none_answers_while_one_machine_s_does(
-        windows, monkeypatch):
+        windows, clock, monkeypatch):
     s, tenant, c = windows["store"], windows["tenant"], windows["client"]
     kept = []
     real = store.Store.token_add
@@ -462,9 +509,10 @@ def test_no_address_of_the_script_is_shown_for_a_key_for_many_and_none_answers_w
         api = TestClient(windows["app"], base_url=CONSOLE)
         digest = s.tokens(tenant)[0]["digest"]
         for key in (made["key"], "%s.%s" % (tenant, digest), "%s.%s" % (tenant, "A" * 43)):
-            got = api.get("/api/v1/script/" + key)
-            assert got.status_code in (401, 429) and "FINGERPRINT" not in got.text
+            got = api.get("/api/v1/script/" + key)   # three from one source, which is not asked to wait yet
+            assert got.status_code == 401 and "FINGERPRINT" not in got.text
         assert s.machine_token(tenant, digest, web.now()) is None
+        clock.t += web.SOURCE_WAIT_MOST + 1   # and forgotten before the next three
     linux_key = linux(c)   # no key for Linux is taken for a Windows one: its script is given to nobody
     form = form_of(c.get("/enrolment"))
     assert c.post("/enrolment/add-machine.cmd", data={"form": form, "token": linux_key["key"],
@@ -472,7 +520,8 @@ def test_no_address_of_the_script_is_shown_for_a_key_for_many_and_none_answers_w
     from test_windows_console import ask as one
     (path,) = re.findall(r"'(/api/v1/script/[^']+)'", html.unescape(one(c, system="linux").text))
     got = TestClient(windows["app"], base_url=CONSOLE).get(path)   # one machine's own way, as it was
-    assert got.status_code in (200, 429) and kept[-1]["address"] == "console.example" and kept[-1]["fetch"]
+    assert got.status_code == 200 and "FINGERPRINT='" in got.text
+    assert machine.MANY_NAME not in got.text and kept[-1]["address"] == "console.example" and kept[-1]["fetch"]
 
 
 def test_a_console_given_another_bundle_or_certificate_gives_no_script_the_linux_texts_before_take(reachable):

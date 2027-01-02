@@ -531,6 +531,22 @@ def test_a_second_tenant_neither_reads_nor_changes_the_first_s_identity_nor_its_
         assert s.tokens(first)[0]["used"] == 0
 
 
+def test_the_store_gives_one_machine_s_script_address_to_its_token_s_last_second_and_not_once_it_is_withdrawn(url):
+    """ADR-0007 A-6, ADR-0030 C-4: on each database, what /api/v1/script/... is answered by."""
+    with store.open(url) as s:
+        tenant = store.new_tenant_id()
+        s.tenant_add(tenant, "Alpha organisation", fx.at(0))
+        for digest, fetch in (("33" * 32, "44" * 32), ("55" * 32, "66" * 32)):
+            s.token_add(tenant, digest, fx.at(0, 50), 1, fx.at(0, 1), ("alpha-admin", "a token"),
+                        address="console.example", fetch=fetch)
+        held = {"digest": "33" * 32, "address": "console.example"}
+        assert [s.machine_token(tenant, "44" * 32, at) for at in (fx.at(0, 2), fx.at(59, 49), fx.at(0, 50),
+                                                                  fx.at(1, 50))] == [held, held, None, None]
+        s.token_withdraw(tenant, "33" * 32, fx.at(0, 3), ("alpha-admin", "withdrawn"))
+        assert s.machine_token(tenant, "44" * 32, fx.at(0, 3)) is None   # before its end, and at once
+        assert s.machine_token(tenant, "66" * 32, fx.at(0, 3)) == {"digest": "55" * 32, "address": "console.example"}
+
+
 # --- E4, E5, decisions 4 and 5, A-1, A-3, A-6, A-7, A-9: "Add a machine" on the Enrolment page --------------------
 
 def console_of(s, tmp_path, pem=None, **kwargs):
@@ -597,6 +613,34 @@ def test_an_administrator_chooses_an_address_the_certificate_names_and_is_given_
     assert download.status_code == 200 and download.text == script
     assert "made to add one machine (linux) by 192.0.2.10" in s.record(tenant, newest=True, limit=2)[1]["what"]
     assert "the script of the token" in s.record(tenant, newest=True, limit=1)[0]["what"]
+
+
+def test_one_machine_s_script_address_answers_to_its_token_s_last_second_and_not_at_its_end_nor_once_withdrawn(
+        reachable):
+    """ADR-0007 A-6, ADR-0030 C-4, by what the console answers: the script itself, or the one answer of a token not
+    good."""
+    s, tenant, c, clock_ = (reachable[k] for k in ("store", "tenant", "client", "clock"))
+    api_ = TestClient(reachable["app"], base_url=CONSOLE)
+
+    def address():
+        (path,) = re.findall(r"'(/api/v1/script/[^']+)'", html.unescape(ask_machine(c).text))
+        return path
+    path = address()
+    clock_.t += 3600 - 1
+    got = api_.get(path)
+    assert got.status_code == 200 and "FINGERPRINT='" in got.text
+    clock_.t += 1   # its hour's end
+    got = api_.get(path)
+    assert got.status_code == 401 and "FINGERPRINT" not in got.text
+    assert sign_in(c, "Alpha organisation", "alpha-admin").status_code == 303
+    path = address()
+    assert api_.get(path).status_code == 200
+    gone = c.post("/enrolment", data={"form": form_of(c.get("/enrolment")), "act": "withdraw",
+                                      "token": s.tokens(tenant)[0]["digest"]})
+    assert gone.status_code == 200 and words.TOKEN_WITHDRAWN in gone.text
+    got = api_.get(path)
+    assert got.status_code == 401 and "FINGERPRINT" not in got.text
+    assert len([line for line in s.record(tenant) if "the script of the token" in line["what"]]) == 2   # the two given
 
 
 def test_nothing_of_a_request_enters_the_script(reachable):
