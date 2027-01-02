@@ -1517,3 +1517,46 @@ commander's to overrule:
   operator in that task.
 - AQ-3 (findings 4 and 5: written down). States the builder's table does not list, in which the words are true;
   and a page that cannot be drawn after the refusal, which answers as a store that is busy and denies nothing.
+
+## Amendment AR - what P16.4 builds: rules not the policy's, a state of its own (2027-01-02)
+
+0.35.0 is on main. This task takes N-1. The Table read before ruling (AC-1, AE-6): `policy_shown` and
+`policy_stands` in raqib2/server/web.py; the store's `not_the_policys`, its list read and the filter "behind" of
+its `endpoints`; raqib2/server/reading.py `endpoint_fields`; the row of the Endpoints list in
+templates/parts.html; raqib2/service.py, where the agent says it with the word it holds. What it found: since
+V-4 and W-3 the Overview's count and a group's line count such an endpoint apart, first, whatever word it holds;
+the list's row, the endpoint's own page and the reading API still give the state the two words make - "Up to
+date", "Out of date", or "Policy refused" where nothing was refused - with the alarm beside it on the pages and
+not at all in the API's state; and no filter of the list finds what the count counts. Taken under D-17, the
+commander's to overrule.
+
+- AR-1 (one reading, everywhere). `policy_shown` gives the state "not_policy" for an endpoint that takes
+  policies and says, in its refusal's place, that the rules in force are not its policy's (`not_the_policys`) -
+  whatever word it holds, and whether or not its group is kept: as the counts have read it since W-3. Every
+  reader of that state takes it from there; no second rule decides it. Where the group is not kept, the pages
+  still say so, by what is kept and not by the state.
+- AR-2 (its words and its mark). The state has an exact word, a plain word, a meaning in the glossary and the
+  alarm's mark, with the others in raqib2/server/words.py. Where a row's state says it, the row does not say it
+  a second time beside the state; what it said, whole, stays where it is shown today. The word it holds and its
+  group's word stay in sight beside the state.
+- AR-3 (the list finds what the count counts). `store.ENDPOINTS_ONLY` gains a filter for it, and the Endpoints
+  list offers it with the three it has. It finds those that take policies and whose saying opens as
+  `not_the_policys` reads it - the same two openings, exact to the letter on SQLite and on PostgreSQL alike; a
+  test holds the store's filter and `not_the_policys` to each other, with a saying that differs in the case of a
+  letter alone. The filter "behind" no longer finds one that says so: an endpoint stands in one state, and each
+  list holds what its count counts. The Overview's count of this state and a group's line of it open that list
+  (N-4, for this state alone). This is a change in what the store reads, and nothing in what it writes: no
+  table, column or form of the store changes.
+- AR-4 (the reading API). `policy.state` of an endpoint read by token gives a sixth value for it, in
+  words.READ_POLICY_STATES; `in_force` and `held` are as they were. It is a change in what is read by a program:
+  a reader that knew five values meets a sixth where it read "held", "behind" or "refused" of such an endpoint
+  before. The CHANGELOG says so, in those words. No address, field's name or right changes.
+- AR-5 (what does not change). What an agent says and what the store keeps of it; the alarm written once each
+  time it is said (ADR-0014 B-0); the counts of W-3; reports and what is exported, unless one reads
+  `policy_shown`'s state - then the builder's paper names it and what it now gives, and changes nothing else
+  there.
+- AR-6 (tests). Each way an endpoint can say it - holding its group's word, holding another, in the words of an
+  agent of 0.20.0, its group not kept - reads that state in the list's row, on its own page, in the Overview's
+  count, in its group's line and in the reading API, all from one store. The filter finds each of them and
+  "behind" finds none of them; an endpoint truly behind, and one that truly refused, stand as before. The count
+  of the filtered list is the list's.
