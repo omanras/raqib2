@@ -570,7 +570,9 @@ def ask_machine(c, **data):
 def test_an_administrator_chooses_an_address_the_certificate_names_and_is_given_a_token_and_a_script(reachable):
     s, tenant, c = reachable["store"], reachable["tenant"], reachable["client"]
     page = html.unescape(c.get("/enrolment").text)
-    assert re.findall(r'<option value="([^"]+)">', page) == OFFERED   # no loopback name or address is offered
+    # no loopback name or address is offered: by neither form, one machine's and (ADR-0030) many machines'
+    assert [re.findall(r'<option value="([^"]+)">', form) for form in page.split("<form ") if (
+        '<select name="address">' in form)] == [OFFERED, OFFERED]
     assert words.machine_way(True) in page and words.MACHINE_WINDOWS in page
     got = ask_machine(c, address="192.0.2.10")
     page = html.unescape(got.text)

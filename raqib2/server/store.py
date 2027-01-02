@@ -5785,20 +5785,21 @@ class Store:
 
     @_written
     def token_fetched(self, tenant, digest, at, entry):
-        """ADR-0007 A-7: one fetch more of the tenant's good token of that digest, at most FETCHES_MOST, with entry in
-        the record; Refused where it is not good or its fetches are spent. Returns the count of its fetches."""
+        """ADR-0007 A-7: one fetch more of the tenant's good token of that digest, at most FETCHES_MOST for each
+        enrolment it is good for (ADR-0030 A-1), with entry in the record; Refused where it is not good or its
+        fetches are spent. Returns the count of its fetches."""
         _tenant(tenant), _hex(digest, "digest"), _time(at, "at")
         who, what = _entry(entry)
         with self._write() as c:
             self._lock(c, tenant)
             done = c.execute(update(TOKENS).where(TOKENS.c.tenant == tenant, TOKENS.c.digest == digest,
-                                                  TOKENS.c.fetched < FETCHES_MOST, self._good(at))
+                                                  TOKENS.c.fetched < FETCHES_MOST * TOKENS.c.uses, self._good(at))
                              .values(fetched=TOKENS.c.fetched + 1))
             if done.rowcount != 1:
                 raise Refused("no good token of that digest with a fetch left in this tenant; nothing was changed")
-            count = c.execute(select(TOKENS.c.fetched).where(TOKENS.c.tenant == tenant,
-                                                             TOKENS.c.digest == digest)).scalar_one()
-            self._record_entry(c, tenant, who, "%s (%d of %d)" % (what, count, FETCHES_MOST), at)
+            count, uses = c.execute(select(TOKENS.c.fetched, TOKENS.c.uses).where(
+                TOKENS.c.tenant == tenant, TOKENS.c.digest == digest)).one()
+            self._record_entry(c, tenant, who, "%s (%d of %d)" % (what, count, FETCHES_MOST * uses), at)
         return count
 
     @_written

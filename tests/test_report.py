@@ -532,6 +532,7 @@ SAMPLES = {   # each of the record's words, as a line of it is written
     "record_forgotten": ("w",), "record_group_made": ("n", None), "record_group_removed": ("n", "p1-abc", None),
     "record_group_renamed": ("o", "n", "p1-abc", None), "record_left": ("op", "auditor"),
     "record_left_copied": ("op", "auditor"), "record_machine_token": ("abc", "linux", None),
+    "record_many_token": ("abc", "linux", None, 12, 7),   # ADR-0030 decision 2
     "record_moved": ("e", "a", "w", "b", "w2", None), "record_operator_made": ("n", "m"),
     "record_operator_removed": ("n",), "record_output": (["c"],),
     "record_pair": ("h", "f", ["a.example"], "x", False, False),

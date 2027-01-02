@@ -167,21 +167,34 @@ def test_after_the_first_run_a_sign_in_lands_on_the_overview_whose_steps_go_on_f
 
 # --- I-2: Add machines, three steps on one page ---
 
-def stages(text):
-    """The page's three steps, by their numbers and names: each one's own piece of the page."""
+def stages(text, run=words.STAGE_RUN):
+    """The page's three steps, by their numbers and names: each one's own piece of the page. run: step two's name,
+    another where a key for many was made (ADR-0030)."""
     whole = between(text, '<ol class="stages" aria-label="%s">' % words.ADD_MACHINE, "\n</ol>")
     found = re.findall(r'<li class="stage">\s*<h2><span class="nth">(\d)</span> ([^<]*)</h2>(.*?)'
                        r'(?=<li class="stage">|\Z)', whole, re.S)
     assert [(n, name) for n, name, _rest in found] == [
-        ("1", words.STAGE_SYSTEM), ("2", words.STAGE_RUN), ("3", words.STAGE_SEE)]
+        ("1", words.STAGE_SYSTEM), ("2", run), ("3", words.STAGE_SEE)]
     return [html.unescape(rest) for _n, _name, rest in found]
 
 
 def parts(text):
-    """The parts of step one: {the system's name: (whether it stands open, what is in it)}."""
+    """The parts of step one: {the system's name: (whether it stands open, what is in it for one machine)}. What
+    each holds for many machines (ADR-0030) is many_parts(), which is taken out here."""
     return {name: (bool(opened), rest) for opened, name, rest in re.findall(
         r'<details class="opens" name="systems"( open)?>\s*<summary>([^<]*)</summary>(.*?)</details>',
-        stages(text)[0], re.S)}
+        MANY_PART.sub("", stages(text)[0]), re.S)}
+
+
+MANY_PART = re.compile(r'<details class="opens many"( open)?>\s*<summary>([^<]*)</summary>(.*?)</details>', re.S)
+
+
+def many_parts(text):
+    """ADR-0030: each system's closed part for many machines, in the systems' order: [(whether it stands open, what
+    is in it)]."""
+    found = MANY_PART.findall(stages(text)[0])
+    assert {name for _opened, name, _rest in found} <= {words.MANY}
+    return [(bool(opened), rest) for opened, _name, rest in found]
 
 
 def by_hand(text):
@@ -372,6 +385,7 @@ def test_a_bundle_that_does_not_match_its_digest_is_an_alarm_in_sight_at_the_hea
             assert alarms_of(body(text).split('<ol class="stages"')[0]) == [said_]
             assert alarms_of(stages(text)[0]) == [said_]
             beside = stages(text)[0].split(said_)[0]   # outside the closed parts, right after its system's own
+            beside = MANY_PART.sub("", beside)   # ADR-0030: Linux's own, for many machines, where it is offered
             assert beside.count("<details") == beside.count("</details>") == {"Linux": 1, "Windows": 2}[system]
             assert (system, why) in reasons(text)
             assert not [rest for _opened, rest in parts(text).values() if "alarm" in rest]

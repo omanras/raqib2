@@ -42,7 +42,9 @@ address, its system - and is searched by any of these within the tenant; the End
 itself, and apart where the console heard it from. The Enrolment page gains "Add a machine" (decision 4): a token
 for one use and one hour, and a script made for this console (machine.py), pinned to the certificate the console
 serves and to the endpoint's bundle it holds (decision 5, --bundles); where the console listens on loopback alone,
-stands behind a proxy, or holds no bundle, the page says so and what to give it.
+stands behind a proxy, or holds no bundle, the page says so and what to give it. ADR-0030: beside one machine, many
+by one key - the same token, for so many machines and days - with the texts that carry it, run by an administrator
+or his organisation's own tool: the console logs in to no machine.
 
 ADR-0012: the Groups page and a group's page (decisions 1 to 6): groups made, named, removed while empty; an endpoint
 moved on its page; a group's next policy made - a rule switched, a threshold set, a rule added by the engine's form or
@@ -289,7 +291,8 @@ STATE_MOST = 512                 # the characters of a state read at all
 # the act a form names where it names none
 FRESH_PAGE_ACTS = {"accounts": ("add", "provider", "way", "require", "reset", "unbind", "role", "remove"),   # ADR-0024
                    "output": ("set", "trial"),
-                   "settings": ("sso_discover", "sso_set", "sso_roles", "read_make"), "enrolment": ("make", "machine"),
+                   "settings": ("sso_discover", "sso_set", "sso_roles", "read_make"),
+                   "enrolment": ("make", "machine", "machines"),
                    "group": ("place-add", "place-change", "place-remove", "switch", "threshold", "add", "remove-rule",
                              "notices", "beat", "back", "copy", "rename", "remove"), "groups": ("make",),
                    "endpoint": ("move",), "case": ("collect", "export"), "second-factor": ("begin", "off"),
@@ -3506,7 +3509,8 @@ class Console:
     def enrolment(self, request, form, seat):
         """ADR-0004 decision 2: make a token (shown once, kept as its digest), list them, withdraw one. ADR-0029
         I-2, I-3: adding a machine in three steps - its system, what to run there, the endpoints enrolled in the
-        last hour - and beneath them, closed until an act of its own is answered, the token made by hand."""
+        last hour - and beneath them, closed until an act of its own is answered, the token made by hand. ADR-0030
+        decision 2: its second way, many machines by one key - the same token, for so many machines and days."""
         may = seat.role in CAN["token_add"]
         message, tone, status, made, machine_made = None, "calm", 200, None, None
         act = asked = None
@@ -3517,7 +3521,7 @@ class Console:
             if not may:
                 raise HTTPException(403)
             act, asked = field(form, "act", store.WORD), field(form, "system", store.WORD)
-            refused = self.guarded(request, seat, form) if act in ("make", "machine") else None
+            refused = self.guarded(request, seat, form) if act in ("make", "machine", "machines") else None
             if refused:
                 message, tone, status = refused[0], "alarm", refused[1]   # A-10, as ADR-0003 B-7
             elif act == "make":
@@ -3533,7 +3537,8 @@ class Console:
                                          (seat.account, words.record_token_made(digest[:MARK], int(hours),
                                                                                 int(uses))))
                     made, message = "%s.%s" % (seat.tenant, secret), words.TOKEN_MADE
-            elif act == "machine":   # ADR-0007 decision 4 and A-1: an address the served certificate names
+            elif act in ("machine", "machines"):   # ADR-0007 decision 4 and A-1: an address the served certificate
+                # names; ADR-0030 decision 2: one machine's token, or a key for many
                 address = field(form, "address", store.NAME)
                 system = field(form, "system", store.WORD)
                 secret = secrets.token_urlsafe(TOKEN_BYTES)
@@ -3546,22 +3551,28 @@ class Console:
                         raise machine.Refused("WINDOWS_BY_NUMBER")   # G-5
                     if address not in offered:
                         raise machine.Refused("ADDRESS_NOT_OFFERED")
+                    many = self.many_asked(form) if act == "machines" else None
                     if system == machine.WINDOWS_SYSTEM:   # ADR-0010 F-2: the script carries the token
-                        script = self.windows_script(address, "%s.%s" % (seat.tenant, secret))
+                        script = self.windows_script(address, "%s.%s" % (seat.tenant, secret), many)
                     else:
                         script = self.machine_script(address)
                 except machine.Refused as exc:
                     message, tone, status = getattr(words, exc.args[0]), "alarm", 400
                 else:
                     digest, fetch = store.digest_of(secret), None
-                    if system == "linux":   # A-6: the address of the script, good for the token's hour
+                    if system == "linux":   # A-6: the address of the script, good for the token's hour - or its days
                         fetch = secrets.token_urlsafe(TOKEN_BYTES)
-                    self.store.token_add(seat.tenant, digest, written(t + MACHINE_HOURS * 3600), 1, at,
-                                         (seat.account, words.record_machine_token(digest[:MARK], system, address)),
-                                         address=address, fetch=store.digest_of(fetch) if fetch else None)
-                    made, message = "%s.%s" % (seat.tenant, secret), words.MACHINE_MADE
-                    machine_made = {"system": system, "script": script, "address": address,
-                                    "needs": words.stage_needs(system, address, self.listen[1]),
+                    uses, hours, entry, message, needs = (
+                        1, MACHINE_HOURS, words.record_machine_token(digest[:MARK], system, address),
+                        words.MACHINE_MADE, words.stage_needs) if many is None else (
+                        many[0], many[1] * 24, words.record_many_token(digest[:MARK], system, address, *many),
+                        words.many_made(*many), words.many_needs)
+                    self.store.token_add(seat.tenant, digest, written(t + hours * 3600), uses, at,
+                                         (seat.account, entry), address=address,
+                                         fetch=store.digest_of(fetch) if fetch else None)
+                    made = "%s.%s" % (seat.tenant, secret)
+                    machine_made = {"system": system, "script": script, "address": address, "many": many,
+                                    "needs": needs(system, address, self.listen[1]),
                                     "digest": hashlib.sha256(script.encode("ascii")).hexdigest()}
                     if fetch is None:   # ADR-0010 F-2: Windows - no one-line command (not measured)
                         machine_made["checks"] = words.windows_checks(machine.colons(self.facts["fingerprint"]),
@@ -3574,6 +3585,15 @@ class Console:
                             "download": "/enrolment/add-machine.sh?" + urllib.parse.urlencode({"address": address}),
                             "checks": words.machine_checks(machine.colons(self.facts["fingerprint"]),
                                                            self.bundle["digest"], machine.way_of(self.facts))})
+                    if many is not None and fetch is None:   # ADR-0030 decision 4: what a management tool runs
+                        machine_made["tool"] = machine.TOOL
+                    elif many is not None:   # decision 3: the script made for many, and what carries it; the one
+                        # command, and the address it fetches from, are one machine's as before (api.py serves it)
+                        script = self.machine_script(address, many=True)
+                        machine_made.update({
+                            "digest": hashlib.sha256(script.encode("ascii")).hexdigest(),
+                            "download": "%s&many=1" % machine_made["download"],
+                            "loop": machine.loop(script), "play": machine.PLAY})
             elif act == "withdraw":
                 digest = field(form, "token", store.DIGEST)
                 try:
@@ -3620,7 +3640,8 @@ class Console:
             way = words.machine_way(machine.way_of(self.facts))   # ADR-0013 decision 6, A-3: the trust set
             if systems[1]["offered"] and machine.way_of(self.facts) == "store":   # G-6
                 systems[1]["note"] = words.MACHINE_WINDOWS_STORE
-        opened = None if machine_made else asked if act == "machine" and asked in SYSTEMS else SYSTEMS[0]
+        opened = None if machine_made else asked if act in ("machine", "machines") and asked in SYSTEMS else SYSTEMS[0]
+        many_opened = opened if act == "machines" else None   # ADR-0030: a refused key's own part, in sight again
         lately, unread = None, words.ENROLLED_UNREAD
         try:
             lately = self.part_read(lambda: self.enrolled_lately(seat, t), words.LOG_ENROLLED_UNREAD,
@@ -3635,8 +3656,20 @@ class Console:
                          hours_most=store.TOKEN_HOURS_MOST, uses_most=store.TOKEN_USES_MOST,
                          machine_made=machine_made, fingerprint=fingerprint, way=way, systems=systems,
                          reasons=self.machine_reasons(), opened=opened, lately=lately, unread=unread,
-                         most=store.ENROLLED_MOST,
-                         by_hand=act in ("make", "withdraw") or part is not None)
+                         most=store.ENROLLED_MOST, many_opened=many_opened,
+                         machines_most=machine.MACHINES_MOST, days_most=machine.DAYS_MOST,
+                         by_hand=act in ("make", "withdraw") or part is not None or bool(
+                             machine_made and machine_made["many"]))   # a key's uses, and its withdrawal, in sight
+
+    @staticmethod
+    def many_asked(form):
+        """ADR-0030 decision 2: (machines, days) of a key for many, each a whole number of its bounds; else
+        machine.Refused, by the key of its words."""
+        given = [field(form, name, 8).strip() for name in ("machines", "days")]
+        many = tuple(int(n) for n in given) if all(SEQ.match(n) for n in given) else (0, 0)
+        if not machine.key_bounds(*many):
+            raise machine.Refused("MANY_BOUNDS")
+        return many
 
     def enrolled_lately(self, seat, t):
         """ADR-0029 I-2, J-1, step three: the endpoints enrolled within LATELY of t, of all the tenant's, the
@@ -3708,35 +3741,54 @@ class Console:
             raise machine.Refused("NO_ADDRESS")
         return offered
 
-    def machine_script(self, address):
-        """The script for a machine to reach this console at an address its certificate names (A-1)."""
+    def machine_script(self, address, many=False):
+        """The script for a machine to reach this console at an address its certificate names (A-1); many: the one
+        made for many machines (ADR-0030 decision 3)."""
         if address not in self.machine_offered():
             raise machine.Refused("ADDRESS_NOT_OFFERED")
-        return machine.make(address, self.listen[1], self.facts, self.bundle)
+        return machine.make(address, self.listen[1], self.facts, self.bundle, many=many)
 
     def machine_download(self, request, form, seat):
-        """ADR-0007 decision 4: the script, to download, for an address offered. It holds no token."""
+        """ADR-0007 decision 4: the script, to download, for an address offered - one machine's, or (many=1, ADR-0030
+        decision 3) the one made for many. Neither holds a token."""
         if seat.role not in CAN["token_add"]:
             raise HTTPException(403)
         try:
-            script = self.machine_script(request.query_params.get("address", "")[:store.NAME])
+            script = self.machine_script(request.query_params.get("address", "")[:store.NAME],
+                                         many=request.query_params.get("many") == "1")
         except machine.Refused:
             raise HTTPException(404) from None
         return Response(script.encode("ascii"), media_type="text/x-shellscript; charset=us-ascii", headers={
             "content-disposition": "attachment; filename=%s" % machine.SCRIPT_NAME})
 
-    def windows_script(self, address, token):
+    def windows_script(self, address, token, many=None):
         """ADR-0010 F-2: the script for a Windows machine to reach this console at an address its certificate names
-        (A-1), carrying the token given."""
+        (A-1), carrying the token given; many: (machines, days), the key's (ADR-0030 decision 4)."""
         if address not in self.machine_offered(machine.WINDOWS_SYSTEM):
             raise machine.Refused("ADDRESS_NOT_OFFERED")
-        return machine.windows_script(address, self.listen[1], self.facts, self.windows, token)
+        return machine.windows_script(address, self.listen[1], self.facts, self.windows, token, many=many)
+
+    def made_for_many(self, seat, digest, at):
+        """ADR-0030 A-4: (machines, days) of the tenant's good token of that digest, as the store holds them, where it
+        was made for many; None for one machine's. Its time tells the two apart: one machine's is good for
+        MACHINE_HOURS, a key for a day at the least. machine.Refused where the store holds it as good no more."""
+        after = None
+        while True:
+            held = self.store.tokens(seat.tenant, at, good=True, after=after, limit=store.BATCH)
+            for token in held:
+                if token["digest"] == digest:
+                    days = round((seconds(token["ends"]) - seconds(token["made"])) / 86400)
+                    return (token["uses"], days) if days else None
+            if len(held) < store.BATCH:
+                raise machine.Refused("TOKEN_NOT_HELD")
+            after = held[-1]["digest"]
 
     def windows_download(self, request, form, seat):
         """ADR-0010 F-2: the script for Windows, given as a file, the same bytes as the page shows: posted with the
         session's value against forged posts, by an administrator of the tenant whose token for one machine it
         carries - good, made for Windows (an address and no fetch key) - and of the address it was made for. Any
-        other: 404, the same for a token of another tenant as for none."""
+        other: 404, the same for a token of another tenant as for none. A key for many (ADR-0030): the script made for
+        many, its count and days read of the store, never of the request."""
         self.check_post(request, form, seat.form)
         if seat.role not in CAN["token_add"]:
             raise HTTPException(403)
@@ -3748,7 +3800,8 @@ class Console:
         if held is None or held["address"] != address:
             raise HTTPException(404)
         try:
-            script = self.windows_script(address, "%s.%s" % (seat.tenant, secret))
+            script = self.windows_script(address, "%s.%s" % (seat.tenant, secret),
+                                         self.made_for_many(seat, held["digest"], now()))
         except machine.Refused:
             raise HTTPException(404) from None
         self.store.record_add(seat.tenant, seat.account, words.record_windows_script_given(held["digest"][:MARK],

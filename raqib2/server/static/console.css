@@ -434,6 +434,12 @@ pre.document, pre.script {
 .opens[open] > summary { margin-bottom: 0.5rem; }
 .opens > .stack { max-width: 34rem; margin-bottom: 1.25rem; }
 .by-hand { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+/* ADR-0030: many machines by one key - its part beneath one machine's form, and the ways that carry it */
+.many { margin: 0 0 1rem; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line); }
+.stage h3 { margin-top: 1.75rem; }
+.ways { max-width: 80ch; margin: 0 0 0.75rem; padding-inline-start: 1.4rem; }
+.ways li { margin-bottom: 0.35rem; }
+.unmeasured { font-weight: 600; }
 .enrolled { margin-bottom: 0.75rem; }
 .enrolled > li { display: flex; align-items: baseline; gap: 0.6rem; }
 .enrolled > li > span { min-width: 0; overflow-wrap: break-word; }
@@ -763,6 +769,7 @@ form.searched label { min-width: 0; max-width: 100%; }
 }
 
 @media (max-width: 799px) {
+  .stage p { overflow-wrap: anywhere; }   /* ADR-0030: a fingerprint and a digest, longer than the page is wide */
   .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .frame:before { content: none; }
   .main { grid-area: 2 / 1; }

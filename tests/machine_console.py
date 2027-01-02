@@ -7,7 +7,11 @@ fails where a second is opened).
     python -I machine_console.py CONFIG LOG -I -c CODE ARGS...
 
 CONFIG is a JSON file: {tree, url, cert, key, bundles, refuse}; refuse: the console is not reached. It writes to LOG
-the arguments it was given (all but the code), each connection, and the paths the console was asked."""
+the arguments it was given (all but the code), each connection, and the paths the console was asked.
+
+waits (ADR-0030 A-2), where CONFIG names it: [how many, the answer's body] - so many askings, counted in LOG over
+every run, are answered 429 with that body before the console itself is asked; and no sleep is slept: each is
+written to LOG."""
 
 import json
 import os
@@ -15,6 +19,7 @@ import socket
 import ssl
 import sys
 import threading
+import time
 
 config_path, log = sys.argv[1:3]
 given = sys.argv[3:]
@@ -66,9 +71,16 @@ def serve(end):
     method, path, _version = head[0].split(" ")
     headers = dict(line.split(": ", 1) for line in head[1:] if ": " in line)
     served.append(path)
-    got = console.request(method, path, headers={k: v for k, v in headers.items() if k.lower() == "authorization"})
-    tls.sendall(b"HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (got.status_code,
-                                                                                    len(got.content)) + got.content)
+    how_many, body = config.get("waits") or (0, "")
+    with open(log, encoding="utf-8") as handle:
+        waited = handle.read().splitlines().count("waited")
+    if waited < how_many:
+        note("waited")
+        status, content = 429, body.encode("ascii")
+    else:
+        got = console.request(method, path, headers={k: v for k, v in headers.items() if k.lower() == "authorization"})
+        status, content = got.status_code, got.content
+    tls.sendall(b"HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (status, len(content)) + content)
     tls.close()
 
 
@@ -82,6 +94,8 @@ def create_connection(address, *args, **kwargs):
 
 
 socket.create_connection = create_connection
+if config.get("waits"):
+    time.sleep = lambda seconds: note("slept %d" % seconds)
 sys.argv = ["-c"] + given[3:]
 try:
     exec(compile(given[2], "<the fetch>", "exec"), {"__name__": "__main__"})
