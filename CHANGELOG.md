@@ -3,6 +3,46 @@
 Every merge into main that changes what Raqib 2 does has a number and an entry here, the newest first. Each entry
 says what is new and what was not measured.
 
+## 0.35.0 - 2027-01-02
+
+What is new (ADR-0029 Amendments AO to AQ):
+- A provider's operator who asks to enter a customer is told what was done when the entry is refused. The store
+  leaves every customer the operator is inside before it writes the new entry - by design, so that an operator
+  is never inside two at once - and that order is as it was. What changed is the answer: it said "nothing else
+  was changed", or that a record says what it does not, after a leaving had been made. Now a refusal that comes
+  once the store was asked says what the page read of the session - that it was inside a customer, by name, and
+  was left there first, and where it is now - and then what may be so and cannot be read: that the operator's
+  other sessions were left too, and that the record of the customer asked for may hold the line of an entry that
+  was not made. The page that answers is drawn for the session as it is.
+- A leaving's line that could not be written is said as kept, and written when that customer's store can be
+  written - for a detached customer, when it is attached - and not as written by the server's timer.
+- The removal of an operator, a customer's code made or withdrawn, and a customer added no longer say that
+  nothing was changed where a write came first. raqib2/server/store.py is not touched.
+
+Not done, and said (ADR-0029 AQ-1, AQ-2):
+- Three older sentences still say of a line kept for a detached customer that it is in the record, or that the
+  timer's next pass writes it; one stands beside the new sentence on the same page. And where it is this very
+  session that was left, in a race, the answer names only the operator's other sessions.
+
+Measured, and not:
+- The gate, on the rig (a virtual machine, everything as root), on the branch's last commit (dfedb96): 3090
+  passed on SQLite; with PostgreSQL in three parts (T-3) 1564, 1414 and 1253 passed, 4231 in all. The builder's
+  SQLite run overlapped for its last nine minutes or so a PostgreSQL part that was then stopped and run again
+  alone; the engine's own tests were not run there, nothing under engine/ differing from main. The merge's own
+  tree was gated anew, each way by itself: its commit says the counts, and those of GitHub's machines on the
+  branch's last commit.
+- Two builder commits, each read by a fresh reader that ran nothing. The first review found the refusals true
+  where the page can read what was done and untrue where it cannot: another session of the same operator, the
+  entry's line already written, a leaving kept for a detached customer. The second found nothing the second
+  commit made untrue.
+- The Table ran a console with a provider on the rig and, in a browser, as its made-up operator: entered one
+  customer, was refused by the guard for another from inside it - the frame still said the first - entered the
+  second, and left. The refusals that follow a leaving were not made in a browser.
+- NOT measured: any refusal after a leaving on a running console - a customer's store that takes no line, a
+  customer detached at the machine inside the race, two requests at one moment, a commit whose answer is lost
+  (the tests make each on the store's own methods); how the longer answers read on a narrow screen; any of it by
+  a person who runs a provider; an install of this number on a real machine.
+
 ## 0.34.0 - 2027-01-01
 
 What is new (ADR-0029 Amendments AK to AN):

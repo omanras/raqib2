@@ -757,8 +757,9 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
         "operators": {"provider_page", "keys_unopened"}, "directory": {"provider_page", "keys_unopened", "endpoints_counted", "keys_checked"}, "customer_add": {"provider_page"}, "operator_code_add": {"provider_page"},
         "operator_codes": {"provider_page"}, "operator_code_withdraw": {"provider_page"},
         "operator_remove": {"provider_page"}, "operator_factor_off": {"provider_page", "second_factor"},
-        "operator_entries": {"provider_page"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
-        "operator_session_add": {"sign_in_local"}, "operator_session": {"bind"},
+        "operator_entries": {"provider_page", "removal_refused"}, "operator_leave": {"leave"}, "operator_enter_one": {"provider_page"},
+        "operator_session_add": {"sign_in_local"},
+        "operator_session": {"bind", "entry_refused"},   # ADR-0029 AO-6: read again after an entry was refused
         "operator_session_used": {"bind", "sign_in_code"}, "operator_session_end": set(),
         "operator_sessions_lapsed": {"lapse"}, "operator_factor_begin": {"second_factor"},
         "operator_factor_confirm": {"second_factor"}, "operator_factor_use": {"use_factor"},
@@ -776,7 +777,8 @@ def test_one_function_binds_a_request_to_its_tenant_and_every_page_passes_that_t
     assert set(may) <= set(store.INSTALLATION)
     alone = {   # ADR-0024 F-9 (T-6): the methods of store.Stores alone, each held to the functions that may call it
         "first_run_stood": {"first_run"}, "customer_held": {"provider_page"},   # E-1; F-3
-        "changes": {"served_said"}, "customer": {"key_said", "provider_page", "key_look"}, "customer_key": {"key_read"},   # ADR-0029 AK-5
+        "changes": {"served_said"}, "customer": {"key_said", "provider_page", "key_look",
+                                                      "entry_refused"}, "customer_key": {"key_read"},   # ADR-0029 AK-5
         "customer_key_set": {"key_read"}, "destroyed_count": {"provider_page"}, "destroyed_rows": {"provider_page"},
         "finding": {"key_said"}, "finding_ended": {"key_said"},
         "installation_findings": {"own_findings", "provider_page"}, "owed": {"provider_page"},

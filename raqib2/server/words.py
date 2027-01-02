@@ -952,7 +952,11 @@ ENTER_REFUSED = "Entering as an administrator asks your own password, your code 
 ADD_CUSTOMER = "Add a customer"
 CUSTOMER_NAME = "Its name"
 CUSTOMER_SUFFIX = "Its suffix (small letters, digits and hyphens; made from its name where left empty)"
-CUSTOMER_HELD = "A customer of that name or that suffix is held already; nothing was changed."
+# ADR-0029 AO-4: said of every failure of an adding that has no words of its own, and the row can stand after one
+CUSTOMER_HELD = ("No customer was added by this act: one of that name or that suffix is held already, or it could "
+                 "not be made now. Where a making of that name was begun and did not end - this one, or one "
+                 "before it - its row in the list says so, or it was taken away; asked again under the same name "
+                 "after two minutes, it is finished or begun anew.")
 SUFFIX_WRONG = "A suffix is 1 to 32 small letters, digits and hyphens, not beginning or ending with one, nor provider."
 OPERATORS = "The provider's operators"
 ADD_OPERATOR = "Add an operator"
@@ -969,8 +973,6 @@ def customer_added(suffix):
 # ADR-0023 (D-10): each customer's store its own
 CUSTOMER_NOT_SERVED = ("That customer's store is not served now: nothing was done. Its row says why; it is served again "
                        "once its store is (raqib2 server upgrade-store, or its file or database back).")
-ENTER_NOT_WRITTEN = ("The entry's line could not be written in the customer's own record, so it was not entered "
-                     "(ADR-0023 decision 5); nothing else was changed.")
 # ADR-0028 C-7: an adding refused at the place of its store, and C-6: one met by another still young
 CUSTOMER_AT_ITS_PLACE = ("Refused: at the place of this customer's store lies something no adding of the "
                          "console's marked, or that cannot be read. It was not touched, and no customer was "
@@ -1192,7 +1194,47 @@ FACTOR_RESET = "The second factor was reset, and the act is in the record."
 RESET_FACTOR = "Reset the second factor of another account"
 RESET = "Reset the second factor"
 ACCOUNT_NOT_HELD = "No other account of that name; nothing was changed."
-ENTER_MOVED = "The session was moved elsewhere at the same moment; it is not in this customer, and its record says so."
+# ADR-0029 AP-3: a leaving, or a code's withdrawal, is made in the directory with its line kept there in the same write;
+# the line is written in the customer's record then, or where it cannot be, later: never in a detached customer's
+LINE_KEPT = ("is kept and is written there when its store can be written - for a customer that is detached, when it is "
+             "attached - and it is lost with a customer that is destroyed first")
+# ADR-0029 AO-2, AO-3, AP-1, AP-2: an entry refused once the store was asked for it. The refusal; then, of the session,
+# where it was left and where it is now, as the page read it; then, in every state, what may be so (ENTER_MAY_BE)
+ENTER_MOVED = ("This act did not enter the session into the customer asked for: the session was moved, or ended, "
+               "at the same moment.")
+ENTER_REMOVED = ("The customer asked for is detached or destroyed: no session enters it, and its acts are commands at "
+                 "the machine (ADR-0023 decision 7). This act did not enter the session into it.")
+ENTER_FAILED = ("The entry could not be written whole, so this act did not enter the session into the customer "
+                "asked for (ADR-0023 decision 5).")
+ENTER_NOT_KNOWN = ("The store failed as this entry was written, and it is not known from that whether it was "
+                   "done.")
+ENTER_MAY_BE = ("What may be so, and is not known to this page: every other session of this operator that was inside "
+                "a customer may have been left there first, each leaving written in that customer's record or kept "
+                "for it; and the record of the customer asked for may hold the line of this entry, even where the "
+                "entry was not made.")
+
+
+def session_left(organisation):
+    return ("The session was inside %s when this was asked, and was left there first: the leaving is in the record "
+            "of %s, or %s." % (organisation, organisation, LINE_KEPT))
+
+
+SESSION_LEFT_DESTROYED = ("The session was inside a customer when this was asked that has been destroyed since: "
+                          "nothing of that customer's record is kept.")
+
+
+def session_inside(organisation, role):
+    return "The session is inside %s now, as %s." % (organisation, role)
+
+
+SESSION_NOWHERE = "The session is inside no customer now."
+SESSION_ENDED = ("The session has ended: sign in again. Any customer it was inside was left: the leaving is in "
+                 "that customer's record, or %s." % LINE_KEPT)
+SESSION_UNREAD = ("Where the session is now could not be read, and is not known here: open this page again before "
+                  "you ask anew.")
+SESSION_UNREAD_LEFT = ("Whether the session was left at the customer it was inside when this was asked, and where "
+                       "it is now, could not be read and is not known here: open this page again before you ask "
+                       "anew.")
 CODE_STATES = {"none": "none", "taken": "taken", "withdrawn": "withdrawn", "ended": "ended", "open": "open",
                "closed": "closed: an account stood"}   # ADR-0024 E-1: by the console, not taken by a giving
 CUSTOMER_CODE = "First administrator's code"
@@ -1206,7 +1248,19 @@ CODE_MARK = "Code (the start of its digest)"
 CODE_ENDS = "Ends (server's clock)"
 TAKER = "Taken by"
 RECORD_OPERATOR_CODE_WITHDRAWN = "a code for a new operator withdrawn"
-CODE_TAKEN = "Its first administrator was made: no other code is made."
+# ADR-0029 AO-4: a code's line is written in the customer's record before the code; a withdrawal is made before its line
+CODE_NOT_MADE = ("No other code was made: one is made only while the customer holds no account, and where the "
+                 "store takes it. Where the store failed at this act, the customer's record may hold the line of "
+                 "a code that was not made.")
+CODE_REMOVED = ("That customer is detached or destroyed: nothing is done to it on a page - its acts are commands "
+                "at the machine (ADR-0023 decision 7). No code was made; where it was removed at the very moment "
+                "of this act, its record may hold the line of one.")
+CODE_NOT_KNOWN = ("The store failed as this code was written, and it is not known whether it was kept. It is "
+                  "shown nowhere, and a code given before it may open nothing now: make another. The customer's "
+                  "record may hold the line of this one either way.")
+CODE_VOIDED = ("The code was withdrawn and opens nothing, but the act did not end whole: its line is in the "
+               "customer's record, or %s. The installation's own record holds no line of it." % LINE_KEPT)
+CODE_NOT_VOIDED = "This act did not withdraw the code: the store did not take it now, and nothing was changed."
 OPERATOR_CODE = "Make a code for a new operator"
 OPERATOR_CODE_MADE = ("A one-time code for a new operator, shown once and good for seven days: the operator gives it "
                       "on the first-run page and chooses its own name and password there:")
@@ -1216,6 +1270,18 @@ REMOVE_OPERATOR_DO = "Remove the operator"
 RESET_OPERATOR = "Reset another operator's second factor"
 OPERATOR_REMOVED = "The operator was removed - its entries left, each in its customer's record - and its sessions ended."
 OPERATOR_NOT_REMOVED = ("Not another operator of that name, or the last; nothing was changed.")
+# ADR-0029 AO-4: the removal of an operator that was inside a customer, refused. No customer is named: the one who
+# reads it is not the one who was inside (rule 11)
+OPERATOR_STAYS = ("This act did not remove the operator: it is the last, or it was removed or entered a customer "
+                  "again at the same moment, or the store did not take the act.")
+OPERATOR_REMOVAL_NOT_KNOWN = ("The store failed as this act was written, and it is not known from that whether "
+                              "the operator was removed: the operators listed on this page say whether it stands. "
+                              "The installation's record holds no line of this act.")
+OPERATOR_LEFT = ("Before this was refused it left a customer it was inside, or more than one: each leaving is in "
+                 "that customer's record, or %s." % LINE_KEPT)
+OPERATOR_LEFT_NONE = "Nothing was changed."
+OPERATOR_LEFT_UNREAD = ("Whether it left the customer it was inside when this was asked could not be read, and is "
+                        "not known here.")
 INSTALLATION_RECORD_LINK = "The installation's own record"
 SERVER_COMMAND = "the server's command"
 

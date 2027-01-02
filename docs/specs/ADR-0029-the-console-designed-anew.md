@@ -1421,3 +1421,99 @@ letter, AL-4). It is merged as 0.34.0. Taken under D-17, the commander's to over
 - AN-3 (finding 3: carried). The log line of looks not made says they are tried at the next tick; a look that
   ran late is tried a minute later.
 - AN-4 (carried on, unchanged). AM-5's; AL-6's.
+
+## Amendment AO - what P16.3 builds: an operator between two customers is told what was done (2027-01-02)
+
+0.34.0 is on main. This task takes Z-4. The Table read the store's entry of an operator into a customer
+(ADR-0008 C-2, ADR-0023 decision 5): every entry the operator holds is left first - the binding taken away, the
+leaving's line written in that customer's record, or owed and written by the timer - then the entry's line is
+written in the customer being entered, then the session is bound. That order is deliberate: never in two
+customers at once, and a record that says too much rather than too little. It stays. What is not true is what
+three refusals say after the leaving has been done. Taken under D-17, the commander's to overrule.
+
+- AO-1 (the order of the writes does not change). raqib2/server/store.py is not touched. The task is the words
+  of the refusals and what the page reads to choose them.
+- AO-2 (an entry refused after the operator was left elsewhere). Today, where the entry's line cannot be
+  written, the answer says "it was not entered; nothing else was changed"; where the customer was detached or
+  destroyed in the race, "Nothing was changed"; where the store failed at its commit, that it is not known
+  whether the act was done. Each may follow a leaving already made. Where the operator was inside a customer
+  when it asked, and is inside it no more, the answer says so beside the refusal: that it was left there first,
+  by name, and that the leaving is written in that customer's record, or will be by the server's timer where it
+  is still owed. Where it was inside none, or is still inside the one it was in, the words of today.
+- AO-3 ("its record says so"). Where the session was found bound elsewhere at the same moment, no line is
+  written in the record of the customer asked for: the answer does not say that its record says so. It says that
+  the session was not entered into this customer, and where the session is now.
+- AO-4 (removing an operator, and its like). The same rule for each act of the provider's page that writes
+  before it can be refused - the builder's paper lists them, with what each can have written before each
+  refusal. "Nothing was changed" and "nothing else was changed" are said only where that is so.
+- AO-5 (the page that answers is the session's as it is). The page that carries such a refusal is drawn for the
+  session as it stands after the act: an operator who was left a customer is not shown that customer's frame,
+  nor told it is inside it.
+- AO-6 (what the page reads for it). To know whether a leaving was made, the page reads the session's binding
+  after the refusal - one read of the provider's own directory, on a refusal's road alone - and says what it
+  read; where that read fails too, it says that it is not known. No customer's store is read for it. A GET
+  writes nothing; nothing of one customer is said in another's part (rule 11): the customer left is named to the
+  operator who was inside it, on the provider's page, and nowhere else.
+- AO-7 (tests). For the entry: from inside one customer into another, with the second's record made not to take
+  the line, with the second detached in the race, with the session bound elsewhere at the same moment, and with
+  the commit unsure - in each, what the two records hold, what the session is bound to, and words that agree
+  with both. From inside none: today's words. For each act AO-4 lists: its refusals after a write. The page
+  drawn for the session as it is.
+
+## Amendment AP - P16.3 reviewed REDO: a refusal says what may be so, where it cannot read what is (2027-01-02)
+
+P16.3 (22984eb) built Amendment AO behind the gate green both ways (3063 tests on SQLite, 4178 with PostgreSQL
+in three parts). A fresh reviewer found the refusals true where the page can read what was done, and still
+untrue where it cannot (docs/review/2027-01-02-P16.3.md): another session of the same operator, in another
+browser, is left by the store and this page cannot know; the entry's line may already stand when the refusal
+comes; a leaving owed to a customer that is detached is not written by the timer. AO-2 kept "the words of today"
+for a session inside no customer, and the words of today are the untrue ones there: the Table's. Where a page
+cannot read what was done, it does not say that nothing was; it says what may be so. Taken under D-17, the
+commander's to overrule:
+
+- AP-1 (findings 1 and 2: no refusal of an entry says that nothing was changed). Once the store was asked for an
+  entry, whatever the refusal and wherever the asking session stood, the answer does not say that nothing, or
+  nothing else, was changed, nor that a record shows whether it was entered. It says what the page read of this
+  session, as AO-2 built it; and then, in every state, two things that may be so: that every other session of
+  this operator that was inside a customer was left it first, each leaving written in that customer's record or
+  kept for it; and that the record of the customer asked for may hold the line of an entry that was not made.
+  These two are said as what may be, never as what is. The refusals that come before the store is asked (the
+  guard's, a customer gone, not served or busy) keep their words.
+- AP-2 (finding 4: AO-3 was true of one place only). Where the session is found bound elsewhere, the answer says
+  the same of the entry's line: it may stand in the record of the customer asked for.
+- AP-3 (finding 3: a leaving that is kept, not owed to the timer). No sentence of this task says that a
+  leaving's line is written by the server's timer. It says that the line is kept and is written in that
+  customer's record when its store can be written - for a customer that is detached, when it is attached - and
+  that it is lost with a customer that is destroyed first. The sentences of this task that hold the clause - of
+  a session left, of a session ended, of an operator left, of a code withdrawn - say so.
+- AP-4 (finding 5: the tests the paper claims). From inside none: the binding not taken, and the customer
+  detached after the line was written. Another session of the same operator inside a customer, and the entry
+  refused: the first customer's record holds the leaving and the words do not deny it. A customer left that is
+  detached: its leaving kept, and said as kept.
+- AP-5 (carried, each written down). Finding 6: with the commit unsure and the second read failed, two sentences
+  disagree. Finding 7: a name that cannot be read is said as a session that cannot be read. Finding 8 and q-4,
+  q-6, q-7: a removal refused for a cause the words do not list; an act whose line in the installation's record
+  is a later write, where the answer says the record shows whether it was done. q-3 and q-5 as built: a session
+  that ended at the same moment is answered on the page of an error, with no customer named; a refusal's road
+  reads the provider's directory up to three times.
+
+## Amendment AQ - P16.3b reviewed NEXT; merged as 0.35.0; what is carried (2027-01-02)
+
+P16.3b (dfedb96) built Amendment AP behind the gate green both ways (3090 tests on SQLite, 4231 with PostgreSQL
+in three parts; the builder's SQLite run overlapped for its last minutes a PostgreSQL part it then stopped and
+ran again alone - the merge's own tree was gated anew, each way by itself). A fresh reviewer found nothing this
+commit made untrue (docs/review/2027-01-02-P16.3b.md). Z-4 is merged as 0.35.0. Taken under D-17, the
+commander's to overrule:
+
+- AQ-1 (findings 1 and 2, q-2: the older words of a kept line; one task). Three sentences older than this task
+  say of a line that it is in the record, or that the timer's next pass writes it, where for a detached customer
+  it is only kept until that customer is attached: the head line of lines owed on the provider's page, which now
+  stands beside the new sentence and contradicts it; the answer to a code withdrawn; the answer to an operator
+  removed. They are mended together, with the words AP-3 made, in the task that takes AN-2 - both are the words
+  of what is kept and not yet so.
+- AQ-2 (finding 3 and q-1: carried with it). What may be so names the operator's other sessions; in three states
+  that need another request at the same moment, or an answer lost at a commit, it is this very session that was
+  left and the answer does not say it. Nothing is denied. The sentence is widened to every session of the
+  operator in that task.
+- AQ-3 (findings 4 and 5: written down). States the builder's table does not list, in which the words are true;
+  and a page that cannot be drawn after the refusal, which answers as a store that is busy and denies nothing.
