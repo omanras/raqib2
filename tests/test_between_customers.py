@@ -3,7 +3,9 @@ an operator is inside before it writes the entry into another, and that order st
 the leaving is run - the store itself doing all it does but the one thing said to fail - and held against what the
 records hold, what the session is bound to, the words, and the frame of the page that says them. Then the provider's
 other acts that write before they can be refused: the removal of an operator, a customer's code made and withdrawn, a
-customer added. On SQLite and on each database that RAQIB2_TEST_DATABASES names."""
+customer added. Amendment AP (P16.3b): what the page cannot read - another session of the operator left, the entry's
+line written - is said as what may be so, in every state, and never denied; a leaving kept is said as kept. On SQLite
+and on each database that RAQIB2_TEST_DATABASES names."""
 
 import html
 import re
@@ -12,14 +14,20 @@ import pytest
 
 from raqib2.server import store, web, words
 from test_provider_pages import provided  # noqa: F401
-from test_server_provider import code_now
-from test_server_web import PASSWORD, clock, escaped, fast_digests, form_of, url  # noqa: F401
+from test_server_provider import code_now, give_code, typed
+from test_server_web import PASSWORD, client, clock, escaped, fast_digests, form_of, url  # noqa: F401
 
 ALPHA, BETA, GAMMA = "Alpha organisation", "Beta organisation", "Gamma organisation"
 REASON = "typedByAPerson in the reason"
 ANSWER = re.compile(r'<p class="notice (alarm|calm) answer" role="status">(.*?)</p>', re.S)
 LEFT = words.session_left(ALPHA)
-NOWHERE = words.SESSION_NOWHERE
+NOWHERE, MAY = words.SESSION_NOWHERE, words.ENTER_MAY_BE
+# the clauses themselves, as AP-1 to AP-3 rule them: held here in letters, whatever raqib2/server/words.py holds
+KEPT = ("is kept and is written there when its store can be written - for a customer that is detached, when it is "
+        "attached - and it is lost with a customer that is destroyed first")
+OTHERS_MAY = "every other session of this operator that was inside a customer may have been left there first"
+LINE_MAY = "the record of the customer asked for may hold the line of this entry"
+DENIES = re.compile(r"[Nn]othing( else)? (was|is) (changed|done|written)|(record|page)s? (says?|shows?) (so|whether)")
 
 
 def conflict():
@@ -124,7 +132,21 @@ def faults(p):
         if begun and tenant == beta:
             raise store.NotServed("its store is not served (a test)")
         return given(self, tenant)
+
+    def detach(name):
+        return lambda: p["store"].detach(p[name], p["clock"]()) or pytest.fail("not detached")
+
+    def detached_and_ended(self, digest, operator):
+        detach("alpha")()
+        assert p["store"].operator_leave(digest, p["clock"](), "op-one@provider", web.Console.left_words("op-one"),
+                                         end=True)
+        return False
     return {
+        "Alpha is detached, and the line is not taken": [
+            (d, "confirmed", then(d.confirmed, detach("alpha"))),
+            (store.Store, "record_add", never(record, conflict, only=beta))],
+        "Alpha is detached, and the session ended": [(d, "confirmed", detached_and_ended)],
+        "detached before the leaving": [(d, "operator_entries", then(d.operator_entries, detach("beta")))],
         "the line is not taken": [(store.Store, "record_add", never(record, conflict, only=beta))],
         "no record takes a line": [(store.Store, "record_add", never(record, conflict))],
         "the binding is not taken": [(d, "bind", never(bind, conflict))],
@@ -154,40 +176,45 @@ def faults(p):
 
 # from inside Alpha as its administrator, into Beta: the fault; the answer's status; its words; where the session is
 # then; the entries and leavings Beta's record gained, and Alpha's; the lines still owed
+STILL = words.session_inside(ALPHA, "administrator")
 BETWEEN = [
-    ("the line is not taken", 503, (words.ENTER_FAILED, LEFT, NOWHERE), None, (0, 0), (0, 1), 0),
-    ("no record takes a line", 503, (words.ENTER_FAILED, LEFT, NOWHERE), None, (0, 0), (0, 0), 1),
-    ("its store is not served", 503, (words.ENTER_FAILED, LEFT, NOWHERE), None, (0, 0), (0, 1), 0),
-    ("the owed line is not read", 503, (words.ENTER_FAILED, LEFT, NOWHERE), None, (0, 0), (0, 0), 1),
-    ("the binding is not taken", 503, (words.ENTER_FAILED, LEFT, NOWHERE), None, (1, 0), (0, 1), 0),
-    ("detached after the leaving", 409, (words.ENTER_REMOVED, LEFT, NOWHERE), None, (1, 0), (0, 1), 0),
-    ("detached at the line", 409, (words.ENTER_REMOVED, LEFT, NOWHERE), None, (1, 0), (0, 1), 0),
-    ("moved at the leaving", 409, (words.ENTER_MOVED, LEFT, words.session_inside(GAMMA, "auditor")), "gamma", (0, 0),
-     (0, 1), 0),
-    ("moved at the line", 409, (words.ENTER_MOVED, LEFT, words.session_inside(GAMMA, "auditor")), "gamma", (1, 0),
-     (0, 1), 0),
-    ("entered there by another", 409, (words.ENTER_MOVED, LEFT, words.session_inside(BETA, "auditor")), "beta", (0, 0),
-     (0, 1), 0),
-    ("entered where it was by another", 409, (words.ENTER_MOVED, words.session_inside(ALPHA, "auditor")), "alpha",
+    ("the line is not taken", 503, (words.ENTER_FAILED, LEFT, NOWHERE, MAY), None, (0, 0), (0, 1), 0),
+    ("no record takes a line", 503, (words.ENTER_FAILED, LEFT, NOWHERE, MAY), None, (0, 0), (0, 0), 1),
+    ("its store is not served", 503, (words.ENTER_FAILED, LEFT, NOWHERE, MAY), None, (0, 0), (0, 1), 0),
+    ("the owed line is not read", 503, (words.ENTER_FAILED, LEFT, NOWHERE, MAY), None, (0, 0), (0, 0), 1),
+    ("the binding is not taken", 503, (words.ENTER_FAILED, LEFT, NOWHERE, MAY), None, (1, 0), (0, 1), 0),
+    ("detached after the leaving", 409, (words.ENTER_REMOVED, LEFT, NOWHERE, MAY), None, (1, 0), (0, 1), 0),
+    ("detached at the line", 409, (words.ENTER_REMOVED, LEFT, NOWHERE, MAY), None, (1, 0), (0, 1), 0),
+    ("moved at the leaving", 409, (words.ENTER_MOVED, LEFT, words.session_inside(GAMMA, "auditor"), MAY), "gamma",
      (0, 0), (0, 1), 0),
-    ("the binding's commit, not taken", 503, (words.ENTER_NOT_KNOWN, LEFT, NOWHERE), None, (1, 0), (0, 1), 0),
-    ("the binding's commit, taken", 503, (words.ENTER_NOT_KNOWN, LEFT, words.session_inside(BETA, "administrator")),
-     "beta", (1, 0), (0, 1), 0),
-    ("the line's commit, taken", 503, (words.ENTER_NOT_KNOWN, LEFT, NOWHERE), None, (1, 0), (0, 1), 0),
-    ("the leaving's commit, taken", 503, (words.ENTER_NOT_KNOWN, LEFT, NOWHERE), None, (0, 0), (0, 0), 1),
-    # the session is inside Alpha still, and nothing was written: the words of before
-    ("detached before", 409, (words.CUSTOMER_REMOVED,), "alpha", (0, 0), (0, 0), 0),
-    ("the leaving is not taken", 503, (words.ENTER_NOT_WRITTEN,), "alpha", (0, 0), (0, 0), 0),
-    ("the leaving's commit, not taken", 503, (words.STORE_ACT_NOT_KNOWN,), "alpha", (0, 0), (0, 0), 0)]
+    ("moved at the line", 409, (words.ENTER_MOVED, LEFT, words.session_inside(GAMMA, "auditor"), MAY), "gamma", (1, 0),
+     (0, 1), 0),
+    ("entered there by another", 409, (words.ENTER_MOVED, LEFT, words.session_inside(BETA, "auditor"), MAY), "beta",
+     (0, 0), (0, 1), 0),
+    ("entered where it was by another", 409, (words.ENTER_MOVED, words.session_inside(ALPHA, "auditor"), MAY), "alpha",
+     (0, 0), (0, 1), 0),
+    ("the binding's commit, not taken", 503, (words.ENTER_NOT_KNOWN, LEFT, NOWHERE, MAY), None, (1, 0), (0, 1), 0),
+    ("the binding's commit, taken", 503, (words.ENTER_NOT_KNOWN, LEFT, words.session_inside(
+        BETA, "administrator"), MAY), "beta", (1, 0), (0, 1), 0),
+    ("the line's commit, taken", 503, (words.ENTER_NOT_KNOWN, LEFT, NOWHERE, MAY), None, (1, 0), (0, 1), 0),
+    ("the leaving's commit, taken", 503, (words.ENTER_NOT_KNOWN, LEFT, NOWHERE, MAY), None, (0, 0), (0, 0), 1),
+    # the session is inside Alpha still, and nothing was written: the page cannot know the second
+    ("detached before", 409, (words.ENTER_REMOVED, STILL, MAY), "alpha", (0, 0), (0, 0), 0),
+    ("the leaving is not taken", 503, (words.ENTER_FAILED, STILL, MAY), "alpha", (0, 0), (0, 0), 0),
+    ("the leaving's commit, not taken", 503, (words.ENTER_NOT_KNOWN, STILL, MAY), "alpha", (0, 0), (0, 0), 0)]
 
 
-def refused_entry(p, monkeypatch, fault):
-    """The entry into Beta asked with that fault; the answer, and what each record gained by it."""
+def refused_entry(p, monkeypatch, fault, role="administrator"):
+    """The entry into Beta asked with that fault; the answer, and what each record gained by it. AP-1, AP-2: whatever
+    the refusal and wherever the session stood, the page says what may be so, and denies nothing."""
     before = {name: lines(p, name) for name in ("alpha", "beta")}
     with monkeypatch.context() as other:
         for owner, method, stand_in in faults(p)[fault]:
             other.setattr(owner, method, stand_in)
-        got = enters(p, p["beta"])
+        got = enters(p, p["beta"], role)
+    said = message(got) if ANSWER.search(got.text) else html.unescape(
+        re.search(r'<p class="code">409</p>\n<p>(.*?)</p>', got.text, re.S).group(1))   # the error page's own words
+    assert said.endswith(" " + MAY) and OTHERS_MAY in said and LINE_MAY in said and not DENIES.search(said)
     return got, *(tuple(a - b for a, b in zip(lines(p, name), before[name])) for name in ("beta", "alpha"))
 
 
@@ -204,32 +231,152 @@ def test_an_entry_refused_from_inside_another_customer_says_what_was_left_and_wh
     framed(got, {"alpha": ALPHA, "beta": BETA, "gamma": GAMMA}.get(now), session["role"])
     holds_no_other(p)
     framed(p["op"].get("/provider"), {"alpha": ALPHA, "beta": BETA, "gamma": GAMMA}.get(now), session["role"])
-    if owed:   # "or is owed to it and written there by the server's timer"
+    if owed:   # "or is kept and is written there when its store can be written"
         assert s.owed_write() == 1 and s.owed() == [] and lines(p, "alpha") == (1, 1)
-    for part in said:   # "nothing was changed" is said only where the session is where it was
-        assert now == "alpha" or not re.search(r"[Nn]othing( else)? was changed|record says so", part), part
 
 
-# from inside none: what was said before, and the frame of the session as it is then
+# from inside none: nothing was left, and the page says of no leaving of this session that it was made
 ALONE = [
-    ("the line is not taken", 503, (words.ENTER_NOT_WRITTEN,), None, (0, 0)),
-    ("its store is not served", 503, (words.ENTER_NOT_WRITTEN,), None, (0, 0)),
-    ("detached before", 409, (words.CUSTOMER_REMOVED,), None, (0, 0)),
-    ("moved at the line", 409, (words.ENTER_MOVED, words.session_inside(GAMMA, "auditor")), "gamma", (1, 0)),
-    ("the binding's commit, not taken", 503, (words.STORE_ACT_NOT_KNOWN,), None, (1, 0)),
-    ("the binding's commit, taken", 503, (words.STORE_ACT_NOT_KNOWN,), "beta", (1, 0))]
+    ("the line is not taken", 503, (words.ENTER_FAILED, NOWHERE, MAY), None, (0, 0)),
+    ("its store is not served", 503, (words.ENTER_FAILED, NOWHERE, MAY), None, (0, 0)),
+    ("the binding is not taken", 503, (words.ENTER_FAILED, NOWHERE, MAY), None, (1, 0)),
+    ("detached before", 409, (words.ENTER_REMOVED, NOWHERE, MAY), None, (0, 0)),
+    ("detached at the line", 409, (words.ENTER_REMOVED, NOWHERE, MAY), None, (1, 0)),
+    ("moved at the line", 409, (words.ENTER_MOVED, words.session_inside(GAMMA, "auditor"), MAY), "gamma", (1, 0)),
+    ("the line's commit, taken", 503, (words.ENTER_NOT_KNOWN, NOWHERE, MAY), None, (1, 0)),
+    ("the binding's commit, not taken", 503, (words.ENTER_NOT_KNOWN, NOWHERE, MAY), None, (1, 0)),
+    ("the binding's commit, taken", 503, (words.ENTER_NOT_KNOWN, words.session_inside(BETA, "administrator"), MAY),
+     "beta", (1, 0))]
 
 
 @pytest.mark.parametrize("fault,status,said,now,of_beta", ALONE, ids=[a[0] for a in ALONE])
-def test_an_entry_refused_from_inside_no_customer_says_what_it_said_and_speaks_of_no_leaving(
+def test_an_entry_refused_from_inside_no_customer_denies_no_line_and_speaks_of_no_leaving_of_its_own(
         between, monkeypatch, fault, status, said, now, of_beta):
     p = between
     got, beta, alpha = refused_entry(p, monkeypatch, fault)
     assert (got.status_code, beta, alpha) == (status, of_beta, (0, 0)) and p["store"].owed() == []
     session = p["store"].operator_session(p["digest"])
     assert session["tenant"] == (p[now] if now else None) and message(got) == " ".join(said)
-    assert "record says so" not in message(got)   # AO-3
     framed(got, {"beta": BETA, "gamma": GAMMA}.get(now), session["role"])
+
+
+# --- AP-1: another session of the same operator, inside a customer, where the entry of this one is refused ---
+
+@pytest.fixture
+def browsers(between):
+    """The operator signed in by a second browser too, and inside Alpha there; the first one's session inside none."""
+    p = between
+    second = client(p["app"])
+    assert typed(second, "op-one@provider").headers["location"] == "/sign-in/code"
+    assert give_code(second, code_now(p["key"])).status_code == 303
+    p["clock"].t += web.STEP
+    p["second"] = store.digest_of(second.cookies.get(web.SESSION_COOKIE).partition(".")[2])
+    assert p["second"] != p["digest"] and enters(dict(p, op=second), p["alpha"], "auditor").status_code == 303
+    assert p["store"].operator_session(p["second"])["tenant"] == p["alpha"]
+    assert p["store"].operator_session(p["digest"])["tenant"] is None and lines(p, "alpha") == (1, 0)
+    return p
+
+
+# the fault; the refusal; where this session is read to be; whether the other one was left; Alpha's leavings gained;
+# Beta's entries gained; the lines still kept
+OTHERS = [
+    ("the line is not taken", words.ENTER_FAILED, None, True, 1, 0, 0),
+    ("no record takes a line", words.ENTER_FAILED, None, True, 0, 0, 1),
+    ("the binding is not taken", words.ENTER_FAILED, None, True, 1, 1, 0),
+    ("detached after the leaving", words.ENTER_REMOVED, None, True, 1, 1, 0),
+    ("detached at the line", words.ENTER_REMOVED, None, True, 1, 1, 0),
+    ("moved at the line", words.ENTER_MOVED, "gamma", True, 1, 1, 0),
+    ("the binding's commit, not taken", words.ENTER_NOT_KNOWN, None, True, 1, 1, 0),
+    ("the binding's commit, taken", words.ENTER_NOT_KNOWN, "beta", True, 1, 1, 0),
+    ("the leaving's commit, taken", words.ENTER_NOT_KNOWN, None, True, 0, 0, 1),
+    ("Alpha is detached, and the line is not taken", words.ENTER_FAILED, None, True, 0, 0, 1),
+    ("detached before", words.ENTER_REMOVED, None, False, 0, 0, 0),   # "may have been left": it was not
+    ("the leaving is not taken", words.ENTER_FAILED, None, False, 0, 0, 0)]
+
+
+@pytest.mark.parametrize("fault,refusal,now,left,of_alpha,of_beta,kept", OTHERS, ids=[o[0] for o in OTHERS])
+def test_an_entry_refused_says_that_another_session_of_the_operator_may_have_been_left_and_never_that_none_was(
+        browsers, monkeypatch, fault, refusal, now, left, of_alpha, of_beta, kept):
+    p, s = browsers, browsers["store"]
+    got, beta, alpha = refused_entry(p, monkeypatch, fault)   # holds that nothing is denied
+    assert (beta, alpha, len(s.owed())) == ((of_beta, 0), (0, of_alpha), kept)
+    assert s.operator_session(p["second"])["tenant"] == (None if left else p["alpha"])
+    session = s.operator_session(p["digest"])
+    assert session["tenant"] == (p[now] if now else None)
+    organisation = {"beta": BETA, "gamma": GAMMA}.get(now)
+    assert message(got) == " ".join((refusal, words.session_inside(organisation, session["role"]) if now else NOWHERE,
+                                     MAY))
+    framed(got, organisation, session["role"])
+    holds_no_other(p)
+
+
+@pytest.mark.parametrize("fault", ["ended at the line", "ended before"])
+def test_a_session_that_ended_is_told_of_the_operator_s_other_one_and_of_the_line_as_what_may_be(
+        browsers, monkeypatch, fault):
+    p = browsers
+    got, beta, alpha = refused_entry(p, monkeypatch, fault)
+    made_ = fault == "ended at the line"   # before it the store is asked nothing more: the other one is where it was
+    assert got.status_code == 409 and (beta, alpha) == (((1, 0), (0, 1)) if made_ else ((0, 0), (0, 0)))
+    assert p["store"].operator_session(p["second"])["tenant"] == (None if made_ else p["alpha"])
+    assert escaped(" ".join((words.ENTER_MOVED, words.SESSION_ENDED, MAY))) in got.text and ALPHA not in got.text
+
+
+# --- AP-3: a leaving that is kept, and when it is written ---
+
+def kept_until_attached(p, name, held):
+    """held() lines are in that detached customer's record of the one kept for it: none while it is detached, however
+    often the timer passes; and it is written when the customer is attached."""
+    s = p["store"]
+    before = held()
+    assert s.customer(p[name])["state"] == store.DETACHED and len(s.owed()) == 1
+    assert s.owed_write() == 0 and s.owed_write() == 0 and len(s.owed()) == 1 and held() == before
+    assert s.attach(p[name]) and s.owed_write() == 1 and s.owed() == [] and held() == before + 1
+
+
+def test_a_detached_customer_s_leaving_is_kept_and_said_as_kept_and_is_lost_where_it_is_destroyed_first(
+        between, monkeypatch):
+    p, s = between, between["store"]
+    fault = "Alpha is detached, and the line is not taken"
+    assert enters(p, p["alpha"]).status_code == 303
+    got, beta, alpha = refused_entry(p, monkeypatch, fault)
+    assert got.status_code == 503 and (beta, alpha) == ((0, 0), (0, 0))
+    assert message(got) == " ".join((words.ENTER_FAILED, LEFT, NOWHERE, MAY)) and KEPT in message(got)
+    framed(got)
+    kept_until_attached(p, "alpha", lambda: lines(p, "alpha")[1])
+    assert enters(p, p["alpha"]).status_code == 303
+    assert message(refused_entry(p, monkeypatch, fault)[0]) == " ".join((words.ENTER_FAILED, LEFT, NOWHERE, MAY))
+    assert len(s.owed()) == 1 and s.destroyed(p["alpha"], p["clock"]()) and s.owed() == []   # "lost"
+
+
+def test_another_role_in_a_customer_detached_at_that_moment_is_refused_and_its_leaving_kept(between, monkeypatch):
+    """The review's nearest state: the row is written first at the machine, and each leaving follows it."""
+    p, s = between, between["store"]
+    assert enters(p, p["beta"], "auditor").status_code == 303
+    got, beta, _alpha = refused_entry(p, monkeypatch, "detached before the leaving")
+    assert got.status_code == 409 and beta == (1, 0)   # the entry's line, and not yet the leaving's
+    assert message(got) == " ".join((words.ENTER_REMOVED, words.session_left(BETA), NOWHERE, MAY))
+    assert KEPT in message(got)
+    assert s.operator_session(p["digest"])["tenant"] is None
+    framed(got)
+    kept_until_attached(p, "beta", lambda: lines(p, "beta")[1])
+
+
+def test_a_session_that_ended_inside_a_detached_customer_is_told_of_a_leaving_kept(between, monkeypatch):
+    p = between
+    assert enters(p, p["alpha"]).status_code == 303
+    got, beta, alpha = refused_entry(p, monkeypatch, "Alpha is detached, and the session ended")
+    assert got.status_code == 409 and (beta, alpha) == ((0, 0), (0, 0))
+    assert escaped(" ".join((words.ENTER_MOVED, words.SESSION_ENDED, MAY))) in got.text and ALPHA not in got.text
+    assert KEPT in html.unescape(got.text)
+    kept_until_attached(p, "alpha", lambda: lines(p, "alpha")[1])
+
+
+def test_each_sentence_of_a_line_kept_says_when_it_is_written_and_none_that_the_timer_writes_it():
+    for said in (words.session_left(ALPHA), words.SESSION_ENDED, words.OPERATOR_LEFT, words.CODE_VOIDED):
+        assert KEPT in said and "timer" not in said and "owed" not in said, said
+    for said in (words.ENTER_MOVED, words.ENTER_REMOVED, words.ENTER_FAILED, words.ENTER_NOT_KNOWN, MAY):
+        assert not DENIES.search(said) and "timer" not in said, said
+    assert OTHERS_MAY in MAY and LINE_MAY in MAY
 
 
 @pytest.mark.parametrize("fault", ["ended at the line", "ended before"])
@@ -242,14 +389,17 @@ def test_an_entry_of_a_session_that_ended_is_answered_with_no_page_of_the_provid
     got, beta, alpha = refused_entry(p, monkeypatch, fault)
     assert p["store"].operator_session(p["digest"]) is None and got.status_code == 409
     assert beta == (1 if fault == "ended at the line" else 0, 0) and alpha == (0, 1 if inside else 0)
-    assert escaped("%s %s" % (words.ENTER_MOVED, words.SESSION_ENDED)) in got.text
+    assert escaped(" ".join((words.ENTER_MOVED, words.SESSION_ENDED, MAY))) in got.text
     assert not [name for name in (ALPHA, BETA, GAMMA, "typedByAPerson", "<form", "op-one") if name in got.text]
     assert p["op"].get("/provider").headers["location"] == "/sign-in"
 
 
+@pytest.mark.parametrize("fault,refusal", [("the line is not taken", words.ENTER_FAILED),
+                                           ("the binding's commit, not taken", words.ENTER_NOT_KNOWN)],
+                         ids=["refused", "not known"])
 @pytest.mark.parametrize("inside", [True, False])
 def test_where_the_session_cannot_be_read_after_a_refusal_that_is_said_and_no_customer_s_frame_is_shown(
-        between, monkeypatch, inside):
+        between, monkeypatch, inside, fault, refusal):
     p, read = between, store.Directory.operator_session
     if inside:
         assert enters(p, p["alpha"]).status_code == 303
@@ -261,10 +411,9 @@ def test_where_the_session_cannot_be_read_after_a_refusal_that_is_said_and_no_cu
             raise conflict()
         return read(self, digest)
     monkeypatch.setattr(store.Directory, "operator_session", operator_session)
-    got, *_gained = refused_entry(p, monkeypatch, "the line is not taken")
+    got, *_gained = refused_entry(p, monkeypatch, fault)
     assert got.status_code == 503 and len(asked) == 3
-    assert message(got) == " ".join((words.ENTER_FAILED, words.SESSION_UNREAD_LEFT) if inside else (
-        words.ENTER_NOT_WRITTEN, words.SESSION_UNREAD))
+    assert message(got) == " ".join((refusal, words.SESSION_UNREAD_LEFT if inside else words.SESSION_UNREAD, MAY))
     framed(got)
 
 
@@ -279,18 +428,29 @@ def test_a_customer_destroyed_since_is_not_named_and_no_record_of_it_is_spoken_o
             tenant == p["alpha"] and self.operator_session(p["digest"])["tenant"] is None) else row
     monkeypatch.setattr(store.Stores, "customer", customer)
     got, *_gained = refused_entry(p, monkeypatch, "the line is not taken")
-    assert message(got) == " ".join((words.ENTER_FAILED, words.SESSION_LEFT_DESTROYED, NOWHERE))
+    assert message(got) == " ".join((words.ENTER_FAILED, words.SESSION_LEFT_DESTROYED, NOWHERE, MAY))
 
 
-def test_the_same_customer_by_another_role_refused_is_left_too(between, monkeypatch):
+# from inside Beta as its auditor, into Beta as its administrator: the fault; the refusal; whether the page says that
+# the session was left; its role in Beta then; Beta's entries and leavings gained
+SAME = [
+    ("the binding is not taken", words.ENTER_FAILED, True, None, (1, 1)),
+    ("detached before", words.ENTER_REMOVED, False, "auditor", (0, 0)),
+    ("the binding's commit, not taken", words.ENTER_NOT_KNOWN, True, None, (1, 1)),
+    ("the binding's commit, taken", words.ENTER_NOT_KNOWN, False, "administrator", (1, 1))]
+
+
+@pytest.mark.parametrize("fault,refusal,left,role,of_beta", SAME, ids=[a[0] for a in SAME])
+def test_the_same_customer_by_another_role_refused_is_left_too(
+        between, monkeypatch, fault, refusal, left, role, of_beta):
     p, s = between, between["store"]
     assert enters(p, p["beta"], "auditor").status_code == 303
-    with monkeypatch.context() as other:
-        other.setattr(store.Directory, "bind", never(None, conflict))
-        got = enters(p, p["beta"])
-    assert message(got) == " ".join((words.ENTER_FAILED, words.session_left(BETA), NOWHERE))
-    assert s.operator_session(p["digest"])["tenant"] is None and lines(p, "beta") == (2, 1)
-    framed(got)
+    got, beta, _alpha = refused_entry(p, monkeypatch, fault)
+    assert message(got) == " ".join((refusal,) + ((words.session_left(BETA),) if left else ()) + (
+        words.session_inside(BETA, role) if role else NOWHERE, MAY))
+    session = s.operator_session(p["digest"])
+    assert session["tenant"] == (p["beta"] if role else None) and session["role"] == role and beta == of_beta
+    framed(got, BETA if role else None, role)
 
 
 def test_a_refusal_reads_the_directory_alone_and_an_entry_made_reads_nothing_more(between, monkeypatch):
@@ -389,6 +549,21 @@ def test_an_operator_s_removal_refused_says_that_it_left_a_customer_first_and_na
     assert words.record_operator_removed("op-two") not in [r["what"] for r in s.installation_record()]
 
 
+def test_an_operator_s_removal_refused_after_it_left_a_detached_customer_says_that_the_leaving_is_kept(
+        two, monkeypatch):
+    p, s = two, two["store"]
+    leaves = lambda: [r["what"] for r in s.record(p["beta"])].count(p["whats"]["auditor"])   # noqa: E731
+    with monkeypatch.context() as other:
+        other.setattr(store.Directory, "operator_entries", then(
+            store.Directory.operator_entries, lambda: s.detach(p["beta"], p["clock"]())))
+        other.setattr(store.Directory, "operator_remove", never(None, conflict))
+        got = asks(p, "remove", name="op-two")
+    assert got.status_code == 400 and message(got) == "%s %s" % (KNOWN, words.OPERATOR_LEFT) and leaves() == 0
+    assert KEPT in message(got)
+    assert s.operator_session(p["theirs"])["tenant"] is None
+    kept_until_attached(p, "beta", leaves)
+
+
 def test_where_an_operator_s_entries_cannot_be_read_again_it_is_said_and_one_inside_none_has_the_words_it_had(
         two, monkeypatch):
     p, s, read = two, two["store"], store.Directory.operator_entries
@@ -467,6 +642,14 @@ def test_a_withdrawal_that_failed_after_the_code_was_voided_says_that_it_was(bet
     assert got.status_code == 400 and message(got) == words.CODE_VOIDED and state() == "withdrawn"
     assert len(s.owed()) == 1 and of_installation() == 0
     assert s.owed_write() == 1 and words.record_code_withdrawn("op-one") in [r["what"] for r in s.record(p["beta"])]
+    assert asks(p, "code", tenant=p["beta"]).status_code == 200 and state() == "open"
+    p["clock"].t += 60   # another code, withdrawn as the customer is detached: its line is kept (AP-3)
+    got = withdraws("beta", code_withdraw=then(d.code_withdraw, lambda: s.detach(p["beta"], p["clock"]())),
+                    owed_row=never(None, conflict))
+    assert got.status_code == 400 and message(got) == words.CODE_VOIDED and state() == "withdrawn"
+    assert KEPT in message(got)
+    kept_until_attached(p, "beta", lambda: [r["what"] for r in s.record(p["beta"])].count(
+        words.record_code_withdrawn("op-one")))
     read, armed = d.customer_code, []
 
     def code_withdraw(self, *_given):

@@ -4104,13 +4104,13 @@ class Console:
                 "trust": output.trust_judged(field(form, "trust", store.TRUST_MOST)),
                 "enabled": field(form, "enabled", 8) == "on", "beginning": field(form, "beginning", 8) == "on"}
 
-    def entry_refused(self, seat, today, instead):
-        """ADR-0029 AO-2, AO-3, AO-5, AO-6: an operator's entry that was refused - (its words, the seat of the session
-        as it is now, or None: it has ended). The store leaves the customer the session is in before it writes the
-        entry asked for, so the session is read again, and the names said with it: of the provider's own directory
-        alone, no customer's store. today: the words where nothing was left - it was inside no customer, or is inside
-        the same one still; instead: the words that are true beside a leaving (the same as today's: where it is now is
-        always said with them)."""
+    def entry_refused(self, seat, refused):
+        """ADR-0029 AO-2, AO-3, AO-5, AO-6, AP-1: an operator's entry that was refused once the store was asked for it -
+        (its words, the seat of the session as it is now, or None: it has ended). The store leaves every customer the
+        operator is in before it writes the entry asked for, so the session is read again, and the names said with it:
+        of the provider's own directory alone, no customer's store. refused: the words of the refusal; after them what
+        was read of this session, and last, in every state, what may be so and this page cannot read: the operator's
+        other sessions left, and the entry's line written."""
         was = seat.tenant
         try:
             row = self.store.operator_session(seat.digest)
@@ -4120,19 +4120,19 @@ class Console:
             if None in held.values():
                 raise store.Unknown("no row of that customer")
         except store.StoreError:   # rule 4: not known is said, and no customer's frame is shown as if it were
-            return "%s %s" % ((today, words.SESSION_UNREAD) if was is None else (instead, words.SESSION_UNREAD_LEFT)), (
+            return " ".join((refused, words.SESSION_UNREAD if was is None else words.SESSION_UNREAD_LEFT,
+                             words.ENTER_MAY_BE)), (
                 Seat(None, None, seat.account, None, seat.form, seat.digest, operator=seat.operator, factor=seat.factor,
                      required=True, made=seat.made))
-        said = [instead if left else today]
         if row is None:   # no page of the provider's is made for it, so no customer is named
-            return " ".join(said + [words.SESSION_ENDED]), None
+            return " ".join((refused, words.SESSION_ENDED, words.ENTER_MAY_BE)), None
+        said = [refused]
         if left:
             said.append(words.SESSION_LEFT_DESTROYED if held[was]["state"] == store.DESTROYED else
                         words.session_left(held[was]["name"]))
-        if left or today == instead:
-            said.append(words.SESSION_NOWHERE if inside is None else
-                        words.session_inside(held[inside]["name"], words.ROLES[row["role"]]))
-        return " ".join(said), self.operator_seat(row, seat.digest, held.get(inside))
+        said.append(words.SESSION_NOWHERE if inside is None else
+                    words.session_inside(held[inside]["name"], words.ROLES[row["role"]]))
+        return " ".join(said + [words.ENTER_MAY_BE]), self.operator_seat(row, seat.digest, held.get(inside))
 
     def removal_refused(self, name, entries, left, exc):
         """ADR-0029 AO-4: the words of an operator's removal that was refused. entries: those it held as the act read
@@ -4218,15 +4218,14 @@ class Console:
                                                                                                kept or ""),
                                                             self.left_words(seat.operator))
                 except store.Removed:   # ADR-0023 F-5: detached or destroyed since the page was read
-                    today, instead, status = words.CUSTOMER_REMOVED, words.ENTER_REMOVED, 409
+                    refusal, status = words.ENTER_REMOVED, 409
                 except store.StoreError as exc:   # ADR-0023 decision 5: its record cannot be written: refused
-                    today, instead, status = not_known(exc, words.ENTER_NOT_WRITTEN), not_known(
-                        exc, words.ENTER_FAILED, words.ENTER_NOT_KNOWN), 503
+                    refusal, status = not_known(exc, words.ENTER_FAILED, words.ENTER_NOT_KNOWN), 503
                 else:
                     if entered:
                         return redirect(LANDING)   # ADR-0029 E-2
-                    today, instead, status = words.ENTER_MOVED, words.ENTER_MOVED, 409
-                (message, seat), tone = self.entry_refused(seat, today, instead), "alarm"   # AO-5: its seat as it is
+                    refusal, status = words.ENTER_MOVED, 409
+                (message, seat), tone = self.entry_refused(seat, refusal), "alarm"   # AO-5: its seat as it is
                 if seat is None:
                     return self.render("error.html", status, code=status, seat=None, said=message)
             elif act == "private":   # ADR-0011 A-4: a private network's address, allowed for this customer or not

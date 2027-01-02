@@ -276,7 +276,7 @@ def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_reads_the
         assert refusing == [beta] and lines(alpha) == (before[0], before[1] + 1)   # left, by this very act
         assert s.operator_session(digest)["tenant"] is None and lines(beta) == (0, 0)
         told_alone(answer, " ".join((words.ENTER_FAILED, words.session_left("Alpha organisation"),
-                                     words.SESSION_NOWHERE)), 503, op.get("/provider"))
+                                     words.SESSION_NOWHERE, words.ENTER_MAY_BE)), 503, op.get("/provider"))
         leaving, moved = store.Stores.operator_leave, []
 
         def left_and_moved(self, *given, **named):
@@ -291,6 +291,7 @@ def test_an_operator_who_left_one_customer_and_did_not_enter_the_other_reads_the
         assert moved == [True] and lines(alpha) == (before[0], before[1] + 1)
         assert s.operator_session(digest)["tenant"] == gamma and lines(beta) == (0, 0)
         told_alone(answer, " ".join((words.ENTER_MOVED, words.session_left("Alpha organisation"),
-                                     words.session_inside("Gamma organisation", "auditor"))), 409, op.get("/provider"))
+                                     words.session_inside("Gamma organisation", "auditor"), words.ENTER_MAY_BE)),
+                   409, op.get("/provider"))
     finally:
         s.close()
